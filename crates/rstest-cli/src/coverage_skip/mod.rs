@@ -54,22 +54,12 @@ use sha2::{Digest, Sha256};
 
 use crate::cache;
 use crate::cov_scope::CovScope;
-use crate::select::{current_sha256, CoverageFile, CoverageIndex, COVERAGE_INDEX_FILE};
+use crate::select::{current_sha256, CoverageFile, CoverageIndex, ModuleKey, COVERAGE_INDEX_FILE};
 
 /// Filename of the per-test outcome store within the cache dir.
 pub const FILE: &str = "incremental_outcomes.json";
 
-// Schema 2 added `test_lines` (nodeid -> def line) for restoring cached entries'
-// source line; an older schema-1 store reads as absent (one full run to rebuild).
-// Schema 3 added `test_named_hashes`: a schema-2 store never guarded shared
-// test-named helpers, so it must not seed a skip.
-// Schema 4 added `import_hashes` / `test_imports` (each test file's import
-// closure): a schema-3 store never guarded import-time code, so it must not
-// seed a skip either.
-// Schema 5 hashes a measured import-closure file at module level (function
-// bodies that ran only inside a test's call phase left out, see `modhash`) and
-// adds `import_keep`: a schema-4 store's whole-file hashes would all mismatch.
-const SCHEMA: u32 = 5;
+const SCHEMA: u32 = 6;
 
 /// Config files whose change invalidates the whole skip decision: markers,
 /// addopts, and coverage config aren't reflected in per-test coverage, so a
@@ -132,11 +122,11 @@ struct Outcomes {
     /// `import_hashes`).
     #[serde(default)]
     test_imports: HashMap<String, Vec<String>>,
-    /// Import-closure file -> the functions whose bodies its module-level hash
-    /// kept. Present for a file hashed at module level; absent for one hashed
-    /// whole (not measured by coverage, or the helper couldn't parse it).
+    /// Import-closure file hashed at module level -> how (see
+    /// [`ModuleHash`]). Absent for a file hashed whole (not measured by
+    /// coverage, or the helper couldn't parse it).
     #[serde(default)]
-    import_keep: HashMap<String, Vec<String>>,
+    import_keep: HashMap<String, ModuleHash>,
     /// [`ConfigState::index_cov_args`] of the recorded run.
     #[serde(default)]
     index_cov_args: Option<Vec<String>>,
@@ -161,7 +151,21 @@ pub struct Baseline {
     /// Test file -> its import closure (see [`Outcomes::test_imports`]).
     pub test_imports: HashMap<String, Vec<String>>,
     /// How each closure file was hashed (see [`Outcomes::import_keep`]).
-    pub import_keep: HashMap<String, Vec<String>>,
+    pub import_keep: HashMap<String, ModuleHash>,
+}
+
+/// How an import-closure file's module-level hash was taken (its value is in
+/// `import_hashes`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ModuleHash {
+    /// The functions whose bodies the hash kept.
+    pub keep: Vec<String>,
+    /// The whole file's hash then: while it still matches, the module-level
+    /// hash can't have moved, so a check reuses it without the helper.
+    pub file: String,
+    /// Digest of the shared lines it was taken from: a record reuses the
+    /// entry while both this and `file` are unchanged.
+    pub lines: String,
 }
 
 /// The skip-gating state computed at the start of an incremental run.
@@ -634,10 +638,11 @@ pub fn record(
     python: Option<&Path>,
 ) {
     let mut test_file_hashes = test_file_hashes(&green);
-    if let Some(prev) = read_outcomes(scope).filter(|o| o.config_fp == config.fp) {
+    let prev_store = read_outcomes(scope);
+    if let Some(prev) = prev_store.as_ref().filter(|o| o.config_fp == config.fp) {
         let prev_deps = prev.test_imports.values().flatten().map(String::as_str);
-        let prev_now = closure_hashes(python, prev_deps, &prev.import_keep);
-        for id in prev.green {
+        let prev_now = closure_hashes(python, prev_deps, &prev.import_keep, &prev.import_hashes);
+        for id in prev.green.iter().cloned() {
             if ran.contains(&id) || green.contains(&id) {
                 continue;
             }
@@ -680,7 +685,12 @@ pub fn record(
         hashes: import_hashes,
         imports: test_imports,
         keep: import_keep,
-    } = test_import_closures(test_file_hashes.keys(), python, &shared);
+    } = test_import_closures(
+        test_file_hashes.keys(),
+        python,
+        &shared,
+        prev_store.as_ref(),
+    );
     let doc = Outcomes {
         schema: SCHEMA,
         config_fp: config.fp.clone(),
@@ -715,6 +725,7 @@ fn test_import_closures<'a>(
     test_files: impl Iterator<Item = &'a String>,
     python: Option<&Path>,
     shared: &HashMap<String, Vec<u32>>,
+    prev: Option<&Outcomes>,
 ) -> Closures {
     let by_path: HashMap<PathBuf, String> = test_files
         .map(|tf| (cache::resolve(tf), tf.clone()))
@@ -738,27 +749,47 @@ fn test_import_closures<'a>(
         }
     }
     let all: HashSet<&String> = closures.values().flatten().collect();
-    let measured: HashMap<String, Hashing> = all
-        .iter()
-        .filter_map(|d| {
-            shared
-                .get(*d)
-                .map(|l| ((*d).clone(), Hashing::Lines(l.clone())))
-        })
-        .collect();
-    let module = python.map_or_else(HashMap::new, |py| module_hashes(py, &measured));
     let mut hashes: HashMap<String, String> = HashMap::new();
-    let mut keep: HashMap<String, Vec<String>> = HashMap::new();
-    for d in all {
-        match module.get(d) {
-            Some((h, kept)) => {
-                hashes.insert(d.clone(), h.clone());
-                keep.insert(d.clone(), kept.clone());
+    let mut keep: HashMap<String, ModuleHash> = HashMap::new();
+    // Measured files: reuse the previous record's module-level hash while the
+    // file and its shared lines are unchanged; ask the helper for the rest.
+    let mut asks: HashMap<String, Hashing> = HashMap::new();
+    let mut fresh: HashMap<String, (String, String)> = HashMap::new();
+    for d in &all {
+        let (Some(lines), Some(file)) = (shared.get(*d), current_sha256(&cache::resolve(d))) else {
+            continue;
+        };
+        let digest = lines_digest(lines);
+        let reused = prev.and_then(|p| reusable(p, d, &file, &digest));
+        match reused {
+            Some((h, m)) => {
+                hashes.insert((*d).clone(), h);
+                keep.insert((*d).clone(), m);
             }
             None => {
-                if let Some(h) = current_sha256(&cache::resolve(d)) {
-                    hashes.insert(d.clone(), h);
-                }
+                asks.insert((*d).clone(), Hashing::Lines(lines.clone()));
+                fresh.insert((*d).clone(), (file, digest));
+            }
+        }
+    }
+    let module = python.map_or_else(HashMap::new, |py| module_hashes(py, &asks));
+    for (d, m) in module {
+        if let Some((file, lines)) = fresh.remove(&d) {
+            hashes.insert(d.clone(), m.hash);
+            keep.insert(
+                d,
+                ModuleHash {
+                    keep: m.keep,
+                    file,
+                    lines,
+                },
+            );
+        }
+    }
+    for d in all {
+        if !hashes.contains_key(d) {
+            if let Some(h) = current_sha256(&cache::resolve(d)) {
+                hashes.insert(d.clone(), h);
             }
         }
     }
@@ -777,8 +808,30 @@ struct Closures {
     hashes: HashMap<String, String>,
     /// Test file -> its import closure.
     imports: HashMap<String, Vec<String>>,
-    /// Closure file hashed at module level -> the bodies its hash kept.
-    keep: HashMap<String, Vec<String>>,
+    /// Closure file hashed at module level -> how (see [`ModuleHash`]).
+    keep: HashMap<String, ModuleHash>,
+}
+
+/// The previous record's module-level hash of `file` and how it was taken,
+/// when the file (`whole`, its whole-file hash) and its shared lines
+/// (`digest`) are both what they were then.
+fn reusable(
+    prev: &Outcomes,
+    file: &str,
+    whole: &str,
+    digest: &str,
+) -> Option<(String, ModuleHash)> {
+    let m = prev.import_keep.get(file)?;
+    (m.file == whole && m.lines == digest).then_some(())?;
+    Some((prev.import_hashes.get(file)?.clone(), m.clone()))
+}
+
+/// A short, order-stable digest of a file's shared lines.
+fn lines_digest(lines: &[u32]) -> String {
+    let mut sorted = lines.to_vec();
+    sorted.sort_unstable();
+    let joined: Vec<String> = sorted.iter().map(u32::to_string).collect();
+    crate::incremental::hex_encode(&Sha256::digest(joined.join(",").as_bytes()))
 }
 
 /// What the `modhash` helper is asked for one file.
@@ -790,13 +843,11 @@ enum Hashing {
 }
 
 /// Module-level hashes of `files` (rootdir-relative) from the `modhash` helper
-/// run under `python`: file -> (hash, functions whose bodies it kept). A file
+/// run under `python`: file -> its [`ModuleKey`] (the hash, the functions whose
+/// bodies it kept, and every other body's span and hash). A file
 /// the helper could not hash is absent; any failure of the helper itself
 /// leaves the whole map empty.
-fn module_hashes(
-    python: &Path,
-    files: &HashMap<String, Hashing>,
-) -> HashMap<String, (String, Vec<String>)> {
+fn module_hashes(python: &Path, files: &HashMap<String, Hashing>) -> HashMap<String, ModuleKey> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     if files.is_empty() {
@@ -829,44 +880,49 @@ fn module_hashes(
     let Ok(out) = child.wait_with_output() else {
         return HashMap::new();
     };
-    #[derive(Deserialize)]
-    struct Answer {
-        hash: String,
-        keep: Vec<String>,
-    }
-    serde_json::from_slice::<HashMap<String, Answer>>(&out.stdout)
-        .map(|m| m.into_iter().map(|(f, a)| (f, (a.hash, a.keep))).collect())
-        .unwrap_or_default()
+    serde_json::from_slice::<HashMap<String, ModuleKey>>(&out.stdout).unwrap_or_default()
 }
 
 /// The current hash of each closure file in `deps`, taken the way it was
-/// recorded: at module level for a file in `keep` (through the helper, with
-/// the recorded kept bodies), whole otherwise. `None`: it can't be hashed now
-/// (deleted, unparseable, or no helper), so its importers must run.
+/// recorded: at module level for a file in `keep`, whole otherwise. A file
+/// whose whole-file hash still matches the record keeps its recorded
+/// module-level hash (`recorded`); only changed ones go to the helper, with
+/// the recorded kept bodies. `None`: it can't be hashed now (deleted,
+/// unparseable, or no helper), so its importers must run.
 fn closure_hashes<'a>(
     python: Option<&Path>,
     deps: impl Iterator<Item = &'a str>,
-    keep: &HashMap<String, Vec<String>>,
+    keep: &HashMap<String, ModuleHash>,
+    recorded: &HashMap<String, String>,
 ) -> HashMap<&'a str, Option<String>> {
     let deps: HashSet<&str> = deps.collect();
-    let asks: HashMap<String, Hashing> = deps
-        .iter()
-        .filter_map(|d| {
-            keep.get(*d)
-                .map(|k| (d.to_string(), Hashing::Keep(k.clone())))
-        })
-        .collect();
+    let mut now: HashMap<&'a str, Option<String>> = HashMap::new();
+    let mut asks: HashMap<String, Hashing> = HashMap::new();
+    for d in deps {
+        let whole = current_sha256(&cache::resolve(d));
+        match keep.get(d) {
+            None => {
+                now.insert(d, whole);
+            }
+            Some(m) if whole.as_deref() == Some(m.file.as_str()) => {
+                now.insert(d, recorded.get(d).cloned());
+            }
+            Some(_) if whole.is_none() => {
+                now.insert(d, None);
+            }
+            Some(m) => {
+                asks.insert(d.to_string(), Hashing::Keep(m.keep.clone()));
+                now.insert(d, None);
+            }
+        }
+    }
     let module = python.map_or_else(HashMap::new, |py| module_hashes(py, &asks));
-    deps.into_iter()
-        .map(|d| {
-            let now = if keep.contains_key(d) {
-                module.get(d).map(|(h, _)| h.clone())
-            } else {
-                current_sha256(&cache::resolve(d))
-            };
-            (d, now)
-        })
-        .collect()
+    for (d, slot) in now.iter_mut() {
+        if let Some(m) = module.get(*d) {
+            *slot = Some(m.hash.clone());
+        }
+    }
+    now
 }
 
 /// Hash the source file of every green nodeid's test file, once per distinct
@@ -913,6 +969,7 @@ pub fn carry_forward(old: &CoverageIndex, new: &mut CoverageIndex, cached: &Hash
                     .or_insert_with(|| CoverageFile {
                         hash: ofile.hash.clone(),
                         lines: HashMap::new(),
+                        module: ofile.module.clone(),
                     });
                 let slot = nf.lines.entry(*line).or_default();
                 if !slot.contains(id) {
@@ -929,14 +986,42 @@ pub fn carry_forward(old: &CoverageIndex, new: &mut CoverageIndex, cached: &Hash
 /// run from a subdirectory). covtool rewrites the index from only the tests
 /// that ran, and the index is shared by every run in the rootdir. A test is
 /// carried only when every file it covered is either unmeasured this run or
-/// measured with the content the old index recorded: under a changed file its
-/// old line map is stale, so it is dropped (and so re-runs) instead.
+/// measured with the content the old index recorded, or its lines there can be
+/// moved onto the new content: the module level unchanged and each line inside
+/// a function whose body text is identical (comments and blank lines too, so
+/// every line kept its offset), shifted as far as that function moved. Otherwise its old line
+/// map is stale, so it is dropped (and so re-runs) instead.
 pub fn carry_forward_unrun(old: &CoverageIndex, new: &mut CoverageIndex, ran: &HashSet<String>) {
     let mut stale: HashSet<&str> = HashSet::new();
+    // Changed file -> nodeid -> its lines moved onto the new content.
+    let mut moved: HashMap<&str, HashMap<&str, Vec<u32>>> = HashMap::new();
     for (file, ofile) in &old.files {
-        if new.files.get(file).is_some_and(|nf| nf.hash != ofile.hash) {
-            for ids in ofile.lines.values() {
-                stale.extend(ids.iter().map(String::as_str));
+        let Some(nfile) = new.files.get(file).filter(|nf| nf.hash != ofile.hash) else {
+            continue;
+        };
+        // A moved test counts as run on the new content, so the module level
+        // must be as it was too.
+        let shift = match (&ofile.module, &nfile.module) {
+            (Some(o), Some(n)) if o.hash == n.hash => Some((def_lookup(o), o, n)),
+            _ => None,
+        };
+        let move_line = |line: u32| {
+            let (lookup, o, n) = shift.as_ref()?;
+            let (q, first, _) = lookup(line)?;
+            let (nfirst, _, _) = n.defs.get(q)?;
+            let same = o.layout.get(q).is_some_and(|l| n.layout.get(q) == Some(l));
+            same.then(|| line - first + nfirst)
+        };
+        let per = moved.entry(file.as_str()).or_default();
+        for (line, ids) in &ofile.lines {
+            let to = move_line(*line);
+            for id in ids {
+                match to {
+                    Some(to) => per.entry(id.as_str()).or_default().push(to),
+                    None => {
+                        stale.insert(id.as_str());
+                    }
+                }
             }
         }
     }
@@ -947,7 +1032,34 @@ pub fn carry_forward_unrun(old: &CoverageIndex, new: &mut CoverageIndex, ran: &H
         .filter(|id| !ran.contains(*id) && !stale.contains(id.as_str()))
         .cloned()
         .collect();
-    carry_forward(old, new, &keep);
+    let unchanged = CoverageIndex {
+        schema: old.schema,
+        shared_lines: HashMap::new(),
+        files: old
+            .files
+            .iter()
+            .filter(|(f, _)| !moved.contains_key(f.as_str()))
+            .map(|(f, c)| (f.clone(), c.clone()))
+            .collect(),
+    };
+    carry_forward(&unchanged, new, &keep);
+    for (file, per) in moved {
+        let nfile = new
+            .files
+            .get_mut(file)
+            .expect("moved files are in the new index");
+        for (id, lines) in per {
+            if !keep.contains(id) {
+                continue;
+            }
+            for line in lines {
+                let slot = nfile.lines.entry(line).or_default();
+                if !slot.iter().any(|x| x == id) {
+                    slot.push(id.to_string());
+                }
+            }
+        }
+    }
 }
 
 /// Write the coverage index back to the local cache (same path covtool uses),
@@ -956,6 +1068,40 @@ pub fn write_index(index: &CoverageIndex) {
     if let Ok(bytes) = serde_json::to_vec(index) {
         let _ = cache::write_atomic(&cache::file(COVERAGE_INDEX_FILE), &bytes);
     }
+}
+
+/// The function body holding `line`, as (qualified name, first body line, body
+/// hash); `None` for a module-level line.
+fn def_lookup<'a>(key: &'a ModuleKey) -> impl Fn(u32) -> Option<(&'a str, u32, &'a str)> {
+    let mut spans: Vec<(u32, u32, &str, &str)> = key
+        .defs
+        .iter()
+        .map(|(q, (first, last, hash))| (*first, *last, q.as_str(), hash.as_str()))
+        .collect();
+    spans.sort_unstable();
+    move |line| {
+        let i = spans.partition_point(|s| s.0 <= line);
+        i.checked_sub(1)
+            .map(|i| spans[i])
+            .filter(|s| line <= s.1)
+            .map(|s| (s.2, s.0, s.3))
+    }
+}
+
+/// For a covered file with a per-function key: nodeid -> the functions whose
+/// bodies hold lines it covered. Covered lines outside every listed body are
+/// module-level (guarded by the module-level hash). `None` without a key.
+fn covered_defs(file: &CoverageFile) -> Option<HashMap<&str, HashSet<&str>>> {
+    let def_at = def_lookup(file.module.as_ref()?);
+    let mut out: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for (line, ids) in &file.lines {
+        if let Some((q, _, _)) = def_at(*line) {
+            for id in ids {
+                out.entry(id.as_str()).or_default().insert(q);
+            }
+        }
+    }
+    Some(out)
 }
 
 /// Invert the coverage index: nodeid -> the set of files it covered.
@@ -981,11 +1127,27 @@ fn covered_files(index: &CoverageIndex) -> HashMap<&str, HashSet<&str>> {
 ///
 /// `hash_of` hashes a test or covered file whole; `dep_hash_of` hashes an
 /// import-closure file the way it was recorded (see [`closure_hashes`]).
+#[cfg(test)]
 pub fn skippable(
     index: &CoverageIndex,
     baseline: &Baseline,
     hash_of: impl Fn(&str) -> Option<String>,
     dep_hash_of: impl Fn(&str) -> Option<String>,
+) -> HashSet<String> {
+    skippable_keyed(index, baseline, hash_of, dep_hash_of, &HashMap::new())
+}
+
+/// [`skippable`], with per-function keys: `changed` holds the current
+/// [`ModuleKey`] of covered files whose content changed since the index. A
+/// test still skips such a file when its module-level hash and the bodies of
+/// every function the test covered there are unchanged (only other
+/// functions were edited).
+pub fn skippable_keyed(
+    index: &CoverageIndex,
+    baseline: &Baseline,
+    hash_of: impl Fn(&str) -> Option<String>,
+    dep_hash_of: impl Fn(&str) -> Option<String>,
+    changed: &HashMap<String, ModuleKey>,
 ) -> HashSet<String> {
     if baseline.green.is_empty() {
         return HashSet::new();
@@ -1012,6 +1174,29 @@ pub fn skippable(
         .map(|f| (f, dep_hash_of(f)))
         .collect();
     let live_dep = |f: &str| cur_deps.get(f).and_then(|o| o.as_deref());
+    // For each changed file with a key: test -> the functions it covered there.
+    let covered: HashMap<&str, HashMap<&str, HashSet<&str>>> = changed
+        .keys()
+        .filter_map(|f| {
+            let (k, cf) = index.files.get_key_value(f.as_str())?;
+            Some((k.as_str(), covered_defs(cf)?))
+        })
+        .collect();
+    let same_functions = |f: &str, id: &str| -> bool {
+        let (Some(rec), Some(now), Some(by_test)) = (
+            index.files.get(f).and_then(|c| c.module.as_ref()),
+            changed.get(f),
+            covered.get(f),
+        ) else {
+            return false;
+        };
+        let body = |m: &ModuleKey, q: &str| m.defs.get(q).map(|d| d.2.clone());
+        rec.hash == now.hash
+            && by_test.get(id).is_none_or(|qs| {
+                qs.iter()
+                    .all(|q| body(rec, q).is_some() && body(rec, q) == body(now, q))
+            })
+    };
 
     let mut skip = HashSet::new();
     'test: for (id, files) in &by_test {
@@ -1019,9 +1204,16 @@ pub fn skippable(
             continue;
         }
         // The test's OWN file must be tracked and unchanged (the index may not
-        // measure test files under `--cov=<pkg>`).
+        // measure test files under `--cov=<pkg>`). When coverage measured it,
+        // a change elsewhere in the file is fine: its module-level code
+        // (imports, fixtures, decorators) and the functions this test ran
+        // there must be as they were, as for any covered file.
         let tf = test_file_of(id);
-        if live(tf) != baseline.test_file_hashes.get(tf).map(String::as_str) || live(tf).is_none() {
+        let recorded = baseline.test_file_hashes.get(tf).map(String::as_str);
+        if recorded.is_none() || live(tf).is_none() {
+            continue;
+        }
+        if live(tf) != recorded && !same_functions(tf, id) {
             continue;
         }
         // Every file the test file transitively imports must be unchanged too:
@@ -1040,6 +1232,8 @@ pub fn skippable(
             let stored = index.files.get(*f).map(|c| c.hash.as_str());
             match (live(f), stored) {
                 (Some(l), Some(s)) if l == s => {}
+                // Changed, but only in functions this test never ran.
+                (Some(_), Some(_)) if same_functions(f, id) => {}
                 // Changed, deleted, or index missing the hash → must run it.
                 _ => continue 'test,
             }
@@ -1064,12 +1258,34 @@ pub fn skippable_now(
         return HashSet::new();
     }
     let deps = baseline.test_imports.values().flatten().map(String::as_str);
-    let now = closure_hashes(python, deps, &baseline.import_keep);
-    skippable(
+    let now = closure_hashes(python, deps, &baseline.import_keep, &baseline.import_hashes);
+    // Covered files with a per-function key that changed since the index: ask
+    // the helper for their current key, with the recorded kept bodies.
+    let whole: HashMap<&str, Option<String>> = index
+        .files
+        .iter()
+        .filter(|(_, c)| c.module.is_some())
+        .map(|(f, _)| (f.as_str(), current_sha256(&cache::resolve(f))))
+        .collect();
+    let asks: HashMap<String, Hashing> = index
+        .files
+        .iter()
+        .filter_map(|(f, c)| {
+            let m = c.module.as_ref()?;
+            let now = whole.get(f.as_str())?.as_deref()?;
+            (now != c.hash).then(|| (f.clone(), Hashing::Keep(m.keep.clone())))
+        })
+        .collect();
+    let changed = python.map_or_else(HashMap::new, |py| module_hashes(py, &asks));
+    skippable_keyed(
         index,
         baseline,
-        |rel| current_sha256(&cache::resolve(rel)),
+        |rel| match whole.get(rel) {
+            Some(h) => h.clone(),
+            None => current_sha256(&cache::resolve(rel)),
+        },
         |rel| now.get(rel).cloned().flatten(),
+        &changed,
     )
 }
 

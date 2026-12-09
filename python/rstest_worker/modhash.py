@@ -18,7 +18,8 @@ Reads a JSON request on stdin and writes the answer on stdout:
 
     {"root": "<dir>", "files": {"<rel>": {"lines": [<shared lines>]}
                                         | {"keep": ["<qualname>", ...]}}}
-    -> {"<rel>": {"hash": "<sha256>", "keep": ["<qualname>", ...]}}
+    -> {"<rel>": {"hash": "<sha256>", "keep": ["<qualname>", ...],
+                  "defs": {"<qualname>": [<first>, <last>, "<sha256>"], ...}}}
 
 `lines` (when recording) picks the bodies to keep from the lines that ran
 outside a call phase; `keep` (when checking) reuses the recorded names. A file
@@ -30,13 +31,41 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import io
 import json
 import os
+import re
 import sys
+import tokenize
 
 _COMPOUND = (ast.If, ast.Try, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)
 if sys.version_info >= (3, 11):
     _COMPOUND += (ast.TryStar,)
+
+
+_CODING = re.compile(r"^[ \t\f]*#.*?coding[:=]")
+
+
+def _code_lines(src: str, text: list[str]) -> list[str]:
+    """`text` (the lines of `src`) with comments removed and trailing
+    whitespace stripped, so an edit to a comment or to blank lines moves no
+    hash. A `#` inside a string is not a comment (tokenize knows), docstrings
+    stay, and an encoding declaration in the first two lines is kept (it
+    changes how the file decodes). If `src` can't be tokenized, `text` is
+    returned unchanged."""
+    out = [line.replace("\r\n", "\n").rstrip() for line in text]
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(src).readline))
+    except (tokenize.TokenError, SyntaxError, IndentationError):
+        return [line.replace("\r\n", "\n") for line in text]
+    for tok in tokens:
+        if tok.type != tokenize.COMMENT:
+            continue
+        row, col = tok.start
+        if row <= 2 and _CODING.match(text[row - 1]):
+            continue
+        out[row - 1] = out[row - 1][:col].rstrip()
+    return out
 
 
 def module_hash(
@@ -44,11 +73,21 @@ def module_hash(
 ) -> tuple[str, list[str]]:
     """The module-level hash of `src` and the qualified names whose bodies it
     kept: those in `keep`, plus any function whose body holds one of `lines`."""
+    digest, kept, _ = analyze(src, keep, lines)
+    return digest, kept
+
+
+def analyze(
+    src: str, keep: set[str] | None = None, lines: set[int] | None = None
+) -> tuple[str, list[str], dict[str, tuple[int, int, str]]]:
+    """[`module_hash`], plus each left-out function body: qualified name ->
+    (first body line, last line, hash of those lines). A test that covered
+    lines in a body depends on that body's hash and the module-level hash."""
     tree = ast.parse(src)
     text = src.splitlines(keepends=True)
     keep = keep or set()
     lines = lines or set()
-    drop: list[tuple[int, int]] = []
+    drop: list[tuple[str, int, int]] = []
     kept: list[str] = []
     seen: dict[str, int] = {}
 
@@ -67,10 +106,18 @@ def module_hash(
                 # A body that starts on its header's line (`def f(): return 1`)
                 # can't be cut without the header: keep the whole def.
                 same_line = text[first - 1][: node.body[0].col_offset].strip() != ""
-                if same_line or name in keep or any(first <= ln <= last for ln in lines):
+                # Calling a docstring-only body records just the header line,
+                # so no test would look like it ran it: keep it whole too.
+                doc_only = len(node.body) == 1 and ast.get_docstring(node, clean=False) is not None
+                if (
+                    same_line
+                    or doc_only
+                    or name in keep
+                    or any(first <= ln <= last for ln in lines)
+                ):
                     kept.append(name)
                 else:
-                    drop.append((first, last))
+                    drop.append((name, first, last))
             elif isinstance(node, ast.ClassDef):
                 visit(node.body, f"{prefix}{node.name}.")
             elif isinstance(node, _COMPOUND):
@@ -80,14 +127,32 @@ def module_hash(
                     visit(handler.body, prefix)
 
     visit(tree.body, "")
+    code = _code_lines(src, text)
     cut = set()
-    for first, last in drop:
+    defs: dict[str, tuple[int, int, str]] = {}
+    for name, first, last in drop:
         cut.update(range(first, last + 1))
+        body = hashlib.sha256()
+        for line in code[first - 1 : last]:
+            if line:
+                body.update(line.encode() + b"\n")
+        defs[name] = (first, last, body.hexdigest())
     digest = hashlib.sha256()
-    for n, line in enumerate(text, 1):
-        if n not in cut:
-            digest.update(line.replace("\r\n", "\n").encode())
-    return digest.hexdigest(), sorted(set(kept))
+    for n, line in enumerate(code, 1):
+        if n not in cut and line:
+            digest.update(line.encode() + b"\n")
+    return digest.hexdigest(), sorted(set(kept)), defs
+
+
+def layout(src: str, defs: dict[str, tuple[int, int, str]]) -> dict[str, str]:
+    """Each body's exact text (comments and blank lines included) hashed:
+    equal means a body that moved kept every line at the same offset, so
+    coverage recorded against its old lines can be shifted onto the new."""
+    text = src.replace("\r\n", "\n").splitlines(keepends=True)
+    return {
+        name: hashlib.sha256("".join(text[first - 1 : last]).encode()).hexdigest()
+        for name, (first, last, _) in defs.items()
+    }
 
 
 def main() -> None:
@@ -98,10 +163,10 @@ def main() -> None:
         try:
             with open(os.path.join(root, rel), encoding="utf-8") as fh:
                 src = fh.read()
-            digest, kept = module_hash(src, set(spec.get("keep", [])), set(spec.get("lines", [])))
+            digest, kept, defs = analyze(src, set(spec.get("keep", [])), set(spec.get("lines", [])))
         except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
             continue
-        out[rel] = {"hash": digest, "keep": kept}
+        out[rel] = {"hash": digest, "keep": kept, "defs": defs}
     json.dump(out, sys.stdout)
 
 

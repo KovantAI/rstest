@@ -279,7 +279,8 @@ def gate_incremental_dispatch_skip(g, args, binary):
 
     # Run 3: edit a dependency of ONE test -> only that test runs; the other is
     # cached (per-test granularity).
-    g.write("incrdisp/mod_a.py", "def a():\n    return 1  # touched\n")
+    # A code change (comments move no hash), still returning 1.
+    g.write("incrdisp/mod_a.py", "def a():\n    x = 1\n    return x\n")
     r = run()
     check(
         "incremental: changed dependency reruns only the affected test",
@@ -301,7 +302,7 @@ def gate_incremental_dispatch_skip(g, args, binary):
     # proving the test-file hash gate (test files aren't always in the index).
     g.write(
         "incrdisp/test_b.py",
-        "import mod_b\ndef test_b():\n    assert mod_b.b() == 2  # touched\n",
+        "import mod_b\ndef test_b():\n    assert mod_b.b() == 1 + 1\n",
     )
     r = run()
     check(
@@ -384,8 +385,10 @@ def gate_incremental_closure_function_bodies(g, args, binary):
         f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
     )
 
-    # A body the module fixture calls: all six use what it returns.
-    g.write("incrbody/pkg/fix.py", fix.replace("return 5", "return 6"))
+    # A body the module fixture calls: all six use what it returns. (Edits
+    # change the file's size: a same-size rewrite in the same second as the
+    # warm runs can reuse the stale .pyc.)
+    g.write("incrbody/pkg/fix.py", fix.replace("return 5", "return 50"))
     r = run()
     check(
         "incremental bodies: a body run in fixture setup reruns every test using it",
@@ -421,10 +424,10 @@ def gate_incremental_closure_function_bodies(g, args, binary):
 
 
 def gate_incremental_closure_imported_before_coverage(g, args, binary):
-    """A package a conftest imports loads before the workers' coverage starts,
-    so its import-time lines are never measured, though fixture setups that
-    run its functions are. Its modules must keep the whole-file hash: a body
-    called at import time can't be told apart from one that isn't."""
+    """A package a conftest imports loads before pytest-cov's worker
+    coverage starts. The worker keeps that early data, so the package's
+    import-time lines are measured and its modules are keyed per function: an
+    import-time body edit reruns the importer, an unrun function's doesn't."""
     print("== incremental import closure: imported before coverage ==")
     sp = g.tmp / "incrpre"
     core = (
@@ -435,6 +438,9 @@ def gate_incremental_closure_imported_before_coverage(g, args, binary):
         "\n"
         "def compute(x):\n"
         "    return x + 1\n"
+        "\n"
+        "def unused():\n"
+        "    return 1\n"
     )
     g.write("incrpre/pkg/__init__.py", "from pkg.core import TABLE, compute\n")
     g.write("incrpre/pkg/core.py", core)
@@ -466,12 +472,237 @@ def gate_incremental_closure_imported_before_coverage(g, args, binary):
         r.returncode == 0 and "2 of 2 test(s) unchanged" in r.stderr,
         f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
     )
+    g.write("incrpre/pkg/core.py", core.replace("return 1\n", "return 100\n"))
+    r = run()
+    check(
+        "incremental pre-imported: an unrun function's edit keeps the suite cached",
+        r.returncode == 0 and "2 of 2 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
     g.write("incrpre/pkg/core.py", core.replace("{'a': 1}", "{'a': 22}"))
     r = run()
     check(
         "incremental pre-imported: an import-time body edit reruns the importer",
         r.returncode == 1 and "test_table" in r.stdout and "1 failed" in r.stdout,
         f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+
+
+def gate_incremental_covered_function_bodies(g, args, binary):
+    """A covered file is keyed per function: a test depends on the module-level
+    part of the file and on the bodies of the functions it ran there, so an
+    edit to another function in the same file leaves it cached."""
+    print("== incremental covered file: per-function keys ==")
+    sp = g.tmp / "incrfunc"
+    core = (
+        "LIMIT = 10\n"
+        "\n"
+        "def g(x):\n"
+        "    return x * 2\n"
+        "\n"
+        "def f_a(x):\n"
+        "    return g(x) + 1\n"
+        "\n"
+        "def f_b(x):\n"
+        "    return x - 1\n"
+        "\n"
+        "def under_limit(x):\n"
+        "    return x < LIMIT\n"
+        "\n"
+        "class Box:\n"
+        "    def area(self, n):\n"
+        "        return n * n\n"
+        "\n"
+        "def stub():\n"
+        '    """Does nothing yet."""\n'
+    )
+    g.write("incrfunc/pkg/__init__.py", "")
+    g.write("incrfunc/pkg/core.py", core)
+    tests = {
+        "test_a": "assert core.f_a(1) == 3",
+        "test_b": "assert core.f_b(1) == 0",
+        "test_c": "core.stub(); assert core.Box().area(3) == 9",
+        "test_k": "assert core.under_limit(5)",
+    }
+    for name, body in tests.items():
+        g.write(
+            f"incrfunc/tests/{name}.py",
+            f"from pkg import core\ndef {name}():\n    {body}\n",
+        )
+    env = {"PYTHONPATH": str(sp)}
+    cov = ["--cov=.", "--cov-context=test", "--cov-report="]
+
+    def run():
+        for stale in sp.glob(".coverage*"):
+            stale.unlink()
+        return g.run("tests", "-n", "2", *cov, "--incremental", cwd=sp, env_extra=env)
+
+    run()
+    r = run()
+    check(
+        "incremental functions: unchanged suite is all cached",
+        r.returncode == 0 and "4 of 4 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+
+    # Edits change the file's size, so a same-second rewrite can't reuse a
+    # stale .pyc.
+    edits = [
+        (
+            "an edit to one function reruns only the test that ran it",
+            core.replace("return x - 1", "return x - 11"),
+            "test_b",
+            "3 of 4 test(s) unchanged",
+        ),
+        (
+            "an edit to a helper reruns the test whose function called it",
+            core.replace("return x * 2", "return x * 22"),
+            "test_a",
+            "3 of 4 test(s) unchanged",
+        ),
+        (
+            "a method edit reruns only the test that ran it",
+            core.replace("return n * n", "return n * n * 1"),
+            None,
+            "3 of 4 test(s) unchanged",
+        ),
+    ]
+    for label, text, failing, cached in edits:
+        g.write("incrfunc/pkg/core.py", text)
+        r = run()
+        ok = cached in r.stderr and (
+            (r.returncode == 1 and f"{failing} " in r.stdout and "1 failed" in r.stdout)
+            if failing
+            else r.returncode == 0
+        )
+        check(
+            f"incremental functions: {label}",
+            ok,
+            f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-400:]}",
+        )
+        g.write("incrfunc/pkg/core.py", core)
+        run()  # settle back to green
+
+    # The tests skipped under a changed file keep their coverage, moved onto
+    # the new lines, so the run after the edit skips them again. test_c's call
+    # to the docstring-only stub is a module-level line, which can't be moved:
+    # it runs once more.
+    g.write("incrfunc/pkg/core.py", "\n\n" + core.replace("return x * 2", "return x * 2 + 0"))
+    run()
+    r = run()
+    check(
+        "incremental functions: the run after an edit keeps the moved tests cached",
+        r.returncode == 0 and "3 of 4 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-400:]}",
+    )
+    g.write("incrfunc/pkg/core.py", core)
+    run()  # settle back to green
+
+    # A call to a docstring-only body records only its header line, so it is
+    # keyed with the module level: an edit to it reruns the test calling it.
+    g.write("incrfunc/pkg/core.py", core + "    raise ValueError\n")
+    r = run()
+    check(
+        "incremental functions: an edit to a docstring-only body reruns its caller",
+        r.returncode == 1 and "test_c" in r.stdout and "1 failed" in r.stdout,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-400:]}",
+    )
+    g.write("incrfunc/pkg/core.py", core)
+    run()  # settle back to green
+
+    # A module-level edit: every test that covered the file runs.
+    g.write("incrfunc/pkg/core.py", core.replace("LIMIT = 10", "LIMIT = 1"))
+    r = run()
+    check(
+        "incremental functions: a module-level edit reruns every test covering the file",
+        r.returncode == 1 and "test_k" in r.stdout and "unchanged" not in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-400:]}",
+    )
+
+
+def gate_incremental_comments_and_test_files(g, args, binary):
+    """Comments and blank lines move no hash, and a measured test file is
+    keyed per function like any covered file: editing one test re-runs it,
+    not its neighbours, while an edit to a fixture or import in the file
+    (module-level) re-runs every test there."""
+    print("== incremental: comments and test files ==")
+    sp = g.tmp / "incrtf"
+    core = "def f_a(x):\n    return x + 1\n\ndef f_b(x):\n    return x - 1\n"
+    ab = (
+        "import pytest\n"
+        "from pkg import core\n"
+        "\n"
+        "@pytest.fixture\n"
+        "def base():\n"
+        "    return 1\n"
+        "\n"
+        "def test_a(base):\n"
+        "    assert core.f_a(base) == 2\n"
+        "\n"
+        "def test_b(base):\n"
+        "    assert core.f_b(base) == 0\n"
+    )
+    g.write("incrtf/pkg/__init__.py", "")
+    g.write("incrtf/pkg/core.py", core)
+    g.write("incrtf/tests/test_ab.py", ab)
+    g.write("incrtf/tests/test_c.py", "def test_c():\n    assert True\n")
+    env = {"PYTHONPATH": str(sp)}
+    cov = ["--cov=.", "--cov-context=test", "--cov-report="]
+
+    def run():
+        for stale in sp.glob(".coverage*"):
+            stale.unlink()
+        return g.run("tests", "-n", "2", *cov, "--incremental", cwd=sp, env_extra=env)
+
+    def settle():
+        g.write("incrtf/pkg/core.py", core)
+        g.write("incrtf/tests/test_ab.py", ab)
+        run()
+        run()
+
+    run()
+    r = run()
+    check(
+        "incremental tests+comments: unchanged suite is all cached",
+        r.returncode == 0 and "3 of 3 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+
+    # Comments and blank lines, in a covered body, at module level and in the
+    # test file: nothing runs.
+    g.write(
+        "incrtf/pkg/core.py",
+        "# helpers\n\n" + core.replace("return x + 1", "return x + 1  # add one"),
+    )
+    g.write("incrtf/tests/test_ab.py", ab.replace("def test_a", "# the a case\ndef test_a"))
+    r = run()
+    check(
+        "incremental tests+comments: comment-only edits keep every test cached",
+        r.returncode == 0 and "3 of 3 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+    settle()
+
+    # One test's body: only it runs (and fails); its neighbour stays cached.
+    g.write("incrtf/tests/test_ab.py", ab.replace("== 0", "== 100"))
+    r = run()
+    check(
+        "incremental tests+comments: editing one test reruns only that test",
+        r.returncode == 1
+        and "test_b" in r.stdout
+        and "1 failed" in r.stdout
+        and "2 of 3 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-400:]}",
+    )
+    settle()
+
+    # A fixture in the test file is module-level: every test in the file runs.
+    g.write("incrtf/tests/test_ab.py", ab.replace("    return 1\n", "    return 10\n"))
+    r = run()
+    check(
+        "incremental tests+comments: a fixture edit reruns every test in the file",
+        r.returncode == 1 and "2 failed" in r.stdout and "1 of 3 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-400:]}",
     )
 
 
