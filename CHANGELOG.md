@@ -7,6 +7,18 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **Scheduling counts a test's function fixtures.** The duration cache used
+  to hold each test's call time only, so a test whose time went into its
+  function-scoped fixtures (a 2s database fixture around a 1ms body) was
+  scheduled as fast and could start last. Each test's own fixture setup is
+  now recorded next to its call time in `durations.json` and added to it for
+  dispatch order, sharding, `-n auto` and `--budget`. The setup of session,
+  package, module and class fixtures a test happened to set up first is left
+  out (`scope_costs.json` already holds it), which also stops `--budget`
+  counting those fixtures twice. The workers already timed those wider
+  fixtures, so this adds no per-fixture timing to a run. See
+  [Scheduling](docs/concepts/scheduling.md#dispatch-order).
+
 - **`fail-on-leak` can be set in `pyproject.toml`.** `[tool.rstest]
   fail-on-leak = true` gates every run on resource leaks, the same as passing
   `--fail-on-leak`, so CI and local runs no longer need the flag. See

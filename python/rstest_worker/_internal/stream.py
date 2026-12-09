@@ -327,6 +327,13 @@ class StreamPlugin:
         # module- and class-scoped fixtures. The orchestrator keeps the tests
         # of a costly scope on one worker (fixture-cost-aware dispatch).
         self._scope_costs: dict[str, dict[str, list[Any]]] = {}
+        # Seconds of those setups since the current item's logstart, shipped
+        # on its setup report so the orchestrator learns the test's own
+        # (function fixture) setup apart from the wide fixtures it set up first.
+        self._wide_setup = 0.0
+        # Wide setups in progress: one fetched from another's body (a dynamic
+        # request.getfixturevalue) is already inside the outer one's time.
+        self._wide_depth = 0
         # Doctor: one frame per fixture setup in progress, innermost last. A
         # frame is [tainted]; a narrower-than-session setup starting inside it
         # (request.getfixturevalue in the body) taints every enclosing frame.
@@ -822,6 +829,7 @@ class StreamPlugin:
                 self._cpu[item.nodeid] = _cpu_now() - t0
 
     def pytest_runtest_logstart(self, nodeid, location):
+        self._wide_setup = 0.0
         # Doctor CPU for the setup / teardown phases: a phase's CPU is the delta
         # since the previous mark (this one, then after each sent report), so
         # fixture work is counted as computing, not waiting.
@@ -838,9 +846,11 @@ class StreamPlugin:
             if fixturedef.scope not in _COSTED_SCOPES:
                 return (yield)
             t0 = time.perf_counter()
+            self._wide_depth += 1
             try:
                 return (yield)
             finally:
+                self._wide_depth -= 1
                 self._add_scope_cost(fixturedef, request, time.perf_counter() - t0)
         fins = getattr(fixturedef, "_finalizers", None)
         fins_before = len(fins) if fins is not None else None
@@ -852,10 +862,13 @@ class StreamPlugin:
         frame = [False]
         self._setup_stack.append(frame)
         spied = fixturedef.scope == "function" and _spy_dynamic_fetches(request, frame)
+        wide = fixturedef.scope in _COSTED_SCOPES
+        self._wide_depth += wide
         t0 = time.perf_counter()
         try:
             return (yield)
         finally:
+            self._wide_depth -= wide
             if spied:
                 del request.getfixturevalue
             self._setup_stack.pop()
@@ -881,6 +894,8 @@ class StreamPlugin:
     def _add_scope_cost(self, fixturedef, request, secs: float) -> None:
         if fixturedef.scope not in _COSTED_SCOPES:
             return
+        if not self._wide_depth:
+            self._wide_setup += secs
         node = getattr(request, "node", None)
         if node is None:
             return
@@ -1042,6 +1057,9 @@ class StreamPlugin:
         location = getattr(report, "location", None)
         if location is not None and location[1] is not None:
             payload["lineno"] = location[1]
+        if report.when == "setup" and self._wide_setup:
+            payload["wide_setup"] = round(self._wide_setup, 4)
+            self._wide_setup = 0.0
         if report.when == "call" and report.nodeid in self._cpu:
             payload["cpu"] = round(self._cpu.pop(report.nodeid), 4)
         elif report.when in ("setup", "teardown") and self._cpu_mark is not None:

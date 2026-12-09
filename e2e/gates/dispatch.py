@@ -1732,6 +1732,12 @@ def db():
         f.write(f"{os.getpid()}\\n")
     yield
 
+@pytest.fixture
+def row():
+    time.sleep(0.2)
+
+def test_row(db, row): pass
+
 """ + "".join(f"def test_db{i}(db): pass\n" for i in range(40))
 
 
@@ -1747,7 +1753,7 @@ def gate_fixture_cost_dispatch(g, args, binary):
     for run in ("cold", "warm"):
         log.write_text("")
         r = g.run("-n", "4", "--collect", "full", cwd=proj, env_extra={"SETUP_LOG": str(log)})
-        check(f"fixture-cost {run}: suite passes", "240 passed" in r.stdout, r.stdout[-300:])
+        check(f"fixture-cost {run}: suite passes", "241 passed" in r.stdout, r.stdout[-300:])
     saved = proj / ".rstest_cache" / "scope_costs.json"
     costs = json.loads(saved.read_text()) if saved.exists() else {}
     check(
@@ -1757,6 +1763,15 @@ def gate_fixture_cost_dispatch(g, args, binary):
     )
     setups = log.read_text().split()
     check("fixture-cost warm: costly module fixture set up once", len(setups) == 1, str(setups))
+    # The duration cache learns each test's own (function fixture) setup for
+    # scheduling, without the module fixture its first test happened to pay.
+    timings = json.loads((proj / ".rstest_cache" / "durations.json").read_text())
+    own = {k.split("::")[1]: t.get("setup", 0) for k, t in timings.items() if "test_db.py" in k}
+    check(
+        "fixture-cost: own fixture setup learned, module fixture left out",
+        0.15 <= own.get("test_row", 0) < 0.5 and max(own.values()) < 0.5,
+        str(sorted(own.items(), key=lambda kv: -kv[1])[:3]),
+    )
 
     # The doctor names the module it kept together and the setup time saved.
     r = g.run(
@@ -1782,7 +1797,7 @@ def gate_fixture_cost_dispatch(g, args, binary):
         cwd=proj,
         env_extra={"SETUP_LOG": str(log)},
     )
-    check("fixture-cost push: suite passes", "240 passed" in r.stdout, r.stdout[-300:])
+    check("fixture-cost push: suite passes", "241 passed" in r.stdout, r.stdout[-300:])
     fresh = g.tmp / "fixcost_fresh"
     shutil.copytree(proj, fresh, ignore=shutil.ignore_patterns(".rstest_cache", ".pytest_cache"))
     log.write_text("")
@@ -1800,7 +1815,7 @@ def gate_fixture_cost_dispatch(g, args, binary):
     setups = log.read_text().split()
     check(
         "fixture-cost pull: a fresh checkout sets the module fixture up once",
-        "240 passed" in r.stdout and len(setups) == 1,
+        "241 passed" in r.stdout and len(setups) == 1,
         f"{setups} " + r.stdout[-300:],
     )
 

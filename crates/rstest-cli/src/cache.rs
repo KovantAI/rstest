@@ -533,39 +533,40 @@ mod tests {
                 .min()
                 .unwrap()
         };
-        // Both baselines do write_atomic's own work (write, rename, dir sync), so
-        // only the fsync kind differs: rename and dir metadata on a slow CI disk
-        // otherwise dominate (run 48363608721: ours 10ms vs full 15ms).
-        let mirror = |i: u32, tag: &str, sync: &dyn Fn(&std::fs::File)| {
+        // Both baselines do write_atomic's work (create, write, sync, rename,
+        // dir sync) so only the sync call differs; a cheaper baseline left
+        // `ours` ~8x `plain` on CI VMs and flaked (runs 48333617446..48372637950).
+        let mirror = |name: &str, sync: &dyn Fn(&std::fs::File)| {
             use std::io::Write;
-            let tmp = base.join(format!("{tag}{i}.tmp"));
+            let tmp = base.join(format!("{name}.tmp"));
             let mut f = std::fs::File::create(&tmp).unwrap();
             f.write_all(b"{}").unwrap();
             sync(&f);
-            std::fs::rename(&tmp, base.join(format!("{tag}{i}.json"))).unwrap();
+            std::fs::rename(&tmp, base.join(format!("{name}.json"))).unwrap();
             sync(&std::fs::File::open(&base).unwrap());
         };
-        let full = best(&|i| mirror(i, "full", &|f| f.sync_all().unwrap()));
+        let full = best(&|i| mirror(&format!("full{i}"), &|f| f.sync_all().unwrap()));
         // Baseline calls libc directly, not `fsync` above, so regressing that
         // helper to `sync_all` can't also turn the skip on.
         let plain = best(&|i| {
-            mirror(i, "plain", &|f| {
+            mirror(&format!("plain{i}"), &|f| {
                 // SAFETY: `f` owns a valid fd for the duration of the call.
                 assert_eq!(unsafe { libc::fsync(f.as_raw_fd()) }, 0);
             })
         });
-        // Real disks: F_FULLFSYNC ~4.5ms/iter, an order above plain fsync. CI
-        // VMs measured ~3ms/iter for both (run 43826207281), no gap to test.
+        // Real disks: F_FULLFSYNC ~4.5ms/iter, 50x+ plain fsync. CI VMs measured
+        // ~3ms/iter for both (run 43826207281), no gap to test.
         if full < plain * 4 {
             let _ = std::fs::remove_dir_all(&base);
             return;
         }
         let ours = best(&|i| write_atomic(&base.join(format!("w{i}.json")), b"{}").unwrap());
         let _ = std::fs::remove_dir_all(&base);
-        // Below the midpoint: a regression to F_FULLFSYNC lands near `full`.
+        // Same work as both baselines, so `ours` lands next to whichever sync it
+        // really issues: assert it sits nearer `plain` than `full`.
         assert!(
-            ours * 2 < plain + full,
-            "write_atomic {ours:?} vs fsync {plain:?} / F_FULLFSYNC {full:?}"
+            ours * 2 < full + plain,
+            "write_atomic {ours:?} vs F_FULLFSYNC {full:?}, plain fsync {plain:?}"
         );
     }
 
