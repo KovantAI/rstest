@@ -53,7 +53,7 @@ pub(super) fn auto_workers_by_cpu(args: &[String]) -> usize {
         .map(|p| p.get())
         .unwrap_or(4);
     let Ok(cwd) = std::env::current_dir() else {
-        let cache = durations::load();
+        let cache = durations::load_costs();
         return cap_workers_by_time(cores, cache.values().sum(), cache.len()).max(1);
     };
     let cwd = config::normalize(&cwd);
@@ -88,7 +88,7 @@ pub(super) fn auto_workers_by_cpu(args: &[String]) -> usize {
     {
         return 1;
     }
-    let cache = durations::load();
+    let cache = durations::load_costs();
     let t = sel.timed(&files, &cache, &rootdir);
     let mut n = match t.units() {
         0 => cores,

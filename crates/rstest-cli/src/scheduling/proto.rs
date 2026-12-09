@@ -85,6 +85,11 @@ pub struct Report {
     /// computing.
     #[serde(default)]
     pub cpu: Option<f64>,
+    /// Setup report: seconds of this phase spent setting up session, package,
+    /// module and class fixtures. The rest of `duration` is the test's own
+    /// (function fixture) setup, which the duration cache learns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wide_setup: Option<f64>,
     /// Leak check: Python threads the test created that are still alive after
     /// its teardown (on the teardown report).
     #[serde(default)]
@@ -684,6 +689,7 @@ mod property {
             wasxfail in any::<bool>(),
             skip_reason in prop::option::of(small_str()),
             cpu in prop::option::of(finite_f64()),
+            wide_setup in prop::option::of(finite_f64()),
             thread_delta in prop::option::of(any::<i64>()),
             fd_delta in prop::option::of(any::<i64>()),
             sections in prop::collection::vec((small_str(), small_str()), 0..4),
@@ -691,7 +697,7 @@ mod property {
         ) -> Report {
             Report {
                 nodeid, when, outcome, duration, longrepr, wasxfail,
-                skip_reason, cpu, thread_delta, fd_delta, sections, lineno,
+                skip_reason, cpu, wide_setup, thread_delta, fd_delta, sections, lineno,
                 subtest: false,
                 crash: None,
                 cause: None,

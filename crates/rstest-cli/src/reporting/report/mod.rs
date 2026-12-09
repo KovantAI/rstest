@@ -68,6 +68,11 @@ pub struct TestEntry {
     pub setup_seconds: f64,
     #[serde(skip)]
     pub teardown_seconds: f64,
+    /// The part of `setup_seconds` spent setting up session, package, module
+    /// and class fixtures; the rest is the test's own (function fixture)
+    /// setup, see [`TestEntry::own_setup_seconds`]. Not serialized.
+    #[serde(skip)]
+    pub wide_setup_seconds: f64,
     /// Setup / teardown phase CPU time, present only when measured (the same
     /// runs that measure `cpu`). Doctor-internal; not serialized.
     #[serde(skip)]
@@ -621,6 +626,7 @@ impl Run {
             "setup" => {
                 entry.setup = outcome;
                 entry.setup_seconds = r.duration;
+                entry.wide_setup_seconds = r.wide_setup.unwrap_or(0.0);
                 entry.setup_cpu = r.cpu;
             }
             "teardown" => {
@@ -811,10 +817,18 @@ impl Run {
     /// A test that absorbed a wait left by the test before it teaches its
     /// fastest recorded time instead (the wait was not its own).
     pub fn learned_durations(&self) -> impl Iterator<Item = (&String, f64)> {
+        self.learned_timings().map(|(id, call, _)| (id, call))
+    }
+
+    /// [`Run::learned_durations`] with each test's own setup seconds
+    /// ([`TestEntry::own_setup_seconds`]): `(nodeid, call, setup)`.
+    pub fn learned_timings(&self) -> impl Iterator<Item = (&String, f64, f64)> {
         self.durations().filter_map(|(id, d)| {
             let e = self.tests.get(id)?;
-            (!e.any_phase_failed() && !e.duration_regressed)
-                .then(|| (id, e.absorbed.as_ref().map_or(d, |(_, fast)| *fast)))
+            (!e.any_phase_failed() && !e.duration_regressed).then(|| {
+                let call = e.absorbed.as_ref().map_or(d, |(_, fast)| *fast);
+                (id, call, e.own_setup_seconds())
+            })
         })
     }
 
@@ -1101,6 +1115,12 @@ impl TestEntry {
             .map(|d| d + self.setup_seconds + self.teardown_seconds)
     }
 
+    /// Setup seconds of the test's own (function-scoped) fixtures: the setup
+    /// phase minus the wider fixtures it happened to set up first.
+    pub fn own_setup_seconds(&self) -> f64 {
+        (self.setup_seconds - self.wide_setup_seconds).max(0.0)
+    }
+
     /// CPU time of the whole protocol, when the call phase's CPU was measured.
     /// A phase whose CPU was not reported counts as 0.
     pub fn protocol_cpu(&self) -> Option<f64> {
@@ -1225,6 +1245,7 @@ mod tests {
             wasxfail: false,
             skip_reason: None,
             cpu: None,
+            wide_setup: None,
             thread_delta: None,
             fd_delta: None,
             sections: Vec::new(),
@@ -1899,6 +1920,7 @@ mod tests {
                 wasxfail: false,
                 skip_reason: None,
                 cpu: None,
+                wide_setup: None,
                 thread_delta: None,
                 fd_delta: None,
                 sections: Vec::new(),
@@ -1928,6 +1950,7 @@ mod tests {
                 wasxfail: false,
                 skip_reason: None,
                 cpu: None,
+                wide_setup: None,
                 thread_delta: None,
                 fd_delta: None,
                 sections: Vec::new(),

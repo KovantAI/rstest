@@ -797,8 +797,9 @@ pub(crate) fn execute_inner(
                     .join("\n"),
                 max_pct: q.max_pct,
             });
-    // --budget costs each test its call time plus its median setup from the
-    // run history, which the quarantine set above may already have read.
+    // --budget costs a test the duration cache has not timed by its median
+    // setup from the run history, which the quarantine set above may already
+    // have read.
     let budget = inc.budget.map(|secs| pool::Budget {
         secs: secs as f64,
         label: cli.budget.clone().unwrap_or_default(),
@@ -2780,6 +2781,7 @@ mod tests {
             wasxfail: false,
             skip_reason: None,
             cpu: None,
+            wide_setup: None,
             sections: Vec::new(),
             lineno: None,
             thread_delta: None,

@@ -377,7 +377,7 @@ pub fn run_pool(
     // NOTE: `tx` stays alive for respawns; the event loop exits via the
     // explicit done_workers break, not channel disconnect.
 
-    let duration_cache = crate::scheduling::durations::load();
+    let duration_cache = crate::scheduling::durations::load_costs();
     let scope_costs = crate::scheduling::durations::load_scope_costs();
     // Fail-fast ranks on flake records, proximity to changes and co-failure
     // partners; --budget ranks on the first two. All empty (and untouched)
@@ -1495,8 +1495,9 @@ fn shard_partition(
     }
 }
 
-/// `--budget`: each test's known cost, its cached call time plus its setup
-/// time. Tests with neither are left out (unknown cost).
+/// `--budget`: each test's known cost, its cached call plus own setup time,
+/// else its setup time from the run history (which also holds the wider
+/// fixtures it set up first). Tests with neither are left out (unknown cost).
 fn budget_costs(
     ids: &[String],
     duration_cache: &HashMap<String, f64>,
@@ -1504,10 +1505,8 @@ fn budget_costs(
 ) -> HashMap<String, f64> {
     ids.iter()
         .filter_map(|id| {
-            let call = duration_cache.get(id).copied();
-            let setup = b.setup.get(id).copied();
-            (call.is_some() || setup.is_some())
-                .then(|| (id.clone(), call.unwrap_or(0.0) + setup.unwrap_or(0.0)))
+            let cost = duration_cache.get(id).or_else(|| b.setup.get(id))?;
+            Some((id.clone(), *cost))
         })
         .collect()
 }
@@ -1690,6 +1689,24 @@ fn seed_round_due(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn budget_costs_take_the_cached_cost_over_the_history_setup() {
+        // The cache's cost already holds the test's own setup; the history's
+        // setup (which also holds the wide fixtures it set up first) only
+        // stands in for a test the cache has not timed.
+        let ids: Vec<String> = ["cached", "history", "unknown"].map(String::from).into();
+        let cache = HashMap::from([("cached".to_string(), 1.5)]);
+        let b = Budget {
+            secs: 60.0,
+            label: "1m".into(),
+            setup: HashMap::from([("cached".to_string(), 3.0), ("history".to_string(), 0.5)]),
+        };
+        assert_eq!(
+            budget_costs(&ids, &cache, &b),
+            HashMap::from([("cached".to_string(), 1.5), ("history".to_string(), 0.5)])
+        );
+    }
 
     #[test]
     fn budget_summary_names_the_pick_and_flags_cold_and_overrun() {

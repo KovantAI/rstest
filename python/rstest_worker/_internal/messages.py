@@ -66,6 +66,7 @@ class _ReportRequired(TypedDict):
 class ReportPayload(_ReportRequired, total=False):
     lineno: int  # 0-based source line
     cpu: float  # doctor/stream mode: phase CPU time (self + reaped children)
+    wide_setup: float  # setup: seconds of session/package/module/class fixture setup in it
     thread_delta: int  # leak-check: threads the test created, alive after teardown
     fd_delta: int  # leak-check: fds the test opened, still open after teardown
     sections: list[list[str]]  # [name, content] pairs; wire arrays
