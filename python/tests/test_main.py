@@ -8,6 +8,8 @@ import pytest
 from rstest_worker import __main__ as worker_main
 from rstest_worker._internal import runner_pytest
 
+_real_exit = worker_main._exit
+
 
 @pytest.fixture(autouse=True)
 def _no_hard_exit(monkeypatch):
@@ -426,3 +428,34 @@ def test_done_without_a_recorded_manifest_omits_it(monkeypatch):
     conn = _FakeConn([])
     worker_main._done(conn, 3)
     assert conn.sent == [("done", {"exitstatus": 3})]
+
+
+def test_exit_joins_threads_then_atexit_then_flushes(monkeypatch):
+    # CPython's order: non-daemon threads joined before atexit handlers run
+    # (a handler may wait on them), stdio flushed last, then a hard exit that
+    # skips module teardown. A failing flush must not block the exit.
+    import atexit
+    import threading
+
+    calls = []
+    monkeypatch.setattr(threading, "_shutdown", lambda: calls.append("threads"))
+    monkeypatch.setattr(atexit, "_run_exitfuncs", lambda: calls.append("atexit"))
+
+    class _Stream:
+        def __init__(self, name, fail):
+            self.name, self.fail = name, fail
+
+        def flush(self):
+            calls.append(self.name)
+            if self.fail:
+                raise OSError("closed")
+
+    monkeypatch.setattr(worker_main.sys, "stdout", _Stream("stdout", fail=True))
+    monkeypatch.setattr(worker_main.sys, "stderr", _Stream("stderr", fail=False))
+    monkeypatch.setattr(
+        worker_main.os, "_exit", lambda code: (_ for _ in ()).throw(SystemExit(("os._exit", code)))
+    )
+    with pytest.raises(SystemExit) as exc:
+        _real_exit()
+    assert exc.value.code == ("os._exit", 0)
+    assert calls == ["threads", "atexit", "stdout", "stderr"]

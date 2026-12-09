@@ -533,21 +533,26 @@ mod tests {
                 .min()
                 .unwrap()
         };
-        let full = best(&|i| {
-            let f = std::fs::File::create(base.join(format!("full{i}"))).unwrap();
-            f.sync_all().unwrap();
-            std::fs::File::open(&base).unwrap().sync_all().unwrap();
-        });
+        // Both baselines do write_atomic's own work (write, rename, dir sync), so
+        // only the fsync kind differs: rename and dir metadata on a slow CI disk
+        // otherwise dominate (run 48363608721: ours 10ms vs full 15ms).
+        let mirror = |i: u32, tag: &str, sync: &dyn Fn(&std::fs::File)| {
+            use std::io::Write;
+            let tmp = base.join(format!("{tag}{i}.tmp"));
+            let mut f = std::fs::File::create(&tmp).unwrap();
+            f.write_all(b"{}").unwrap();
+            sync(&f);
+            std::fs::rename(&tmp, base.join(format!("{tag}{i}.json"))).unwrap();
+            sync(&std::fs::File::open(&base).unwrap());
+        };
+        let full = best(&|i| mirror(i, "full", &|f| f.sync_all().unwrap()));
         // Baseline calls libc directly, not `fsync` above, so regressing that
         // helper to `sync_all` can't also turn the skip on.
         let plain = best(&|i| {
-            let f = std::fs::File::create(base.join(format!("plain{i}"))).unwrap();
-            let d = std::fs::File::open(&base).unwrap();
-            // SAFETY: both files own valid fds for the duration of the calls.
-            unsafe {
-                assert_eq!(libc::fsync(f.as_raw_fd()), 0);
-                assert_eq!(libc::fsync(d.as_raw_fd()), 0);
-            }
+            mirror(i, "plain", &|f| {
+                // SAFETY: `f` owns a valid fd for the duration of the call.
+                assert_eq!(unsafe { libc::fsync(f.as_raw_fd()) }, 0);
+            })
         });
         // Real disks: F_FULLFSYNC ~4.5ms/iter, an order above plain fsync. CI
         // VMs measured ~3ms/iter for both (run 43826207281), no gap to test.
@@ -557,9 +562,10 @@ mod tests {
         }
         let ours = best(&|i| write_atomic(&base.join(format!("w{i}.json")), b"{}").unwrap());
         let _ = std::fs::remove_dir_all(&base);
+        // Below the midpoint: a regression to F_FULLFSYNC lands near `full`.
         assert!(
-            ours * 2 < full,
-            "write_atomic {ours:?} vs F_FULLFSYNC {full:?}"
+            ours * 2 < plain + full,
+            "write_atomic {ours:?} vs fsync {plain:?} / F_FULLFSYNC {full:?}"
         );
     }
 
