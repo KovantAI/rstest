@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from _harness import write_file
 from pytest_bdd import given, parsers, then, when
 
 
@@ -38,10 +39,7 @@ class World:
         return f"rc={self.result.returncode}\n--- output tail ---\n{self.output[-n:]}"
 
     def write(self, relpath, content):
-        path = self.project / relpath
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-        return path
+        return write_file(self.project / relpath, content)
 
     def run(self, command, cwd=None, **kw):
         argv = shlex.split(command)
