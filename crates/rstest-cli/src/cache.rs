@@ -549,9 +549,11 @@ mod tests {
                 assert_eq!(libc::fsync(d.as_raw_fd()), 0);
             }
         });
-        // Real disks: F_FULLFSYNC ~4.5ms/iter, an order above plain fsync. CI
-        // VMs measured ~3ms/iter for both (run 43826207281), no gap to test.
-        if full < plain * 4 {
+        // Real disks: F_FULLFSYNC ~4.5ms/iter, 50x+ plain fsync. CI VMs measured
+        // ~3ms/iter for both (run 43826207281), no gap to test. `ours` also writes
+        // and renames, so it runs ~4x `plain` even when healthy; below a 16x gap
+        // `full / 2` sits too close to that to tell (runs 48333617446, 48352626448).
+        if full < plain * 16 {
             let _ = std::fs::remove_dir_all(&base);
             return;
         }
