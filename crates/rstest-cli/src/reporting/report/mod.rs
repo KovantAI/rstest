@@ -823,11 +823,7 @@ impl Run {
     /// previous cached timing stays.
     /// A test that absorbed a wait left by the test before it teaches its
     /// fastest recorded time instead (the wait was not its own).
-    pub fn learned_durations(&self) -> impl Iterator<Item = (&String, f64)> {
-        self.learned_timings().map(|(id, call, _)| (id, call))
-    }
-
-    /// [`Run::learned_durations`] with each test's own setup seconds
+    /// Each comes with its own setup seconds
     /// ([`TestEntry::own_setup_seconds`]): `(nodeid, call, setup)`.
     pub fn learned_timings(&self) -> impl Iterator<Item = (&String, f64, f64)> {
         self.durations().filter_map(|(id, d)| {

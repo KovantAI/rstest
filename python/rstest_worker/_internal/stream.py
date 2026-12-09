@@ -331,6 +331,9 @@ class StreamPlugin:
         # on its setup report so the orchestrator learns the test's own
         # (function fixture) setup apart from the wide fixtures it set up first.
         self._wide_setup = 0.0
+        # Wide setups in progress: one fetched from another's body (a dynamic
+        # request.getfixturevalue) is already inside the outer one's time.
+        self._wide_depth = 0
         # Doctor: one frame per fixture setup in progress, innermost last. A
         # frame is [tainted]; a narrower-than-session setup starting inside it
         # (request.getfixturevalue in the body) taints every enclosing frame.
@@ -843,9 +846,11 @@ class StreamPlugin:
             if fixturedef.scope not in _COSTED_SCOPES:
                 return (yield)
             t0 = time.perf_counter()
+            self._wide_depth += 1
             try:
                 return (yield)
             finally:
+                self._wide_depth -= 1
                 self._add_scope_cost(fixturedef, request, time.perf_counter() - t0)
         fins = getattr(fixturedef, "_finalizers", None)
         fins_before = len(fins) if fins is not None else None
@@ -857,10 +862,13 @@ class StreamPlugin:
         frame = [False]
         self._setup_stack.append(frame)
         spied = fixturedef.scope == "function" and _spy_dynamic_fetches(request, frame)
+        wide = fixturedef.scope in _COSTED_SCOPES
+        self._wide_depth += wide
         t0 = time.perf_counter()
         try:
             return (yield)
         finally:
+            self._wide_depth -= wide
             if spied:
                 del request.getfixturevalue
             self._setup_stack.pop()
@@ -886,7 +894,8 @@ class StreamPlugin:
     def _add_scope_cost(self, fixturedef, request, secs: float) -> None:
         if fixturedef.scope not in _COSTED_SCOPES:
             return
-        self._wide_setup += secs
+        if not self._wide_depth:
+            self._wide_setup += secs
         node = getattr(request, "node", None)
         if node is None:
             return

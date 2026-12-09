@@ -2030,6 +2030,7 @@ mod tests {
         use crate::remote::{FlakeEvent, FlakeKind, Segment};
         Segment {
             scope_costs: Default::default(),
+            setups: Default::default(),
             schema: 1,
             id: "seg".into(),
             generated_at: 0,

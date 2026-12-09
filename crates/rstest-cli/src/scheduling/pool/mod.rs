@@ -150,6 +150,9 @@ pub struct Budget {
     pub secs: f64,
     /// As typed (`90s`), for the summary line.
     pub label: String,
+    /// Median setup seconds from the run history (which also holds the wider
+    /// fixtures a test set up first), for the tests the duration cache has
+    /// no measured own setup for.
     pub setup: std::collections::HashMap<String, f64>,
 }
 
@@ -1495,9 +1498,9 @@ fn shard_partition(
     }
 }
 
-/// `--budget`: each test's known cost, its cached call plus own setup time,
-/// else its setup time from the run history (which also holds the wider
-/// fixtures it set up first). Tests with neither are left out (unknown cost).
+/// `--budget`: each test's known cost, its cached time (call plus own setup)
+/// plus [`Budget::setup`] (its history setup, when the cache has measured
+/// none). Tests with neither are left out (unknown cost).
 fn budget_costs(
     ids: &[String],
     duration_cache: &HashMap<String, f64>,
@@ -1505,8 +1508,10 @@ fn budget_costs(
 ) -> HashMap<String, f64> {
     ids.iter()
         .filter_map(|id| {
-            let cost = duration_cache.get(id).or_else(|| b.setup.get(id))?;
-            Some((id.clone(), *cost))
+            let call = duration_cache.get(id).copied();
+            let setup = b.setup.get(id).copied();
+            (call.is_some() || setup.is_some())
+                .then(|| (id.clone(), call.unwrap_or(0.0) + setup.unwrap_or(0.0)))
         })
         .collect()
 }
@@ -1691,10 +1696,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn budget_costs_take_the_cached_cost_over_the_history_setup() {
-        // The cache's cost already holds the test's own setup; the history's
-        // setup (which also holds the wide fixtures it set up first) only
-        // stands in for a test the cache has not timed.
+    fn budget_costs_add_the_history_setup_the_cache_has_not_measured() {
         let ids: Vec<String> = ["cached", "history", "unknown"].map(String::from).into();
         let cache = HashMap::from([("cached".to_string(), 1.5)]);
         let b = Budget {
@@ -1704,7 +1706,7 @@ mod tests {
         };
         assert_eq!(
             budget_costs(&ids, &cache, &b),
-            HashMap::from([("cached".to_string(), 1.5), ("history".to_string(), 0.5)])
+            HashMap::from([("cached".to_string(), 4.5), ("history".to_string(), 0.5)])
         );
     }
 

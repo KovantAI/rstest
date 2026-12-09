@@ -53,20 +53,16 @@ struct Timing {
     /// an LF checkout and an autocrlf CRLF one hash the same.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     hash: String,
-    /// Seconds of the test's own (function-scoped) fixture setup, absent when
-    /// under [`MIN_SETUP_SECS`]. Kept apart from `secs` so the
+    /// Seconds of the test's own (function-scoped) fixture setup, 0 when
+    /// under [`MIN_SETUP_SECS`]; absent when never measured (an entry from an
+    /// older build, or pulled from one). Kept apart from `secs` so the
     /// `--durations-regress` baseline stays the call alone; scheduling adds
     /// the two ([`load_costs`]).
-    #[serde(default, skip_serializing_if = "is_zero")]
-    setup: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    setup: Option<f64>,
 }
 
-fn is_zero(v: &f64) -> bool {
-    *v == 0.0
-}
-
-/// Own fixture setup below this is not stored: it changes no schedule, and
-/// most tests have none, so the cache stays the size it was.
+/// Own fixture setup below this is stored as 0: it changes no schedule.
 const MIN_SETUP_SECS: f64 = 0.001;
 
 impl Timing {
@@ -75,7 +71,7 @@ impl Timing {
             secs,
             src: String::new(),
             hash: String::new(),
-            setup: 0.0,
+            setup: None,
         }
     }
 
@@ -325,9 +321,9 @@ fn persist_to(
     let mut cache = fresh(raw, base);
     for (id, secs, setup) in add {
         let setup = match setup {
-            Some(s) if s >= MIN_SETUP_SECS => (s * 1e4).round() / 1e4,
-            Some(_) => 0.0,
-            None => cache.get(&id).map_or(0.0, |t| t.setup),
+            Some(s) if s >= MIN_SETUP_SECS => Some((s * 1e4).round() / 1e4),
+            Some(_) => Some(0.0),
+            None => cache.get(&id).and_then(|t| t.setup),
         };
         let tagged = match collected.source(&id) {
             Some(abs) => {
@@ -596,22 +592,32 @@ pub fn load_costs() -> HashMap<String, f64> {
     costs_from(&cache::file(FILE))
 }
 
-fn costs_from(path: &Path) -> HashMap<String, f64> {
-    validated(path, |t| t.secs + t.setup)
+pub(crate) fn costs_from(path: &Path) -> HashMap<String, f64> {
+    validated(path, |t| Some(t.secs + t.setup.unwrap_or(0.0)))
+}
+
+/// The tests whose [`load_costs`] figure holds a measured own setup. The rest
+/// cost their call alone, so `--budget` adds their setup from the run history.
+pub fn setup_measured() -> HashSet<String> {
+    setup_measured_from(&cache::file(FILE))
+}
+
+fn setup_measured_from(path: &Path) -> HashSet<String> {
+    validated(path, |t| t.setup).into_keys().collect()
 }
 
 /// `load` against an explicit `durations.json` path (missing/corrupt = empty).
 pub fn load_from(path: &Path) -> HashMap<String, f64> {
-    validated(path, |t| t.secs)
+    validated(path, |t| Some(t.secs))
 }
 
-fn validated(path: &Path, value: impl Fn(&Timing) -> f64) -> HashMap<String, f64> {
+fn validated(path: &Path, value: impl Fn(&Timing) -> Option<f64>) -> HashMap<String, f64> {
     let raw = parsed(path);
     let base = project_base();
     let mut check = Freshness::new(&base);
     raw.iter()
         .filter(|(id, t)| check.keep(id, t))
-        .map(|(id, t)| (id.clone(), value(t)))
+        .filter_map(|(id, t)| Some((id.clone(), value(t)?)))
         .collect()
 }
 
@@ -655,7 +661,7 @@ fn secs_only(map: HashMap<String, Timing>) -> HashMap<String, f64> {
 
 /// Record this run's call durations, tagged with the sources and hashes
 /// `collected` took at collection time (see `Collected`). Only
-/// [`Run::learned_durations`]: a failed or `--durations-regress`-flagged test
+/// [`Run::learned_timings`]: a failed or `--durations-regress`-flagged test
 /// keeps its previous timing.
 pub fn save(run: &Run, collected: &Collected) {
     // Merge over the previous cache: tests not in this run keep old timings
@@ -687,7 +693,7 @@ fn regressed_baselines(
     run: &Run,
 ) -> Vec<(String, f64, Option<f64>)> {
     run.duration_regressed_nodeids()
-        .filter_map(|id| raw.get(id).map(|t| (id.clone(), t.secs, Some(t.setup))))
+        .filter_map(|id| raw.get(id).map(|t| (id.clone(), t.secs, t.setup)))
         .collect()
 }
 
@@ -698,11 +704,18 @@ fn regressed_baselines(
 /// natively recorded one; a test the local cache has never timed lands
 /// untagged. Remote wins on shared keys; stale locals are pruned in the same
 /// pass. The caller holds the cache lock.
-pub fn overlay_remote_in(path: &Path, remote: &HashMap<String, f64>) {
+pub fn overlay_remote_in(
+    path: &Path,
+    remote: &HashMap<String, f64>,
+    setups: &HashMap<String, f64>,
+) {
     persist_to(
         path,
-        // The remote carries call seconds only: keep the local setup.
-        remote.iter().map(|(k, v)| (k.clone(), *v, None)),
+        // A pulled test with no setup keeps the local one (an older build's
+        // segment sent none).
+        remote
+            .iter()
+            .map(|(k, v)| (k.clone(), *v, setups.get(k).copied())),
         &Collected::default(),
         &project_base(),
     );
@@ -1384,7 +1397,7 @@ mod tests {
     }
 
     #[test]
-    fn learned_durations_skip_failed_and_regressed() {
+    fn learned_timings_skip_failed_and_regressed() {
         let mut run = Run::default();
         run.record(None, call_report("t/a.py::ok", "passed", 0.3));
         run.record(None, call_report("t/a.py::red", "failed", 0.0002));
@@ -1400,7 +1413,8 @@ mod tests {
             run.mark_duration_regressed(&r.nodeid);
         }
         // ...but only the passing, non-regressed one is learned.
-        let learned: Vec<(&String, f64)> = run.learned_durations().collect();
+        let learned: Vec<(&String, f64)> =
+            run.learned_timings().map(|(id, c, _)| (id, c)).collect();
         assert_eq!(learned, vec![(&"t/a.py::ok".to_string(), 0.3)]);
     }
 
@@ -1413,7 +1427,8 @@ mod tests {
         assert_eq!(regressions(&run, &base, &History::default(), 2.0).len(), 1);
         run.mark_absorbed("t/a.py::next", "t/a.py::timeout", 0.5);
         assert_eq!(regressions(&run, &base, &History::default(), 2.0), []);
-        let learned: Vec<(&String, f64)> = run.learned_durations().collect();
+        let learned: Vec<(&String, f64)> =
+            run.learned_timings().map(|(id, c, _)| (id, c)).collect();
         assert_eq!(learned, vec![(&"t/a.py::next".to_string(), 0.5)]);
         // The report keeps what happened.
         assert_eq!(run.durations().next().map(|(_, d)| d), Some(10.0));
@@ -2096,7 +2111,7 @@ mod tests {
             secs,
             src: src.to_string(),
             hash: hash.unwrap_or_default(),
-            setup: 0.0,
+            setup: None,
         }
     }
 
@@ -2193,24 +2208,33 @@ mod tests {
                 .collect(),
         );
         let raw = load_raw_from(&path);
-        assert_eq!(raw[a].setup, 1.0, "wide fixtures are not the test's own");
-        assert_eq!(raw[tiny].setup, 0.0);
         assert_eq!(
-            std::fs::read_to_string(&path)
-                .unwrap()
-                .matches("setup")
-                .count(),
-            1,
-            "a negligible setup is not stored"
+            raw[a].setup,
+            Some(1.0),
+            "wide fixtures are not the test's own"
+        );
+        assert_eq!(
+            raw[tiny].setup,
+            Some(0.0),
+            "a negligible setup is measured as 0"
         );
         // The call alone stays the regress baseline / explain figure;
         // scheduling costs the setup too.
         assert_eq!(load_from(&path)[a], 0.1);
         assert_eq!(costs_from(&path)[a], 1.1);
         assert_eq!(costs_from(&path)[tiny], 0.2);
-        // A remote overlay carries call seconds only: the setup stays.
+        // An overlay without a setup (an older build's push) keeps the local one.
         save(vec![(a.to_string(), 0.25, None)]);
         assert_eq!(costs_from(&path)[a], 1.25);
+        // One without a local one either leaves it unmeasured, for --budget to
+        // fill from the history, as an entry written before setups were.
+        let old = "src/lib.rs::old";
+        save(vec![(old.to_string(), 0.3, None)]);
+        assert_eq!(costs_from(&path)[old], 0.3);
+        assert_eq!(
+            setup_measured_from(&path),
+            HashSet::from([a.to_string(), tiny.to_string()])
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2317,7 +2341,7 @@ mod tests {
             secs: 1.0,
             src: src.into(),
             hash: hash.clone(),
-            setup: 0.0,
+            setup: None,
         };
         let map: HashMap<String, Timing> = [
             (

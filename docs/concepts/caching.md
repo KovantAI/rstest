@@ -6,7 +6,7 @@ rstest keeps two caches in your project, its own `.rstest_cache/` and pytest's `
 
 - `durations.json`: per-test call durations, merged over runs (a filtered
   run updates only the tests it ran), and the setup time of each test's own
-  function-scoped fixtures when it is 1ms or more. Scheduling adds the two;
+  function-scoped fixtures (0 under 1ms). Scheduling adds the two;
   the setup of wider (session, package, module, class) fixtures a test
   happened to set up first is left out, as `scope_costs.json` holds it. Only passing tests are recorded: a
   failed test keeps its previous timing, and so does a test
