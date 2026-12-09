@@ -31,7 +31,7 @@ from typing import Any
 
 import pytest
 
-from rstest_worker._internal.marks import closest_marker
+from rstest_worker._internal.marks import closest_marker, drop_unless_marked
 
 MARKER = "isolated"
 MARKER_HELP = (
@@ -162,11 +162,16 @@ def _parent_teardown(item, nextitem):
 class IsolatedTests:
     """Runs `@pytest.mark.isolated` tests forked (see the module docstring)."""
 
-    def __init__(self) -> None:
+    def __init__(self, prune: bool = False) -> None:
         self._warned = False
+        self._prune = prune
 
     def pytest_configure(self, config):
         config.addinivalue_line("markers", MARKER_HELP)
+
+    def pytest_collection_finish(self, session):
+        if self._prune:
+            drop_unless_marked(self, session, MARKER)
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_protocol(self, item, nextitem):
