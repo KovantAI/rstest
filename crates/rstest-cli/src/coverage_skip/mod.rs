@@ -741,11 +741,43 @@ fn test_import_closures<'a>(
             .to_string_lossy()
             .replace('\\', "/")
     };
-    let roots: Vec<PathBuf> = by_path.keys().cloned().collect();
+    // A conftest's fixtures serve every test below it and may call into any
+    // module the conftest imports, while coverage credits a shared fixture's
+    // lines to the first test only: each test file's closure takes in the
+    // closures of the conftests above it. (The conftests themselves fold into
+    // the config fingerprint.)
+    let conftests_of = |abs: &Path| -> Vec<PathBuf> {
+        abs.ancestors()
+            .skip(1)
+            .take_while(|d| d.starts_with(&root))
+            .map(|d| d.join("conftest.py"))
+            .filter(|p| p.is_file())
+            .collect()
+    };
+    let conftests: HashMap<PathBuf, Vec<PathBuf>> = by_path
+        .keys()
+        .map(|abs| (abs.clone(), conftests_of(abs)))
+        .collect();
+    let roots: Vec<PathBuf> = by_path
+        .keys()
+        .cloned()
+        .chain(conftests.values().flatten().cloned())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let graph = crate::select::import_closures(&root, &roots);
     let mut closures: HashMap<String, Vec<String>> = HashMap::new();
-    for (abs, deps) in crate::select::import_closures(&root, &roots) {
-        if let Some(tf) = by_path.get(&abs) {
-            closures.insert(tf.clone(), deps.iter().map(|d| rel(d)).collect());
+    for (abs, tf) in &by_path {
+        let mut deps: Vec<String> = std::iter::once(abs)
+            .chain(&conftests[abs])
+            .filter_map(|r| graph.get(r))
+            .flatten()
+            .map(|d| rel(d))
+            .collect();
+        deps.sort();
+        deps.dedup();
+        if graph.contains_key(abs) {
+            closures.insert(tf.clone(), deps);
         }
     }
     let all: HashSet<&String> = closures.values().flatten().collect();
@@ -767,7 +799,17 @@ fn test_import_closures<'a>(
                 keep.insert((*d).clone(), m);
             }
             None => {
-                asks.insert((*d).clone(), Hashing::Lines(lines.clone()));
+                // Keep what the last record kept too: a run that set up fewer
+                // fixtures (most tests cached) sees fewer shared lines, and a
+                // fixture body dropped from the hash would stop guarding the
+                // tests that share what it built without covering it.
+                // ponytail: kept names only grow (until renamed or deleted);
+                // reset on a full run if the coarser hash costs hits.
+                let was = prev
+                    .and_then(|p| p.import_keep.get(*d))
+                    .map(|m| m.keep.clone())
+                    .unwrap_or_default();
+                asks.insert((*d).clone(), Hashing::Lines(lines.clone(), was));
                 fresh.insert((*d).clone(), (file, digest));
             }
         }
@@ -836,8 +878,9 @@ fn lines_digest(lines: &[u32]) -> String {
 
 /// What the `modhash` helper is asked for one file.
 enum Hashing {
-    /// Recording: keep the bodies of functions holding these lines.
-    Lines(Vec<u32>),
+    /// Recording: keep the bodies of functions holding these lines, and of
+    /// these previously kept functions.
+    Lines(Vec<u32>, Vec<String>),
     /// Checking: keep the bodies of these recorded functions.
     Keep(Vec<String>),
 }
@@ -857,7 +900,7 @@ fn module_hashes(python: &Path, files: &HashMap<String, Hashing>) -> HashMap<Str
         .iter()
         .map(|(f, h)| {
             let spec = match h {
-                Hashing::Lines(l) => serde_json::json!({ "lines": l }),
+                Hashing::Lines(l, k) => serde_json::json!({ "lines": l, "keep": k }),
                 Hashing::Keep(k) => serde_json::json!({ "keep": k }),
             };
             (f.clone(), spec)
@@ -987,10 +1030,10 @@ pub fn carry_forward(old: &CoverageIndex, new: &mut CoverageIndex, cached: &Hash
 /// that ran, and the index is shared by every run in the rootdir. A test is
 /// carried only when every file it covered is either unmeasured this run or
 /// measured with the content the old index recorded, or its lines there can be
-/// moved onto the new content: the module level unchanged and each line inside
-/// a function whose body text is identical (comments and blank lines too, so
-/// every line kept its offset), shifted as far as that function moved. Otherwise its old line
-/// map is stale, so it is dropped (and so re-runs) instead.
+/// moved onto the new content ([`line_mover`]): the module level unchanged,
+/// and each line in a part of the file (the module level, or a function body)
+/// whose hash is unchanged. Otherwise its old line map is stale, so it is
+/// dropped (and so re-runs) instead.
 pub fn carry_forward_unrun(old: &CoverageIndex, new: &mut CoverageIndex, ran: &HashSet<String>) {
     let mut stale: HashSet<&str> = HashSet::new();
     // Changed file -> nodeid -> its lines moved onto the new content.
@@ -999,19 +1042,11 @@ pub fn carry_forward_unrun(old: &CoverageIndex, new: &mut CoverageIndex, ran: &H
         let Some(nfile) = new.files.get(file).filter(|nf| nf.hash != ofile.hash) else {
             continue;
         };
-        // A moved test counts as run on the new content, so the module level
-        // must be as it was too.
-        let shift = match (&ofile.module, &nfile.module) {
-            (Some(o), Some(n)) if o.hash == n.hash => Some((def_lookup(o), o, n)),
+        let mover = match (&ofile.module, &nfile.module) {
+            (Some(o), Some(n)) => Some(line_mover(o, n)),
             _ => None,
         };
-        let move_line = |line: u32| {
-            let (lookup, o, n) = shift.as_ref()?;
-            let (q, first, _) = lookup(line)?;
-            let (nfirst, _, _) = n.defs.get(q)?;
-            let same = o.layout.get(q).is_some_and(|l| n.layout.get(q) == Some(l));
-            same.then(|| line - first + nfirst)
-        };
+        let move_line = |line: u32| mover.as_ref().and_then(|m| m(line));
         let per = moved.entry(file.as_str()).or_default();
         for (line, ids) in &ofile.lines {
             let to = move_line(*line);
@@ -1067,6 +1102,52 @@ pub fn carry_forward_unrun(old: &CoverageIndex, new: &mut CoverageIndex, ran: &H
 pub fn write_index(index: &CoverageIndex) {
     if let Ok(bytes) = serde_json::to_vec(index) {
         let _ = cache::write_atomic(&cache::file(COVERAGE_INDEX_FILE), &bytes);
+    }
+}
+
+/// Moves a line covered in the old content of a changed file (key `o`) onto
+/// its new content (key `n`). A moved test counts as run on the new content,
+/// so the module level must be unchanged; then a line moves when the part of
+/// the file holding it is unchanged too: the module level itself, or a
+/// function body with an unchanged hash. Hashes leave out comments and blank
+/// lines, so an unchanged part has the same code lines in the same order
+/// ([`ModuleKey::code`]) and its k-th code line maps to the k-th, however
+/// far it moved and whatever comments were added inside it. `None` for a
+/// line in an edited part, or for a key without code lines.
+fn line_mover<'a>(o: &'a ModuleKey, n: &'a ModuleKey) -> impl Fn(u32) -> Option<u32> + 'a {
+    let (old_def, new_def) = (def_lookup(o), def_lookup(n));
+    let module_level = |k: &ModuleKey, def: &dyn Fn(u32) -> Option<(&'a str, u32, &'a str)>| {
+        k.code
+            .iter()
+            .copied()
+            .filter(|l| def(*l).is_none())
+            .collect::<Vec<u32>>()
+    };
+    let (module_old, module_new) = (module_level(o, &old_def), module_level(n, &new_def));
+    let span = |code: &'a [u32], first: u32, last: u32| {
+        let lo = code.partition_point(|l| *l < first);
+        let hi = code.partition_point(|l| *l <= last);
+        &code[lo..hi]
+    };
+    move |line| {
+        if o.hash != n.hash {
+            return None;
+        }
+        let (from, to): (&[u32], &[u32]) = match old_def(line) {
+            None => (&module_old, &module_new),
+            Some((q, first, hash)) => {
+                let (nfirst, nlast, nhash) = n.defs.get(q)?;
+                if nhash != hash {
+                    return None;
+                }
+                let last = o.defs.get(q)?.1;
+                (span(&o.code, first, last), span(&n.code, *nfirst, *nlast))
+            }
+        };
+        if from.len() != to.len() {
+            return None;
+        }
+        from.binary_search(&line).ok().map(|k| to[k])
     }
 }
 

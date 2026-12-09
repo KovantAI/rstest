@@ -177,15 +177,13 @@ def test_strings_docstrings_and_encoding_still_count():
     assert modhash.analyze(latin)[0] != modhash.analyze(utf8)[0]
 
 
-def test_layout_follows_a_moved_body_but_not_one_reshaped_inside():
-    src = "def a():\n    return 1\n\n\ndef b():\n    x = 1\n    return x\n"
+def test_code_lines_skip_comments_and_blanks_but_not_strings():
+    src = 'x = 1\n\n# note\ns = """\n# not a comment\n"""\ndef f():\n    return x  # tail\n'
+    assert modhash.code_lines(src) == [1, 4, 5, 6, 7, 8]
+    # A comment added inside a body keeps the body's code-line count, so the
+    # k-th code line still names the same statement.
     _, _, defs = modhash.analyze(src)
-    before = modhash.layout(src, defs)
-    moved = "\n\n" + src.replace("return 1", "return 2")
-    _, _, mdefs = modhash.analyze(moved)
-    assert modhash.layout(moved, mdefs)["b"] == before["b"]
-    assert mdefs["b"][0] == defs["b"][0] + 2
-    reshaped = src.replace("    x = 1\n", "    x = 1\n    # note\n")
-    _, _, rdefs = modhash.analyze(reshaped)
-    assert rdefs["b"][2] == defs["b"][2], "comment-insensitive body hash"
-    assert modhash.layout(reshaped, rdefs)["b"] != before["b"]
+    edited = src.replace("    return x", "    # why\n    return x")
+    _, _, edefs = modhash.analyze(edited)
+    assert edefs["f"][2] == defs["f"][2]
+    assert modhash.code_lines(edited) == [1, 4, 5, 6, 7, 9]

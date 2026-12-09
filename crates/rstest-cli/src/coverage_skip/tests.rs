@@ -1087,11 +1087,8 @@ fn key(module: &str, a: &str, b: &str) -> ModuleKey {
             ("b".to_string(), (6, 7, b.to_string())),
         ]
         .into(),
-        layout: [
-            ("a".to_string(), format!("L{a}")),
-            ("b".to_string(), format!("L{b}")),
-        ]
-        .into(),
+        // def a / 2-3 a's body / blank / def b / 6-7 b's body / blank / 9.
+        code: vec![1, 2, 3, 5, 6, 7, 9],
     }
 }
 
@@ -1139,7 +1136,7 @@ fn an_edited_test_file_reruns_only_the_tests_whose_functions_changed() {
         hash: module.to_string(),
         keep: Vec::new(),
         defs: defs(a, b),
-        layout: HashMap::new(),
+        code: Vec::new(),
     };
     idx.files.get_mut("t.py").unwrap().module = Some(key("M", "A", "B"));
     let b = base(&["t.py::test_a", "t.py::test_b"], "TF");
@@ -1157,10 +1154,11 @@ fn an_edited_test_file_reruns_only_the_tests_whose_functions_changed() {
 }
 
 #[test]
-fn carry_forward_unrun_moves_lines_of_unchanged_functions_in_a_changed_file() {
+fn carry_forward_unrun_moves_lines_of_unchanged_parts_of_a_changed_file() {
     // mod.py changed: `a` grew by two lines, so `b` (same body) moved down two.
     // test_a ran. test_b (skipped) ran only `b`: its lines move with `b`.
-    // test_c ran a changed `a` line, test_m a module-level line: both dropped.
+    // test_m ran a module-level line (module level unchanged): it moves too.
+    // test_c ran a line of the changed `a`: dropped.
     let mut old = index(&[(
         "mod.py",
         "H",
@@ -1181,11 +1179,7 @@ fn carry_forward_unrun_moves_lines_of_unchanged_functions_in_a_changed_file() {
             ("b".to_string(), (8, 9, "B".to_string())),
         ]
         .into(),
-        layout: [
-            ("a".to_string(), "LA2".to_string()),
-            ("b".to_string(), "LB".to_string()),
-        ]
-        .into(),
+        code: vec![1, 2, 3, 4, 5, 7, 8, 9, 11],
     });
     let ran: HashSet<String> = ["t.py::test_a".to_string()].into_iter().collect();
     carry_forward_unrun(&old, &mut new, &ran);
@@ -1193,8 +1187,9 @@ fn carry_forward_unrun_moves_lines_of_unchanged_functions_in_a_changed_file() {
     assert_eq!(f.hash, "H2");
     assert_eq!(f.lines[&8], vec!["t.py::test_b".to_string()]);
     assert_eq!(f.lines[&9], vec!["t.py::test_b".to_string()]);
+    assert_eq!(f.lines[&11], vec!["t.py::test_m".to_string()]);
     assert_eq!(f.lines[&2], vec!["t.py::test_a".to_string()]);
-    assert_eq!(f.lines.len(), 3, "{:?}", f.lines);
+    assert_eq!(f.lines.len(), 4, "{:?}", f.lines);
 }
 
 #[test]
@@ -1239,16 +1234,37 @@ fn carry_forward_unrun_moves_nothing_when_the_module_level_changed() {
 }
 
 #[test]
-fn carry_forward_unrun_moves_nothing_inside_a_body_whose_text_changed() {
-    // b's body hash is the same (a comment was added inside it), but its
-    // lines no longer sit at the same offsets: test_b is dropped, not moved.
-    let mut old = index(&[("mod.py", "H", &[(6, &["t.py::test_b"])])]);
+fn carry_forward_unrun_moves_lines_past_a_comment_added_inside_a_body() {
+    // A comment was added inside `b` (between its two lines): the body hash is
+    // the same, its second code line is one line further down, and the
+    // module-level line after it two... one further too.
+    let mut old = index(&[(
+        "mod.py",
+        "H",
+        &[(6, &["t.py::test_b"]), (7, &["t.py::test_b"])],
+    )]);
     old.files.get_mut("mod.py").unwrap().module = Some(key("M", "A", "B"));
     let mut new = index(&[("mod.py", "H2", &[(2, &["t.py::test_a"])])]);
     let mut nkey = key("M", "A", "B");
-    nkey.layout
-        .insert("b".to_string(), "LB-with-comment".to_string());
+    nkey.defs.insert("b".to_string(), (6, 8, "B".to_string()));
+    nkey.code = vec![1, 2, 3, 5, 6, 8, 10];
     new.files.get_mut("mod.py").unwrap().module = Some(nkey);
+    carry_forward_unrun(&old, &mut new, &["t.py::test_a".to_string()].into());
+    let f = &new.files["mod.py"];
+    assert_eq!(f.lines[&6], vec!["t.py::test_b".to_string()]);
+    assert_eq!(f.lines[&8], vec!["t.py::test_b".to_string()]);
+    assert_eq!(f.lines.len(), 3, "{:?}", f.lines);
+}
+
+#[test]
+fn carry_forward_unrun_moves_nothing_without_code_lines() {
+    // An index written before keys carried code lines: nothing to move by.
+    let mut old = index(&[("mod.py", "H", &[(6, &["t.py::test_b"])])]);
+    let mut okey = key("M", "A", "B");
+    okey.code.clear();
+    old.files.get_mut("mod.py").unwrap().module = Some(okey);
+    let mut new = index(&[("mod.py", "H2", &[(2, &["t.py::test_a"])])]);
+    new.files.get_mut("mod.py").unwrap().module = Some(key("M", "A", "B"));
     carry_forward_unrun(&old, &mut new, &["t.py::test_a".to_string()].into());
     assert_eq!(new.files["mod.py"].lines.len(), 1, "{:?}", new.files);
 }

@@ -470,9 +470,9 @@ count as passed and carry `"cached": true` in
 - Needs the parallel pool with full collection and `--dist load`. Under
   `-n 0/1`, another `--dist`, `--collect lazy`, `--shard` or `--shuffle`,
   rstest warns and runs everything.
-- A test also reruns when any first-party module its test file imports,
-  directly or transitively (package `__init__.py` included), changed at
-  module level: this catches import-time code (a module-level constant) that
+- A test also reruns when any first-party module its test file or a
+  `conftest.py` above it imports, directly or transitively (package
+  `__init__.py` included), changed at module level: this catches import-time code (a module-level constant) that
   coverage records under no test. Module level means everything outside
   function bodies (module and class statements, decorators, `def` lines with
   their defaults, and bodies that are only a docstring, since coverage can't

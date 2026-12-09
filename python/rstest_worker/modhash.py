@@ -144,15 +144,13 @@ def analyze(
     return digest.hexdigest(), sorted(set(kept)), defs
 
 
-def layout(src: str, defs: dict[str, tuple[int, int, str]]) -> dict[str, str]:
-    """Each body's exact text (comments and blank lines included) hashed:
-    equal means a body that moved kept every line at the same offset, so
-    coverage recorded against its old lines can be shifted onto the new."""
-    text = src.replace("\r\n", "\n").splitlines(keepends=True)
-    return {
-        name: hashlib.sha256("".join(text[first - 1 : last]).encode()).hexdigest()
-        for name, (first, last, _) in defs.items()
-    }
+def code_lines(src: str) -> list[int]:
+    """The numbers of the lines the hashes read: those left once comments and
+    blank lines are stripped. A part of the file whose hash is unchanged
+    across an edit has the same code lines in the same order, so coverage
+    recorded against its k-th code line can be moved onto the new k-th."""
+    code = _code_lines(src, src.splitlines(keepends=True))
+    return [n for n, line in enumerate(code, 1) if line]
 
 
 def main() -> None:

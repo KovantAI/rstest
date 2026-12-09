@@ -53,12 +53,21 @@ between 0.x releases and are listed here.
   measured by coverage counts the same way, so editing one test re-runs that
   test, not the whole file, and an edit that only touches comments or blank
   lines re-runs nothing. A test skipped after such an edit stays skipped on
-  the next run too (its coverage moves with the functions it ran). The first
+  the next run too: its coverage moves with the code it ran, past comments
+  added inside a function and on module-level lines. The first
   `--incremental` run after upgrading runs everything once (the stored
   outcomes format changed). See
   [`--incremental`](docs/reference/cli.md#-incremental).
 
 ### Fixes
+
+- **`--incremental` re-runs the tests that use a fixture whose helper
+  changed.** When a shared fixture in a `conftest.py` called into a module
+  that only the conftest imports, an edit to that module re-ran only the
+  first test that set the fixture up on each worker. The other tests using
+  the fixture stayed cached and could pass stale. Each test file's import
+  guard now includes the modules imported by the `conftest.py` files above
+  it.
 
 - **`RSTEST_CACHE` now relocates the `--since-green` and `--incremental`
   records too.** `last_green.json` and `incremental_outcomes.json` stayed in

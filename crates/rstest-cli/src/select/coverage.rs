@@ -45,10 +45,11 @@ pub struct ModuleKey {
     pub keep: Vec<String>,
     /// Qualified name -> (first body line, last line, body hash).
     pub defs: HashMap<String, (u32, u32, String)>,
-    /// Qualified name -> hash of the body's exact text: equal across an edit,
-    /// the body only moved, so its coverage lines can be shifted.
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub layout: HashMap<String, String>,
+    /// The file's code lines (comments and blank lines left out), ascending:
+    /// a part of the file whose hash is unchanged across an edit has the same
+    /// code lines in the same order, so its coverage lines can be moved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub code: Vec<u32>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, Clone, Default, PartialEq)]

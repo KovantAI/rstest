@@ -696,5 +696,27 @@ def test_build_index_keys_covered_files_per_function(tmp_path, monkeypatch):
     assert module["keep"] == []
     assert sorted(module["defs"]) == ["a", "b"]
     assert module["defs"]["a"][:2] == [2, 2]
-    assert sorted(module["layout"]) == ["a", "b"]
+    assert module["code"] == [1, 2, 4, 5]
     assert "module" not in doc["files"]["pre.py"]
+
+
+def test_build_index_keeps_what_the_previous_index_kept(tmp_path, monkeypatch):
+    # `b` ran in fixture setup when the old index was built; this run set up no
+    # fixture, so its shared lines miss `b`. Keeping it anyway leaves the
+    # module-level hash comparable with the old one (carry-forward needs that).
+    monkeypatch.chdir(tmp_path)
+    index = _index_cache(monkeypatch, tmp_path)
+    src = tmp_path / "mod.py"
+    src.write_text("def a():\n    return 1\n\ndef b():\n    return 2\n")
+    index.parent.mkdir()
+    index.write_text(json.dumps({"files": {"mod.py": {"module": {"keep": ["b"]}}}}))
+    data = _FakeData(
+        contexts=["t.py::ta|run"],
+        files=[str(src)],
+        per_file={str(src): {1: [""], 4: [""], 2: ["t.py::ta|run"]}},
+    )
+    covtool.build_index(_FakeCov(data))
+
+    module = json.loads(index.read_text())["files"]["mod.py"]["module"]
+    assert module["keep"] == ["b"]
+    assert sorted(module["defs"]) == ["a"]

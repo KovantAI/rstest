@@ -423,6 +423,93 @@ def gate_incremental_closure_function_bodies(g, args, binary):
     )
 
 
+def gate_incremental_shared_fixture_bodies(g, args, binary):
+    """A shared fixture's body is credited to the first test using it on each
+    worker; the others are guarded only by their import closure. That guard
+    holds (a) after a run that set up no fixture (most tests cached), which
+    sees fewer shared lines than the run that recorded the fixture body, and
+    (b) when only a conftest, not the test file, imports the fixture's
+    helper."""
+    print("== incremental: shared fixture bodies ==")
+    fix = "def via_fixture():\n    return 5\n"
+    users = "".join(f"def test_f{i}(five):\n    assert five == 5\n" for i in range(6))
+    cov = ["--cov=.", "--cov-context=test", "--cov-report="]
+
+    def run(sp):
+        for stale in sp.glob(".coverage*"):
+            stale.unlink()
+        env = {"PYTHONPATH": str(sp)}
+        return g.run("tests", "-n", "2", *cov, "--incremental", cwd=sp, env_extra=env)
+
+    # (a) The test file imports the helper; the fixture is set up in the
+    # warm run only.
+    sp = g.tmp / "incrsticky"
+    g.write("incrsticky/pkg/__init__.py", "from pkg.fix import via_fixture\n")
+    g.write("incrsticky/pkg/fix.py", fix)
+    g.write(
+        "incrsticky/tests/test_fix.py",
+        "import pkg, pytest\n"
+        "@pytest.fixture(scope='module')\n"
+        "def five():\n"
+        "    return pkg.via_fixture()\n" + users,
+    )
+    other = "import pkg\ndef test_other():\n    assert pkg.via_fixture is not None\n"
+    g.write("incrsticky/tests/test_other.py", other)
+    r = run(sp)
+    check(
+        "shared fixture: warm run passes",
+        r.returncode == 0 and "7 passed" in r.stdout,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+    g.write("incrsticky/tests/test_other.py", other.replace("is not None", "is not 0"))
+    r = run(sp)
+    check(
+        "shared fixture: a run that sets up no fixture reruns only the edited test",
+        r.returncode == 0 and "6 of 7 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+    g.write("incrsticky/pkg/fix.py", fix.replace("return 5", "return 50"))
+    r = run(sp)
+    check(
+        "shared fixture: after that run, a fixture body edit reruns every user",
+        r.returncode == 1 and "6 failed" in r.stdout,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+
+    # (b) Only the conftest imports the helper.
+    sp = g.tmp / "incrconftest"
+    g.write("incrconftest/pkg/__init__.py", "")
+    g.write("incrconftest/pkg/fix.py", fix)
+    g.write(
+        "incrconftest/tests/conftest.py",
+        "import pytest\n"
+        "from pkg.fix import via_fixture\n"
+        "@pytest.fixture(scope='session')\n"
+        "def five():\n"
+        "    return via_fixture()\n",
+    )
+    g.write("incrconftest/tests/test_fix.py", users)
+    r = run(sp)
+    check(
+        "conftest fixture: warm run passes",
+        r.returncode == 0 and "6 passed" in r.stdout,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+    r = run(sp)
+    check(
+        "conftest fixture: unchanged suite is all cached",
+        r.returncode == 0 and "6 of 6 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+    g.write("incrconftest/pkg/fix.py", fix.replace("return 5", "return 50"))
+    r = run(sp)
+    check(
+        "conftest fixture: editing a helper only the conftest imports reruns every user",
+        r.returncode == 1 and "6 failed" in r.stdout,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+
+
 def gate_incremental_closure_imported_before_coverage(g, args, binary):
     """A package a conftest imports loads before pytest-cov's worker
     coverage starts. The worker keeps that early data, so the package's
@@ -584,15 +671,14 @@ def gate_incremental_covered_function_bodies(g, args, binary):
         run()  # settle back to green
 
     # The tests skipped under a changed file keep their coverage, moved onto
-    # the new lines, so the run after the edit skips them again. test_c's call
-    # to the docstring-only stub is a module-level line, which can't be moved:
-    # it runs once more.
+    # the new lines, so the run after the edit skips them again: test_c's call
+    # to the docstring-only stub, a module-level line, moves too.
     g.write("incrfunc/pkg/core.py", "\n\n" + core.replace("return x * 2", "return x * 2 + 0"))
     run()
     r = run()
     check(
         "incremental functions: the run after an edit keeps the moved tests cached",
-        r.returncode == 0 and "3 of 4 test(s) unchanged" in r.stderr,
+        r.returncode == 0 and "4 of 4 test(s) unchanged" in r.stderr,
         f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-400:]}",
     )
     g.write("incrfunc/pkg/core.py", core)
@@ -703,6 +789,63 @@ def gate_incremental_comments_and_test_files(g, args, binary):
         "incremental tests+comments: a fixture edit reruns every test in the file",
         r.returncode == 1 and "2 failed" in r.stdout and "1 of 3 test(s) unchanged" in r.stderr,
         f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-400:]}",
+    )
+
+
+def gate_incremental_follow_up_moves_lines(g, args, binary):
+    """The tests an edit run skipped keep their coverage, moved onto the
+    edited file: past a comment added inside the body they ran, and on
+    module-level lines (a body that also ran at import). So the run after
+    the edit, with nothing new, reruns nothing."""
+    print("== incremental: follow-up run after an edit ==")
+    sp = g.tmp / "incrfollow"
+    core = (
+        "def helper():\n"
+        "    return 1\n"
+        "\n"
+        "H = helper()\n"
+        "\n"
+        "def f_a(x):\n"
+        "    y = x + helper()\n"
+        "    return y\n"
+        "\n"
+        "def f_b(x):\n"
+        "    return x - 1\n"
+    )
+    g.write("incrfollow/pkg/__init__.py", "")
+    g.write("incrfollow/pkg/core.py", core)
+    g.write(
+        "incrfollow/tests/test_ab.py",
+        "from pkg import core\n"
+        "def test_a():\n"
+        "    assert core.f_a(1) == 2\n"
+        "def test_b():\n"
+        "    assert core.f_b(1) == 0\n",
+    )
+    env = {"PYTHONPATH": str(sp)}
+    cov = ["--cov=.", "--cov-context=test", "--cov-report="]
+
+    def run():
+        for stale in sp.glob(".coverage*"):
+            stale.unlink()
+        return g.run("tests", "-n", "2", *cov, "--incremental", cwd=sp, env_extra=env)
+
+    run()
+    edited = "# helpers\n" + core.replace(
+        "    y = x + helper()\n", "    y = x + helper()\n    # one more\n"
+    ).replace("return x - 1", "return x - 1 + 0")
+    g.write("incrfollow/pkg/core.py", edited)
+    r = run()
+    check(
+        "incremental follow-up: the edit reruns only the test of the edited body",
+        r.returncode == 0 and "1 of 2 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+    r = run()
+    check(
+        "incremental follow-up: the next run reruns nothing",
+        r.returncode == 0 and "2 of 2 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
     )
 
 
