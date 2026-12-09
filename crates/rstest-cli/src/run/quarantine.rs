@@ -340,6 +340,7 @@ mod tests {
             no_rerun: false,
             subtest_desc: None,
             subtest_shown: false,
+            xleak: None,
         };
         let flap: &[&str] = &["passed", "failed", "passed", "failed", "passed", "failed"];
         let h = history_of(&[("t.py::f1", flap), ("t.py::f2", flap), ("t.py::f3", flap)]);
@@ -425,6 +426,7 @@ mod tests {
             no_rerun: false,
             subtest_desc: None,
             subtest_shown: false,
+            xleak: None,
             cause: None,
         };
         let flap: &[&str] = &["passed", "failed", "passed", "failed", "passed", "failed"];

@@ -261,6 +261,16 @@ flakiness. Full model, false-positive cases, and fixes:
 [Resource leaks](resource-leaks.md). To make it a CI gate, use
 [`--fail-on-leak`](../reference/cli.md#-fail-on-leak).
 
+Leaks marked as expected (an xfailed test, `@pytest.mark.xleak`, or an `xleak`
+pattern) are listed apart, under XLEAKED, with the reason:
+
+```text
+XLEAKED (expected leaks, not failed by --fail-on-leak):
+  +1 thread  tests/red_team/test_load.py::test_dataset  (xleaked, xleak: tqdm monitor)
+```
+
+See [Expected leaks](resource-leaks.md#expected-leaks-xleak).
+
 ### NETWORK ACCESS
 
 Tests that opened outbound connections, outside loopback and

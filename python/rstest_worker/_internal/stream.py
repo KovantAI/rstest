@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _pytest.terminal import _folded_skips
 
-from rstest_worker._internal.leakcheck import LeakTracker
+from rstest_worker._internal.leakcheck import XLEAK_HELP, LeakTracker
 from rstest_worker._internal.marks import closest_marker
 from rstest_worker._internal.plugincompat import (
     _is_dist_internal,
@@ -548,6 +548,7 @@ class StreamPlugin:
             "timeout(seconds): rstest - fail this test if its call phase runs "
             "longer than N seconds (per-test override of --timeout)",
         )
+        config.addinivalue_line("markers", XLEAK_HELP)
 
     @staticmethod
     def _build_workerinput(config, worker_id):
@@ -1057,6 +1058,9 @@ class StreamPlugin:
         leaked = None
         if self._leaks is not None and report.when == "teardown":
             leaked = self._leaks.pop(report.nodeid)
+            xleak = self._leaks.pop_xleak(report.nodeid)
+            if xleak is not None:
+                payload["xleak"] = xleak
         if leaked is not None:
             dt, df = leaked
             if dt:

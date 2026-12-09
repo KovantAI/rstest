@@ -333,6 +333,13 @@ struct RunConfig {
     durations: Option<(usize, f64)>,
     doctor: bool,
     doctor_gate: Vec<doctor::GateCondition>,
+    /// `--fail-on-leak` or `[tool.rstest] fail-on-leak = true`.
+    fail_on_leak: bool,
+    /// `[tool.rstest] xleak-strict`: a stale `xleak` marker fails the gate.
+    xleak_strict: bool,
+    /// `--xleak` patterns plus `[tool.rstest] xleak`: nodeids whose leaks
+    /// are expected.
+    xleak: Vec<String>,
     worker_env: worker::WorkerEnv,
     scope: PathBuf,
     python: PathBuf,
@@ -457,7 +464,8 @@ fn resolve_run_config(
     // global env.
     // Leak measurement runs under doctor OR --fail-on-leak (doctor already
     // instruments; --fail-on-leak needs the deltas without the full report).
-    let leakcheck = doctor || cli.fail_on_leak;
+    let fail_on_leak = cli.fail_on_leak || settings.fail_on_leak.unwrap_or(false);
+    let leakcheck = doctor || fail_on_leak;
     // A parent rstest (migrate-check's classifier runs) can ask for the worker
     // instrumentation alone via the hidden --instrument-workers flag, without
     // the doctor report. Never read from the environment: an exported
@@ -503,6 +511,14 @@ fn resolve_run_config(
         durations,
         doctor,
         doctor_gate,
+        fail_on_leak,
+        xleak_strict: settings.xleak_strict.unwrap_or(false),
+        xleak: cli
+            .xleak
+            .iter()
+            .chain(settings.xleak.iter().flatten())
+            .cloned()
+            .collect(),
         worker_env,
         scope,
         python,
@@ -2796,6 +2812,7 @@ mod tests {
             no_rerun: false,
             subtest_desc: None,
             subtest_shown: false,
+            xleak: None,
         }
     }
 

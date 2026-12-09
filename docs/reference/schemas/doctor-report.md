@@ -119,6 +119,7 @@ A test that ended with more threads / open fds than it started: a resource it op
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `allowed` | string or null | no | Why the leak is expected (`xfail: <reason>` for an xfailed test), so `--fail-on-leak` does not gate on it; absent for an unexpected leak. |
 | `fds` | integer | yes | Fds the test opened that are still open after its teardown (0 if only threads leaked). |
 | `nodeid` | string | yes | The test that leaked, or the fixture (`baseid::name`) when `scope` is set. |
 | `scope` | string or null | no | The fixture's scope (`class`, `module`, `package`); absent for a test. |

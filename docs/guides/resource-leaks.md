@@ -42,6 +42,73 @@ Exits `1` if any test leaks (offenders listed on stderr), `0` otherwise. It
 turns on the leak instrumentation by itself, so you can gate without the full
 doctor report. Ideal as a CI step that keeps new leaks out.
 
+To gate every run without the flag, set it in `pyproject.toml`:
+
+```toml
+[tool.rstest]
+fail-on-leak = true
+```
+
+Some leaks are known and accepted. To keep those from failing the gate, see
+[Expected leaks (xleak)](#expected-leaks-xleak).
+
+## Expected leaks (xleak)
+
+A leak you know about and accept (a third-party library's monitor thread, a
+pool a real-network test tier keeps open) can be marked as expected, the way
+xfail marks a known failure. An expected leak is **xleaked**: the gate lists
+it on stderr and counts it in `N expected leak(s) not gated`, but does not
+fail the run. The doctor lists it under XLEAKED instead of RESOURCE LEAKS, and
+`--doctor-json` gives it an `"allowed"` field saying why.
+
+Three things make a leak expected.
+
+**An xfailed test.** A test that xfails usually raised before its own cleanup
+ran, so its leak is expected without any marker (`xfail: <reason>`). A test
+that xpasses ran to its end, so its leak is gated as usual.
+
+**`@pytest.mark.xleak`** on a test, a class, or a module (`pytestmark`):
+
+```python
+import pytest
+
+pytestmark = pytest.mark.xleak(reason="limits starts a Timer per request", threads=2)
+
+
+@pytest.mark.xleak("tqdm monitor thread")
+def test_loads_the_dataset(): ...
+```
+
+`threads` and `fds` cap what the marker covers: a test that leaks more than
+the cap is gated as usual, so an accepted leak can't grow unnoticed. Leave a
+cap out to accept any count of that kind.
+
+**`xleak` patterns** in `pyproject.toml`, or `--xleak PATTERN` (repeatable,
+added to the config list):
+
+```toml
+[tool.rstest]
+xleak = ["tests/integration/*", "tests/red_team*"]
+```
+
+A pattern is a nodeid glob (`*` matches any run of characters, `?` one). A
+fixture leak matches on `baseid::name`, so `tests/red_team*` covers both the
+tests under `tests/red_team/` and that directory's fixtures.
+
+### Stale markers
+
+A test marked `xleak` that leaked nothing gets a warning naming it
+(`N test(s) marked xleak leaked nothing; remove the marker`), like an XPASS.
+To fail the gate on a stale marker instead, set:
+
+```toml
+[tool.rstest]
+xleak-strict = true
+```
+
+Patterns are not checked for staleness. A test whose fds can't be listed
+(Windows) is never reported stale.
+
 ## What is measured
 
 Per test, in the worker that ran it:
@@ -140,12 +207,10 @@ in a fixed order, use `rstest -n 0 --fail-on-leak` or
       ...
   ```
 
-- If a leak is genuinely unavoidable for one test (a C extension you don't
-  control), know that `--fail-on-leak` has no allowlist: it fails the run on
-  every test with a positive delta, and markers don't exempt a test. Keep that
-  test out of the gated run instead: deselect it there (`-k "not test_name"`
-  or `--deselect <nodeid>`) and run it in a separate invocation without
-  `--fail-on-leak`.
+- If a leak is genuinely unavoidable (a C extension or library you don't
+  control), mark it
+  [`@pytest.mark.xleak`](#expected-leaks-xleak) with a reason, capped at the
+  count it leaks today.
 
 ## Go deeper
 

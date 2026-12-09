@@ -61,6 +61,10 @@ pub struct TestEntry {
     pub thread_delta: Option<i64>,
     #[serde(skip)]
     pub fd_delta: Option<i64>,
+    /// Leak check: the test's `@pytest.mark.xleak` reason when the marker
+    /// covered its leak, or marks it stale (no delta). Not serialized.
+    #[serde(skip)]
+    pub(crate) xleak: Option<String>,
     /// Setup / teardown phase wall time (latest attempt). Doctor-internal: the
     /// doctor counts a test's whole protocol (fixtures included), not only its
     /// call phase. Not serialized to report-json.
@@ -639,6 +643,9 @@ impl Run {
                 }
                 if r.fd_delta.is_some() {
                     entry.fd_delta = r.fd_delta;
+                }
+                if r.xleak.is_some() {
+                    entry.xleak = r.xleak;
                 }
             }
             _ => {
@@ -1260,6 +1267,7 @@ mod tests {
             no_rerun: false,
             subtest_desc: None,
             subtest_shown: false,
+            xleak: None,
         }
     }
 
@@ -1647,6 +1655,7 @@ mod tests {
             no_rerun: false,
             subtest_desc: None,
             subtest_shown: false,
+            xleak: None,
             ..report(nodeid, "call", outcome)
         }
     }
@@ -1703,6 +1712,7 @@ mod tests {
         // skipped one as `skipped`; the report-json counts are unchanged.
         let shown = |outcome| proto::Report {
             subtest_shown: true,
+            xleak: None,
             ..subtest("t.py::t", outcome)
         };
         let mut run = Run::default();
@@ -1935,6 +1945,7 @@ mod tests {
                 no_rerun: false,
                 subtest_desc: None,
                 subtest_shown: false,
+                xleak: None,
             },
         );
         assert!(run.phase_durations.is_empty());
@@ -1965,6 +1976,7 @@ mod tests {
                 no_rerun: false,
                 subtest_desc: None,
                 subtest_shown: false,
+                xleak: None,
             },
         );
         assert_eq!(run.phase_durations.len(), 1);

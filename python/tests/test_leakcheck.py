@@ -24,8 +24,17 @@ class FakeConn:
         self.sent.append((kind, payload))
 
 
-def _item(nodeid):
-    return SimpleNamespace(nodeid=nodeid)
+def _item(nodeid, xleak=None):
+    """A test item; `xleak` is the `@pytest.mark.xleak` on it, if any."""
+    return SimpleNamespace(
+        nodeid=nodeid,
+        keywords={"xleak": True} if xleak is not None else {},
+        get_closest_marker=lambda name: xleak if name == "xleak" else None,
+    )
+
+
+def _xleak(*args, **kwargs):
+    return SimpleNamespace(args=args, kwargs=kwargs)
 
 
 def _report(nodeid, when):
@@ -75,12 +84,12 @@ class World:
         )
 
 
-def _test(tr, nodeid, setup=None, call=None, teardown=None):
+def _test(tr, nodeid, setup=None, call=None, teardown=None, xleak=None):
     """One test protocol through the tracker: setup / call / teardown bodies."""
-    _wrap(tr.pytest_runtest_setup(_item(nodeid)), setup)
+    _wrap(tr.pytest_runtest_setup(_item(nodeid, xleak)), setup)
     if call is not None:
         call()
-    _wrap(tr.pytest_runtest_teardown(_item(nodeid), None), teardown)
+    _wrap(tr.pytest_runtest_teardown(_item(nodeid, xleak), None), teardown)
 
 
 def _warm(tr):
@@ -407,6 +416,84 @@ def test_real_threads_end_to_end():
         t.join()
 
 
+# --- @pytest.mark.xleak ------------------------------------------------------
+
+
+def _leak_thread_and_fd(w):
+    """2 threads + 1 fd, new identities on every call."""
+
+    def leak():
+        n = len(w.threads)
+        w.threads |= {f"t{n}", f"t{n + 1}"}
+        w.fds.add((100 + n, 1, 100 + n))
+
+    return leak
+
+
+def test_xleak_covers_a_leak_with_its_reason(monkeypatch):
+    w = World(monkeypatch)
+    tr = LeakTracker()
+    _warm(tr)
+    _test(tr, "t.py::kw", call=_leak_thread_and_fd(w), xleak=_xleak(reason="tqdm"))
+    _test(tr, "t.py::pos", call=_leak_thread_and_fd(w), xleak=_xleak("tqdm"))
+    _test(tr, "t.py::bare", call=_leak_thread_and_fd(w), xleak=_xleak())
+    assert tr.pop_xleak("t.py::kw") == "tqdm"
+    assert tr.pop_xleak("t.py::pos") == "tqdm"
+    assert tr.pop_xleak("t.py::bare") == ""
+    assert tr.pop_xleak("t.py::kw") is None  # consumed
+    assert tr.pop("t.py::kw") == (2, 1)  # the deltas still ship
+
+
+def test_xleak_unmarked_test_has_no_reason(monkeypatch):
+    w = World(monkeypatch)
+    tr = LeakTracker()
+    _warm(tr)
+    _test(tr, "t.py::leaker", call=_leak_thread_and_fd(w))
+    assert tr.pop_xleak("t.py::leaker") is None
+
+
+def test_xleak_caps_bound_what_it_covers(monkeypatch):
+    # The test leaks 2 threads + 1 fd: a cap below either count is not covered
+    # (the leak still gates); caps at or above both are.
+    w = World(monkeypatch)
+    tr = LeakTracker()
+    _warm(tr)
+    cases = {
+        "t.py::threads_over": _xleak(threads=1),
+        "t.py::fds_over": _xleak(fds=0),
+        "t.py::within": _xleak(threads=2, fds=1),
+        "t.py::threads_only": _xleak(threads=5),  # fds uncapped
+    }
+    for nodeid, mark in cases.items():
+        _test(tr, nodeid, call=_leak_thread_and_fd(w), xleak=mark)
+    assert tr.pop_xleak("t.py::threads_over") is None
+    assert tr.pop_xleak("t.py::fds_over") is None
+    assert tr.pop_xleak("t.py::within") == ""
+    assert tr.pop_xleak("t.py::threads_only") == ""
+
+
+def test_xleak_stale_marker_is_reported_unless_fds_unmeasured(monkeypatch):
+    # A marked test that leaked nothing ships its reason with no delta: the
+    # orchestrator flags the marker as stale. Without an fd listing, a test
+    # with no thread leak proves nothing, so nothing ships.
+    w = World(monkeypatch)
+    tr = LeakTracker()
+    _warm(tr)
+    _test(tr, "t.py::stale", xleak=_xleak("old"))
+    assert tr.pop("t.py::stale") == (0, 0)
+    assert tr.pop_xleak("t.py::stale") == "old"
+    w.fds_readable = False
+    _test(tr, "t.py::no_fds", xleak=_xleak("old"))
+    assert tr.pop_xleak("t.py::no_fds") is None
+
+
+def test_xleak_on_the_warmup_test_ships_nothing(monkeypatch):
+    w = World(monkeypatch)
+    tr = LeakTracker()
+    _test(tr, "t.py::warmup", call=_leak_thread_and_fd(w), xleak=_xleak("x"))
+    assert tr.pop_xleak("t.py::warmup") is None
+
+
 # --- StreamPlugin wiring -----------------------------------------------------
 
 
@@ -427,6 +514,16 @@ def test_teardown_report_carries_deltas(monkeypatch):
     assert payload["thread_delta"] == 3
     assert payload["fd_delta"] == 2
     assert p._leaks.pop("t.py::leaker") is None  # consumed
+
+
+def test_teardown_report_carries_xleak_reason(monkeypatch):
+    p = _plugin(monkeypatch)
+    p._leaks._res["t.py::leaker"] = (1, 0)
+    p._leaks._xleak["t.py::leaker"] = "tqdm"
+    p.pytest_runtest_logreport(_report("t.py::leaker", "teardown"))
+    _, payload = p._conn.sent[-1]
+    assert payload["xleak"] == "tqdm"
+    assert p._leaks.pop_xleak("t.py::leaker") is None  # consumed
 
 
 def test_teardown_report_omits_zero_deltas(monkeypatch):

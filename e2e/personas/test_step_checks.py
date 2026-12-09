@@ -29,3 +29,32 @@ def test_reversed_dispatch_rejects_19_arriving_after_another_item():
     rows = _rows(("gw0", 18), ("gw0", 19), *[("gw1", i) for i in range(17, -1, -1)])
     ok, _ = reversed_dispatch_ok(rows, 20, 19)
     assert not ok
+
+
+def test_write_file_rewrite_never_reuses_a_stale_pyc(tmp_path):
+    # CI flake: `return 5` -> `return 6` (same size) landed in the same second
+    # as the first write, so CPython's mtime+size .pyc check ran the old body.
+    import os
+    import py_compile
+    import subprocess
+    import sys
+    import time
+
+    from _harness import write_file
+
+    src = write_file(tmp_path / "mod.py", "def f():\n    return 5\n")
+    # Old mtime a few seconds ahead: a plain rewrite lands before it, never after.
+    t = int(time.time()) + 5
+    os.utime(src, (t, t))
+    py_compile.compile(str(src), invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+
+    write_file(src, "def f():\n    return 6\n")
+    assert int(src.stat().st_mtime) > t
+    out = subprocess.run(
+        [sys.executable, "-c", "import mod; print(mod.f())"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert out.strip() == "6"

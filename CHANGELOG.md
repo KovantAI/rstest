@@ -19,6 +19,24 @@ between 0.x releases and are listed here.
   fixtures, so this adds no per-fixture timing to a run. See
   [Scheduling](docs/concepts/scheduling.md#dispatch-order).
 
+- **`fail-on-leak` can be set in `pyproject.toml`.** `[tool.rstest]
+  fail-on-leak = true` gates every run on resource leaks, the same as passing
+  `--fail-on-leak`, so CI and local runs no longer need the flag. See
+  [Resource leaks: gate](docs/guides/resource-leaks.md#gate-fail-on-leak).
+
+- **Known resource leaks can be marked as expected, like xfail.** A leak
+  you accept (a library's monitor thread, a pool a real-network tier keeps
+  open) no longer has to be deselected from the `--fail-on-leak` run. Mark the
+  test, class or module `@pytest.mark.xleak(reason, threads=N, fds=N)`, or
+  list nodeid globs in `[tool.rstest] xleak` or `--xleak`. An xfailed test's
+  leak is expected too, since it usually raised before its cleanup ran. The
+  gate lists expected leaks as `xleaked` and counts them but does not fail
+  the run; a leak past the marker's cap, or from an xpassed test, still
+  fails it. The doctor shows them under XLEAKED, and `--doctor-json` gives
+  them an `"allowed"` field. A marked test that leaked nothing gets a
+  warning, or fails the gate under `[tool.rstest] xleak-strict = true`. See
+  [Resource leaks: expected leaks](docs/guides/resource-leaks.md#expected-leaks-xleak).
+
 - **The doctor names tests that leave a wait for the next test.** A test that
   leaves work running when it ends (a request a single-threaded test server
   keeps serving after the client gave up, a thread still holding a lock)
