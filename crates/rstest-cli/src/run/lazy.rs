@@ -342,7 +342,7 @@ pub(super) struct DurationCache(
 
 impl DurationCache {
     pub(super) fn get(&self) -> &std::collections::HashMap<String, f64> {
-        self.0.get_or_init(durations::load)
+        self.0.get_or_init(durations::load_costs)
     }
 }
 

@@ -30,7 +30,8 @@ workers may have started by then.
 
 1. **Slow tests first.** Tests with a cached duration ≥ 1s dispatch first,
    longest first, one at a time, so they spread across workers instead of
-   stacking. This is what beats duration-blind schedulers (xdist's default
+   stacking. A test's duration counts the setup of its own function-scoped
+   fixtures, so a test with a 2s fixture and a 1ms body is a slow test too. This is what beats duration-blind schedulers (xdist's default
    `--dist load` queues collection-order chunks) on wait-heavy suites: a
    54-second test starting at t=0 instead of t=90 changes the whole run's
    wall time.

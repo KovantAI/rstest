@@ -813,12 +813,18 @@ pub(crate) fn execute_inner(
                     .join("\n"),
                 max_pct: q.max_pct,
             });
-    // --budget costs each test its call time plus its median setup from the
-    // run history, which the quarantine set above may already have read.
+    // --budget adds a test's median setup from the run history (which the
+    // quarantine set above may already have read) when the duration cache has
+    // not measured its own setup.
     let budget = inc.budget.map(|secs| pool::Budget {
         secs: secs as f64,
         label: cli.budget.clone().unwrap_or_default(),
-        setup: history.get().median_setup(),
+        setup: {
+            let measured = durations::setup_measured();
+            let mut setup = history.get().median_setup();
+            setup.retain(|id, _| !measured.contains(id));
+            setup
+        },
     });
     let RunStamp {
         head,
@@ -2360,6 +2366,7 @@ mod tests {
     fn compact_segment(id: &str, generated_at: u64) -> remote::Segment {
         remote::Segment {
             scope_costs: Default::default(),
+            setups: Default::default(),
             schema: 1,
             id: id.into(),
             generated_at,
@@ -2796,6 +2803,7 @@ mod tests {
             wasxfail: false,
             skip_reason: None,
             cpu: None,
+            wide_setup: None,
             sections: Vec::new(),
             lineno: None,
             thread_delta: None,

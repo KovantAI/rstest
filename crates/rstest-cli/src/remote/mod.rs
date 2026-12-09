@@ -78,6 +78,11 @@ pub struct Segment {
     /// setup's mean), for fixture-cost-aware dispatch.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub scope_costs: HashMap<String, f64>,
+    /// This run's own (function fixture) setup seconds per test in
+    /// `durations`. A test missing here (a segment from an older build) has
+    /// no measured setup.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub setups: HashMap<String, f64>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -135,6 +140,9 @@ pub struct Base {
     /// Module/class fixture setup seconds per scope nodeid.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub scope_costs: HashMap<String, f64>,
+    /// Own fixture setup seconds per test, as [`Segment::setups`].
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub setups: HashMap<String, f64>,
 }
 
 /// The merged result written into the local `.rstest_cache` on pull.
@@ -149,6 +157,9 @@ pub struct Merged {
     /// Green shards still waiting for the rest of their run.
     pub green_parts: Vec<GreenPart>,
     pub scope_costs: HashMap<String, f64>,
+    /// Own fixture setup seconds of the tests in `durations` whose newest
+    /// timing carried one (a build that predates them sent none).
+    pub setups: HashMap<String, f64>,
 }
 
 /// Merge a base (optional) and a set of segments into the local cache shape.
@@ -169,6 +180,7 @@ fn merge_inner(base: Option<Base>, segments: Vec<Segment>) -> (Merged, HashMap<S
     let base = base.unwrap_or_default();
     let mut durations = base.durations;
     let mut scope_costs = base.scope_costs;
+    let mut setups = base.setups;
     let mut flakes = base.flakes;
     let mut cov = base.cov_index;
     let mut cov_ts = base.cov_ts;
@@ -200,8 +212,11 @@ fn merge_inner(base: Option<Base>, segments: Vec<Segment>) -> (Merged, HashMap<S
         runs.extend(seg.history);
         green.extend(seg.green);
         for (nodeid, secs) in seg.durations {
+            // A newer timing without a setup must not keep an older one's.
+            setups.remove(&nodeid);
             durations.insert(nodeid, secs); // oldest→newest order => newest wins
         }
+        setups.extend(seg.setups);
         scope_costs.extend(seg.scope_costs); // newest wins, as durations
         for ev in seg.flake_events {
             let e = flakes.entry(ev.nodeid).or_default();
@@ -231,6 +246,7 @@ fn merge_inner(base: Option<Base>, segments: Vec<Segment>) -> (Merged, HashMap<S
             green: newest.0,
             green_parts: newest.1,
             scope_costs,
+            setups,
         },
         cov_ts,
     )
@@ -308,6 +324,7 @@ pub fn compact(base: Option<Base>, segments: Vec<Segment>) -> Base {
             green,
             green_parts,
             scope_costs,
+            setups,
         },
         cov_ts,
     ) = merge_inner(base, segments);
@@ -324,6 +341,7 @@ pub fn compact(base: Option<Base>, segments: Vec<Segment>) -> Base {
         green_parts,
         absorbed,
         scope_costs,
+        setups,
     }
 }
 
@@ -389,10 +407,12 @@ pub fn segment_from_run(
     history: Option<RunSlice>,
     green: Option<GreenPart>,
 ) -> Segment {
-    let durations = run
-        .learned_durations()
-        .map(|(k, v)| (k.clone(), v))
-        .collect();
+    let mut durations = HashMap::new();
+    let mut setups = HashMap::new();
+    for (k, call, setup) in run.learned_timings() {
+        durations.insert(k.clone(), call);
+        setups.insert(k.clone(), setup);
+    }
     let mut flake_events: Vec<FlakeEvent> = run
         .flaky
         .iter()
@@ -420,6 +440,7 @@ pub fn segment_from_run(
             .scope_cost_means()
             .map(|(k, v)| (k.clone(), v))
             .collect(),
+        setups,
     }
 }
 
@@ -458,7 +479,11 @@ fn write_local_in(dir: &Path, merged: &Merged) {
         if !merged.durations.is_empty() {
             // Tags each pulled entry with the local source fingerprint as it
             // lands, overlaying onto (and pruning) the existing local cache.
-            durations::overlay_remote_in(&dir.join(durations::FILE), &merged.durations);
+            durations::overlay_remote_in(
+                &dir.join(durations::FILE),
+                &merged.durations,
+                &merged.setups,
+            );
         }
         if !merged.scope_costs.is_empty() {
             durations::overlay_scope_costs_in(
@@ -749,6 +774,7 @@ mod tests {
     fn seg(id: &str, at: u64, durs: &[(&str, f64)], events: &[(&str, FlakeKind)]) -> Segment {
         Segment {
             scope_costs: Default::default(),
+            setups: Default::default(),
             schema: SEGMENT_SCHEMA,
             id: id.into(),
             generated_at: at,
@@ -791,6 +817,7 @@ mod tests {
         }
         Segment {
             scope_costs: Default::default(),
+            setups: Default::default(),
             schema: SEGMENT_SCHEMA,
             id: id.into(),
             generated_at: at,
@@ -843,6 +870,7 @@ mod tests {
 
         let merged = Merged {
             scope_costs: Default::default(),
+            setups: Default::default(),
             durations: HashMap::from([
                 ("src/lib.rs::shared".to_string(), 9.0),
                 ("src/lib.rs::remote".to_string(), 3.0),
@@ -883,6 +911,7 @@ mod tests {
         let cov = cov_seg("s", 1, &[("a.py", "h", &[(3, &["t::x"])])]).cov_index;
         let merged = Merged {
             scope_costs: Default::default(),
+            setups: Default::default(),
             durations: HashMap::new(),
             flakes: HashMap::new(),
             cov_index: cov.clone(),
@@ -1855,6 +1884,46 @@ mod tests {
         ]);
         let s = segment_from_run("x".into(), 1, &run, CoverageIndex::default(), None, None);
         assert_eq!(s.scope_costs, HashMap::from([("db.py".to_string(), 1.0)]));
+    }
+
+    #[test]
+    fn own_setup_rides_push_and_pull_into_the_scheduling_cost() {
+        use crate::scheduling::durations;
+        let report = |when: &str, d: f64| -> crate::scheduling::proto::Report {
+            serde_json::from_value(serde_json::json!({
+                "nodeid": "src/lib.rs::t", "when": when, "outcome": "passed", "duration": d,
+            }))
+            .unwrap()
+        };
+        // Under the crate dir (the tests' cwd), so the pulled entry stays fresh.
+        let id = "src/lib.rs::t";
+        let mut run = Run::default();
+        run.record(None, report("setup", 3.0));
+        run.record(None, report("call", 0.1));
+        let pushed = segment_from_run("a".into(), 1, &run, CoverageIndex::default(), None, None);
+        assert_eq!(pushed.setups, HashMap::from([(id.to_string(), 3.0)]));
+        // Folded into a base, then pulled on a machine with no local cache:
+        // --budget and LPT cost the test its setup too, not the call alone.
+        let base = compact(None, vec![pushed.clone()]);
+        let dir = std::env::temp_dir().join(format!("rstest-pull-setup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        write_local_in(&dir, &merge(Some(base), vec![]));
+        let cost = durations::costs_from(&dir.join(durations::FILE))[id];
+        assert!((cost - 3.1).abs() < 1e-9, "{cost}");
+        // A newer timing from a build that sends no setup drops the older one.
+        let newer = seg("b", 2, &[(id, 0.2)], &[]);
+        assert!(merge(None, vec![pushed, newer]).setups.is_empty());
+        // The fixture got fast: the newer push's negligible setup replaces the
+        // local 3s instead of reading as "no setup sent".
+        let mut fast = Run::default();
+        fast.record(None, report("setup", 0.0002));
+        fast.record(None, report("call", 0.1));
+        let fast = segment_from_run("c".into(), 3, &fast, CoverageIndex::default(), None, None);
+        write_local_in(&dir, &merge(None, vec![fast]));
+        let cost = durations::costs_from(&dir.join(durations::FILE))[id];
+        assert!((cost - 0.1).abs() < 1e-9, "{cost}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
