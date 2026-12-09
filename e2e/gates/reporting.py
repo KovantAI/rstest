@@ -15,6 +15,7 @@ from _harness import (
     SECTIONS,
     SHORT_SUMMARY,
     WARN,
+    WINDOWS,
     check,
     parse_ndjson,
 )
@@ -651,6 +652,8 @@ def gate_doctor(g, args, binary):
 def gate_resource_leak_detection(g, args, binary):
     print("== resource leak detection ==")
     lp = g.tmp / "leakproj"
+    # fds are listed via /proc/self/fd or /dev/fd; Windows tracks threads only.
+    fds = not WINDOWS
     # test_a is the warm-up (first test, first-touch imports skipped); the
     # leakers come after so their deltas are attributed.
     g.write(
@@ -662,7 +665,7 @@ def gate_resource_leak_detection(g, args, binary):
         "    threading.Thread(target=lambda: __import__('time').sleep(30), daemon=True).start()\n"
         "    assert True\n"
         "def test_d_fd_leak():\n"
-        "    test_d_fd_leak.f = open('/dev/null')  # never closed\n"
+        "    test_d_fd_leak.f = open(__import__('os').devnull)  # never closed\n"
         "    assert True\n",
     )
     # -n 1 keeps collection order deterministic so the warm-up is test_a.
@@ -671,7 +674,7 @@ def gate_resource_leak_detection(g, args, binary):
         "leak: --doctor names the thread + fd leakers",
         "RESOURCE LEAKS" in r.stdout
         and "test_c_thread_leak" in r.stdout
-        and "test_d_fd_leak" in r.stdout,
+        and ("test_d_fd_leak" in r.stdout) == fds,
         r.stdout[-400:],
     )
     r = g.run(
@@ -808,11 +811,12 @@ def gate_resource_leak_detection(g, args, binary):
         cwd=lp,
         env_extra={"PYTHONPATH": str(lp)},
     )
+    # Without fd tracking, "leaked nothing" is unprovable: never stale.
     check(
         "leak: a stale xleak marker warns (exit 0)",
         r.returncode == 0
-        and "1 test(s) marked xleak leaked nothing" in r.stderr
-        and "test_b_stale" in r.stderr,
+        and ("1 test(s) marked xleak leaked nothing" in r.stderr) == fds
+        and ("test_b_stale" in r.stderr) == fds,
         f"rc={r.returncode} " + r.stderr[-400:],
     )
     g.write("leakstrict/pyproject.toml", "[tool.rstest]\nxleak-strict = true\n")
@@ -820,7 +824,7 @@ def gate_resource_leak_detection(g, args, binary):
     r = g.run("test_xleak_stale.py", "-n", "1", "--fail-on-leak", cwd=g.tmp / "leakstrict")
     check(
         "leak: a stale xleak marker fails under xleak-strict (exit 1)",
-        r.returncode == 1 and "(xleak-strict)" in r.stderr,
+        r.returncode == int(fds) and ("(xleak-strict)" in r.stderr) == fds,
         f"rc={r.returncode} " + r.stderr[-400:],
     )
     # xleak patterns: --xleak and [tool.rstest] xleak mark matching nodeids'
@@ -837,9 +841,9 @@ def gate_resource_leak_detection(g, args, binary):
     )
     check(
         "leak: --xleak expects a matching leak, others still gate (exit 1)",
-        r.returncode == 1
+        r.returncode == int(fds)
         and "test_c_thread_leak  (xleaked, xleak pattern: test_leaks.py::test_c_*)" in r.stderr
-        and "1 test(s)/fixture(s) leaked" in r.stderr,
+        and ("1 test(s)/fixture(s) leaked" in r.stderr) == fds,
         f"rc={r.returncode} " + r.stderr[-400:],
     )
     g.write("leakpat/pyproject.toml", '[tool.rstest]\nxleak = ["test_other.py::*", "*_leak"]\n')
@@ -848,7 +852,7 @@ def gate_resource_leak_detection(g, args, binary):
     check(
         "leak: [tool.rstest] xleak patterns expect every leak (exit 0)",
         r.returncode == 0
-        and "2 expected leak(s) not gated" in r.stderr
+        and f"{1 + fds} expected leak(s) not gated" in r.stderr
         and "xleak pattern: *_leak" in r.stderr,
         f"rc={r.returncode} " + r.stderr[-400:],
     )
