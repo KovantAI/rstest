@@ -712,6 +712,164 @@ def gate_resource_leak_detection(g, args, binary):
         r.returncode == 0 and "no thread/fd leaks" in r.stderr,
         f"rc={r.returncode} " + r.stderr[-200:],
     )
+    # An xfailed test that leaks (raised before its cleanup) is an expected
+    # leak: listed as xleaked, not gated. An xpassed leaker still gates.
+    g.write(
+        "leakproj/test_xfail_leak.py",
+        "import threading, pytest\n"
+        "def test_a_warmup(): assert True\n"
+        "@pytest.mark.xfail(reason='bug 12')\n"
+        "def test_b_xfail_leaks():\n"
+        "    threading.Thread(target=lambda: __import__('time').sleep(30), daemon=True).start()\n"
+        "    assert False\n",
+    )
+    r = g.run(
+        "test_xfail_leak.py", "-n", "1", "--fail-on-leak", cwd=lp, env_extra={"PYTHONPATH": str(lp)}
+    )
+    check(
+        "leak: an xfailed test's leak is xleaked, not gated (exit 0)",
+        r.returncode == 0
+        and "1 expected leak(s) not gated" in r.stderr
+        and "test_b_xfail_leaks  (xleaked, xfail: bug 12)" in r.stderr
+        and "no unexpected thread/fd leaks" in r.stderr,
+        f"rc={r.returncode} " + r.stderr[-400:],
+    )
+    g.write(
+        "leakproj/test_xpass_leak.py",
+        "import threading, pytest\n"
+        "def test_a_warmup(): assert True\n"
+        "@pytest.mark.xfail(reason='bug 12')\n"
+        "def test_b_xpass_leaks():\n"
+        "    threading.Thread(target=lambda: __import__('time').sleep(30), daemon=True).start()\n",
+    )
+    r = g.run(
+        "test_xpass_leak.py", "-n", "1", "--fail-on-leak", cwd=lp, env_extra={"PYTHONPATH": str(lp)}
+    )
+    check(
+        "leak: an xpassed test's leak still fails the gate (exit 1)",
+        r.returncode == 1 and "leaked threads/fds" in r.stderr and "xleaked" not in r.stderr,
+        f"rc={r.returncode} " + r.stderr[-400:],
+    )
+    # @pytest.mark.xleak: a covered leak is xleaked, not gated; one past the
+    # marker's cap still gates; a marked test that leaks nothing is stale.
+    leak_thread = (
+        "    threading.Thread(target=lambda: __import__('time').sleep(30), daemon=True).start()\n"
+    )
+    g.write(
+        "leakproj/test_xleak.py",
+        "import threading, pytest\n"
+        "def test_a_warmup(): assert True\n"
+        "@pytest.mark.xleak(reason='tqdm monitor', threads=1)\n"
+        "def test_b_covered():\n" + leak_thread,
+    )
+    r = g.run(
+        "test_xleak.py",
+        "-n",
+        "1",
+        "--fail-on-leak",
+        "--strict-markers",
+        cwd=lp,
+        env_extra={"PYTHONPATH": str(lp)},
+    )
+    check(
+        "leak: an xleak-marked leak is xleaked, not gated (exit 0)",
+        r.returncode == 0
+        and "test_b_covered  (xleaked, xleak: tqdm monitor)" in r.stderr
+        and "no unexpected thread/fd leaks" in r.stderr,
+        f"rc={r.returncode} " + r.stderr[-400:],
+    )
+    g.write(
+        "leakproj/test_xleak_over.py",
+        "import threading, pytest\n"
+        "def test_a_warmup(): assert True\n"
+        "@pytest.mark.xleak(threads=1)\n"
+        "def test_b_over_cap():\n" + leak_thread + leak_thread,
+    )
+    r = g.run(
+        "test_xleak_over.py", "-n", "1", "--fail-on-leak", cwd=lp, env_extra={"PYTHONPATH": str(lp)}
+    )
+    check(
+        "leak: a leak past the xleak cap still fails the gate (exit 1)",
+        r.returncode == 1 and "leaked threads/fds" in r.stderr and "xleaked" not in r.stderr,
+        f"rc={r.returncode} " + r.stderr[-400:],
+    )
+    stale_src = (
+        "import pytest\n"
+        "def test_a_warmup(): assert True\n"
+        "@pytest.mark.xleak(reason='fixed upstream')\n"
+        "def test_b_stale(): assert True\n"
+    )
+    g.write("leakproj/test_xleak_stale.py", stale_src)
+    r = g.run(
+        "test_xleak_stale.py",
+        "-n",
+        "1",
+        "--fail-on-leak",
+        cwd=lp,
+        env_extra={"PYTHONPATH": str(lp)},
+    )
+    check(
+        "leak: a stale xleak marker warns (exit 0)",
+        r.returncode == 0
+        and "1 test(s) marked xleak leaked nothing" in r.stderr
+        and "test_b_stale" in r.stderr,
+        f"rc={r.returncode} " + r.stderr[-400:],
+    )
+    g.write("leakstrict/pyproject.toml", "[tool.rstest]\nxleak-strict = true\n")
+    g.write("leakstrict/test_xleak_stale.py", stale_src)
+    r = g.run("test_xleak_stale.py", "-n", "1", "--fail-on-leak", cwd=g.tmp / "leakstrict")
+    check(
+        "leak: a stale xleak marker fails under xleak-strict (exit 1)",
+        r.returncode == 1 and "(xleak-strict)" in r.stderr,
+        f"rc={r.returncode} " + r.stderr[-400:],
+    )
+    # xleak patterns: --xleak and [tool.rstest] xleak mark matching nodeids'
+    # leaks as expected; the unmatched leaker still gates.
+    r = g.run(
+        "test_leaks.py",
+        "-n",
+        "1",
+        "--fail-on-leak",
+        "--xleak",
+        "test_leaks.py::test_c_*",
+        cwd=lp,
+        env_extra={"PYTHONPATH": str(lp)},
+    )
+    check(
+        "leak: --xleak expects a matching leak, others still gate (exit 1)",
+        r.returncode == 1
+        and "test_c_thread_leak  (xleaked, xleak pattern: test_leaks.py::test_c_*)" in r.stderr
+        and "1 test(s)/fixture(s) leaked" in r.stderr,
+        f"rc={r.returncode} " + r.stderr[-400:],
+    )
+    g.write("leakpat/pyproject.toml", '[tool.rstest]\nxleak = ["test_other.py::*", "*_leak"]\n')
+    g.write("leakpat/test_leaks.py", (lp / "test_leaks.py").read_text())
+    r = g.run("test_leaks.py", "-n", "1", "--fail-on-leak", cwd=g.tmp / "leakpat")
+    check(
+        "leak: [tool.rstest] xleak patterns expect every leak (exit 0)",
+        r.returncode == 0
+        and "2 expected leak(s) not gated" in r.stderr
+        and "xleak pattern: *_leak" in r.stderr,
+        f"rc={r.returncode} " + r.stderr[-400:],
+    )
+    # The marker is registered without leak checking too (--strict-markers).
+    r = g.run(
+        "test_xleak.py", "-n", "1", "--strict-markers", cwd=lp, env_extra={"PYTHONPATH": str(lp)}
+    )
+    check(
+        "leak: --strict-markers accepts xleak without --fail-on-leak",
+        r.returncode == 0,
+        f"rc={r.returncode} " + (r.stdout + r.stderr)[-400:],
+    )
+    # `[tool.rstest] fail-on-leak = true` gates without the flag.
+    g.write("leakcfg/pyproject.toml", "[tool.rstest]\nfail-on-leak = true\n")
+    g.write("leakcfg/test_leaks.py", (lp / "test_leaks.py").read_text())
+    r = g.run("test_leaks.py", "-n", "1", cwd=g.tmp / "leakcfg")
+    check(
+        "leak: [tool.rstest] fail-on-leak = true fails the run (exit 1)",
+        r.returncode == 1 and "leaked threads/fds" in r.stderr,
+        f"rc={r.returncode} " + r.stderr[-300:],
+    )
     # --doctor + --fail-on-leak together: the RESOURCE LEAKS table is rendered
     # once (by doctor), not repeated by the gate; gate still fails the run.
     r = g.run(

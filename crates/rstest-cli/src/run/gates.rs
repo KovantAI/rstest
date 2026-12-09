@@ -537,7 +537,7 @@ pub(super) fn run_post_gates(
             &culprits,
             sink,
         )?;
-    if gate_leaks(cfg, cli, outcome, sink) && exitstatus == 0 {
+    if gate_leaks(cfg, outcome, sink) && exitstatus == 0 {
         exitstatus = 1;
     }
     // Restore cached (--incremental, not-run) entries' def line from the
@@ -759,7 +759,7 @@ fn gate_doctor(
             &mut std::io::sink(),
         )
     });
-    let report = doctor::analyze(
+    let mut report = doctor::analyze(
         &outcome.run,
         &merge_fixtures(std::mem::take(&mut outcome.fixtures)),
         suite_wall,
@@ -772,6 +772,7 @@ fn gate_doctor(
     .with_absorbed(&outcome.run, culprits)
     .with_fixture_groups(&outcome.run, &outcome.fixture_groups)
     .with_warm(outcome.warm.clone());
+    doctor::apply_xleak_patterns(&mut report.leaks, &cfg.xleak);
     // In json mode stdout is a pure NDJSON stream, so the doctor's human
     // report would corrupt it; --doctor-json still writes to its file.
     if cli.doctor && mode != progress::Mode::Json {
@@ -815,14 +816,17 @@ fn gate_doctor(
 /// anything records this run as green (cache push, --since-green baseline).
 /// Printed on stderr so --output json/tap keep stdout a pure machine stream.
 /// Returns whether a leak breaches the gate.
-fn gate_leaks(cfg: &RunConfig, cli: &Cli, outcome: &pool::PoolOutcome, sink: &mut Sink) -> bool {
+fn gate_leaks(cfg: &RunConfig, outcome: &pool::PoolOutcome, sink: &mut Sink) -> bool {
     let RunConfig {
         passthrough,
         doctor,
+        fail_on_leak,
+        xleak_strict,
+        ref xleak,
         ..
     } = *cfg;
     let palette = sink.palette();
-    if cli.fail_on_leak && passthrough {
+    if fail_on_leak && passthrough {
         // Passthrough (-s/--pdb/--co) has no worker instrumentation, so no
         // deltas are measured. Warn instead of silently exiting 0 (matches the
         // --quarantine passthrough behavior).
@@ -830,16 +834,53 @@ fn gate_leaks(cfg: &RunConfig, cli: &Cli, outcome: &pool::PoolOutcome, sink: &mu
             "rstest: --fail-on-leak has no effect in passthrough mode \
              (-s/--pdb/--co); ignoring",
         );
-    } else if cli.fail_on_leak {
-        let leaks = doctor::detect_leaks(&outcome.run);
+    } else if fail_on_leak {
+        let mut all = doctor::detect_leaks(&outcome.run);
+        doctor::apply_xleak_patterns(&mut all, xleak);
+        let (expected, leaks): (Vec<_>, Vec<_>) =
+            all.into_iter().partition(|l| l.allowed.is_some());
+        // Expected leaks never gate, but stay visible (like xfail in the
+        // summary); doctor already lists them, so only count them there.
+        if !expected.is_empty() {
+            sink.warn(&format!(
+                "rstest: --fail-on-leak: {} expected leak(s) not gated (xleaked)",
+                expected.len()
+            ));
+            if !doctor {
+                for l in expected.iter().take(20) {
+                    sink.warn(&format!("  {}  {}", doctor::leak_delta(l), l.label()));
+                }
+            }
+        }
+        // A marker on a test that leaked nothing is stale, like an XPASS:
+        // warned, or a failure under `xleak-strict`.
+        let stale = doctor::stale_xleaks(&outcome.run);
+        if !stale.is_empty() {
+            sink.warn(&format!(
+                "rstest: --fail-on-leak: {} test(s) marked xleak leaked nothing; \
+                 remove the marker{}",
+                stale.len(),
+                if xleak_strict { " (xleak-strict)" } else { "" }
+            ));
+            for id in stale.iter().take(20) {
+                sink.warn(&format!("  {id}"));
+            }
+        }
+        let stale_fails = xleak_strict && !stale.is_empty();
         if leaks.is_empty() {
             // Note the blind spot: the first test each worker runs is an
             // unchecked warm-up (first-touch imports aren't a per-test leak),
             // so a clean gate does not prove those tests are leak-free.
-            sink.warn(
-                "rstest: --fail-on-leak: no thread/fd leaks detected \
-                 (first test per worker runs as an unchecked warm-up)",
-            );
+            let none = if expected.is_empty() {
+                "no"
+            } else {
+                "no unexpected"
+            };
+            sink.warn(&format!(
+                "rstest: --fail-on-leak: {none} thread/fd leaks detected \
+                 (first test per worker runs as an unchecked warm-up)"
+            ));
+            return stale_fails;
         } else {
             // Under --doctor the RESOURCE LEAKS section already listed these;
             // only gate + summarize here to avoid printing the table twice.
@@ -854,8 +895,8 @@ fn gate_leaks(cfg: &RunConfig, cli: &Cli, outcome: &pool::PoolOutcome, sink: &mu
             }
             sink.warn(&format!(
                 "rstest: --fail-on-leak: {} test(s)/fixture(s) leaked threads/fds; close them in \
-                 teardown, or contain one with @pytest.mark.isolated (runs it in a \
-                 forked process)",
+                 teardown, contain one with @pytest.mark.isolated (runs it in a \
+                 forked process), or mark a known one @pytest.mark.xleak",
                 leaks.len()
             ));
             return true;
@@ -1573,6 +1614,7 @@ mod tests {
             no_rerun: false,
             subtest_desc: None,
             subtest_shown: false,
+            xleak: None,
         };
         let mut run = Run::default();
         // Same test failing on two workers => one plain key after merge.
@@ -1614,6 +1656,7 @@ mod tests {
             no_rerun: false,
             subtest_desc: None,
             subtest_shown: false,
+            xleak: None,
         };
         let prev: std::collections::BTreeMap<String, serde_json::Value> = [
             "other.py::old_failure", // not run this time: kept

@@ -68,6 +68,7 @@ class ReportPayload(_ReportRequired, total=False):
     cpu: float  # doctor/stream mode: phase CPU time (self + reaped children)
     thread_delta: int  # leak-check: threads the test created, alive after teardown
     fd_delta: int  # leak-check: fds the test opened, still open after teardown
+    xleak: str  # leak-check: the @pytest.mark.xleak reason covering this leak (or stale)
     sections: list[list[str]]  # [name, content] pairs; wire arrays
     skip_reason: str
     subtest: bool  # a subtest's report (shares the parent's nodeid/phase)

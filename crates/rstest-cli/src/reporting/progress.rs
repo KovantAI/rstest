@@ -728,6 +728,7 @@ mod tests {
             no_rerun: false,
             subtest_desc: None,
             subtest_shown: false,
+            xleak: None,
         }
     }
 
@@ -750,6 +751,7 @@ mod tests {
             no_rerun: false,
             subtest_desc: None,
             subtest_shown: false,
+            xleak: None,
             ..report("call", outcome)
         };
         assert!(outcome_kind(&sub("passed")).is_none());
@@ -797,6 +799,7 @@ mod tests {
         let sub = |outcome, desc: &str| Report {
             subtest: true,
             subtest_shown: true,
+            xleak: None,
             subtest_desc: Some(desc.into()),
             ..report("call", outcome)
         };

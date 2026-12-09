@@ -495,14 +495,23 @@ pub struct Leak {
     /// Fds the test opened that are still open after its teardown (0 if only
     /// threads leaked).
     pub fds: i64,
+    /// Why the leak is expected (`xfail: <reason>` for an xfailed test), so
+    /// `--fail-on-leak` does not gate on it; absent for an unexpected leak.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<String>,
 }
 
 impl Leak {
-    /// The nodeid, or `[module fixture] tests::server` for a fixture leak.
+    /// The nodeid, or `[module fixture] tests::server` for a fixture leak,
+    /// with `(xleaked, <why>)` appended for an expected one.
     pub fn label(&self) -> String {
-        match &self.scope {
+        let label = match &self.scope {
             Some(scope) => format!("[{scope} fixture] {}", self.nodeid),
             None => self.nodeid.clone(),
+        };
+        match &self.allowed {
+            Some(why) => format!("{label}  (xleaked, {why})"),
+            None => label,
         }
     }
 }
@@ -1005,11 +1014,48 @@ fn coverage_waste(
     })
 }
 
+/// `xfail: <reason>`, or the bare `xfail` when it gave none.
+fn why(kind: &str, reason: Option<&str>) -> String {
+    match reason {
+        Some(r) if !r.is_empty() => format!("{kind}: {r}"),
+        _ => kind.to_string(),
+    }
+}
+
+/// Marks the leaks an `xleak` pattern (`--xleak`, `[tool.rstest] xleak`)
+/// matches as expected, unless an xfail or marker already explained them.
+/// A test matches on its nodeid, a fixture on `baseid::name`; `*` matches any
+/// run of characters, `?` one.
+pub fn apply_xleak_patterns(leaks: &mut [Leak], patterns: &[String]) {
+    for l in leaks.iter_mut().filter(|l| l.allowed.is_none()) {
+        if let Some(p) = patterns
+            .iter()
+            .find(|p| crate::collect::glob_match(p, &l.nodeid))
+        {
+            l.allowed = Some(format!("xleak pattern: {p}"));
+        }
+    }
+}
+
+/// Tests marked `@pytest.mark.xleak` that leaked nothing: the marker is stale
+/// and can go (an XPASS for leaks). Sorted by nodeid.
+pub fn stale_xleaks(run: &Run) -> Vec<String> {
+    run.tests()
+        .iter()
+        .filter(|(_, e)| {
+            e.xleak.is_some() && e.thread_delta.unwrap_or(0) <= 0 && e.fd_delta.unwrap_or(0) <= 0
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
 /// Tests that leaked threads/fds (created by the test, still open after its
 /// teardown) and wide fixtures that leaked past their scope end, worst first.
 /// A resource the test opened and never released — its own teardown included.
 /// Empty unless leak-check instrumentation ran. Shared by the doctor report and
-/// the `--fail-on-leak` gate.
+/// the `--fail-on-leak` gate. An xfailed test's leak is expected (`allowed`):
+/// it usually raised before its own cleanup ran. An xpassed one is not. So is
+/// one an `@pytest.mark.xleak` covers (the worker checked its caps).
 pub fn detect_leaks(run: &Run) -> Vec<Leak> {
     let mut leaks: Vec<Leak> = run
         .tests()
@@ -1022,6 +1068,11 @@ pub fn detect_leaks(run: &Run) -> Vec<Leak> {
                 scope: None,
                 threads,
                 fds,
+                allowed: if e.outcome() == "xfailed" {
+                    Some(why("xfail", e.xfail_reason.as_deref()))
+                } else {
+                    e.xleak.as_deref().map(|r| why("xleak", Some(r)))
+                },
             })
         })
         .collect();
@@ -1033,6 +1084,7 @@ pub fn detect_leaks(run: &Run) -> Vec<Leak> {
                 scope: Some(scope.clone()),
                 threads,
                 fds,
+                allowed: None,
             }),
     );
     // Worst first: total leaked resources, then threads, then name for stability.

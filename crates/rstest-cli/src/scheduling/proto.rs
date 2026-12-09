@@ -143,6 +143,11 @@ pub struct Report {
     /// `N subtests passed` in the summary.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub subtest_shown: bool,
+    /// Leak check, on the teardown report: the test's `@pytest.mark.xleak`
+    /// reason (empty when it gave none), sent when the marker covers what the
+    /// test leaked (or it leaked nothing: a stale marker).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xleak: Option<String>,
 }
 
 /// What a failure raised and where (see [`Report::cause`]).
@@ -554,6 +559,7 @@ mod tests {
             no_rerun: false,
             subtest_desc: None,
             subtest_shown: false,
+            xleak: None,
             ..r
         })
         .unwrap();
@@ -702,6 +708,7 @@ mod property {
                 no_rerun: false,
                 subtest_desc: None,
                 subtest_shown: false,
+                xleak: None,
             }
         }
     }

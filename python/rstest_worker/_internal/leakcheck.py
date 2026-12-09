@@ -33,10 +33,19 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from rstest_worker._internal.marks import closest_marker
+
 if TYPE_CHECKING:
     from rstest_worker._internal.messages import FixtureLeak
 
 Fd = tuple[int, int, int]
+
+XLEAK = "xleak"
+XLEAK_HELP = (
+    "xleak(reason='', threads=None, fds=None): rstest - this test is expected "
+    "to leak threads/fds (at most `threads`/`fds` when given); --fail-on-leak "
+    "lists the leak as xleaked instead of failing the run"
+)
 
 
 def live_threads() -> frozenset[threading.Thread]:
@@ -100,9 +109,15 @@ class LeakTracker:
         self._owner: dict[Any, tuple[str, str]] = {}
         # Fixture key -> [leaky instances, threads, fds] over the session.
         self._fixture_leaks: dict[tuple[str, str], list[int]] = {}
+        # Nodeid -> `@pytest.mark.xleak` reason, when the marker covers what
+        # the test leaked (or it leaked nothing: a stale marker).
+        self._xleak: dict[str, str] = {}
 
     def pop(self, nodeid: str) -> tuple[int, int | None] | None:
         return self._res.pop(nodeid, None)
+
+    def pop_xleak(self, nodeid: str) -> str | None:
+        return self._xleak.pop(nodeid, None)
 
     def fixture_leaks(self) -> list[FixtureLeak]:
         """Wide fixtures that leaked threads/fds past their scope end in at
@@ -126,9 +141,9 @@ class LeakTracker:
         finally:
             win, self._current = self._current, None
             if win is not None:
-                self._finish(item.nodeid, win)
+                self._finish(item, win)
 
-    def _finish(self, nodeid: str, win: _Window) -> None:
+    def _finish(self, item: Any, win: _Window) -> None:
         if not self._warmed:
             self._warmed = True
             return
@@ -137,7 +152,12 @@ class LeakTracker:
         fd_count: int | None = None
         if fds is not None and win.fds is not None:
             fd_count = len(fds - win.fds - win.fixture_fds)
-        self._res[nodeid] = (len(leaked_t), fd_count)
+        self._res[item.nodeid] = (len(leaked_t), fd_count)
+        mark = closest_marker(item, XLEAK)
+        if mark is not None:
+            reason = _xleak_covers(mark, len(leaked_t), fd_count)
+            if reason is not None:
+                self._xleak[item.nodeid] = reason
 
     @pytest.hookimpl(wrapper=True)
     def pytest_fixture_setup(self, fixturedef, request):
@@ -182,3 +202,18 @@ def _fixture_key(fixturedef) -> tuple[str, str]:
     if fixturedef.baseid:
         name = f"{fixturedef.baseid}::{name}"
     return name, fixturedef.scope
+
+
+def _xleak_covers(mark: Any, threads: int, fds: int | None) -> str | None:
+    """The marker's reason when it covers this leak: within its `threads` /
+    `fds` caps (absent = any count). A leak past a cap is not covered, so it
+    still gates. A test that leaked nothing reports the reason too (a stale
+    marker), unless its fds couldn't be listed, which proves nothing."""
+    t_cap, f_cap = mark.kwargs.get("threads"), mark.kwargs.get("fds")
+    if t_cap is not None and threads > t_cap:
+        return None
+    if f_cap is not None and fds is not None and fds > f_cap:
+        return None
+    if threads == 0 and fds is None:
+        return None
+    return str(mark.kwargs.get("reason", mark.args[0] if mark.args else ""))

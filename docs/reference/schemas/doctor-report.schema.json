@@ -469,6 +469,13 @@
       "description": "A test that ended with more threads / open fds than it started: a resource\nit opened and never released (its own teardown included). Or a class,\nmodule or package fixture whose resources outlived its scope end in at\nleast two of its setups (`scope` set).",
       "type": "object",
       "properties": {
+        "allowed": {
+          "description": "Why the leak is expected (`xfail: <reason>` for an xfailed test), so\n`--fail-on-leak` does not gate on it; absent for an unexpected leak.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "fds": {
           "description": "Fds the test opened that are still open after its teardown (0 if only\nthreads leaked).",
           "type": "integer",
