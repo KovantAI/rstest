@@ -51,6 +51,22 @@ between 0.x releases and are listed here.
   outcomes format changed). See
   [`--incremental`](docs/reference/cli.md#-incremental).
 
+- **Runs end sooner: workers skip Python's interpreter teardown.** A worker
+  still joins its non-daemon threads, shuts down `concurrent.futures` pools,
+  runs `atexit` handlers and flushes stdout and stderr, then exits without
+  tearing down modules and collecting the heap, which rstest used to wait
+  out before returning. A suite of 10,000 trivial tests went from 2.50s to
+  2.32s at `-n 1` (0.64s to 0.59s at `-n 8`). What no longer runs is what
+  only that teardown did: the `__del__` of an object a module still holds,
+  and the flush of a file nobody closed.
+
+- **Less per-test overhead when no test uses `flaky` or `isolated`.** The
+  worker plugins behind `@pytest.mark.flaky` reruns and
+  `@pytest.mark.isolated` now step out of the session after collection when
+  no selected test carries their mark, so pytest no longer calls them for
+  every test. 10,000 trivial tests at `-n 1`: about 50ms faster. Lazy
+  collection keeps them, since a later file may carry the mark.
+
 ### Fixes
 
 - **The doctor's markdown report says when a list was cut.** The GitHub job

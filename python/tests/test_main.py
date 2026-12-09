@@ -9,6 +9,13 @@ from rstest_worker import __main__ as worker_main
 from rstest_worker._internal import runner_pytest
 
 
+@pytest.fixture(autouse=True)
+def _no_hard_exit(monkeypatch):
+    # The real _exit ends this process with status 0, which would stop the
+    # suite and still report success.
+    monkeypatch.setattr(worker_main, "_exit", lambda: (_ for _ in ()).throw(SystemExit("_exit")))
+
+
 class _FakeConn:
     """Records sends and replays a scripted command stream."""
 
@@ -186,8 +193,8 @@ def test_fork_pool_parent_reports_pids_and_exits(monkeypatch):
 
 def test_fork_pool_child_exits_normally_after_serve(monkeypatch):
     # Drive the CHILD half: os.fork returns 0. After a clean _serve the child
-    # must exit via sys.exit (running atexit/logging/stdio teardown like a
-    # spawned worker), never os._exit.
+    # must exit via _exit (threads, atexit, stdio, like a spawned worker),
+    # never a bare os._exit.
     monkeypatch.setattr(worker_main.os, "fork", lambda: 0)
     monkeypatch.setattr(worker_main.os, "close", lambda fd: None)
     dup2 = []
@@ -202,7 +209,7 @@ def test_fork_pool_child_exits_normally_after_serve(monkeypatch):
 
     with pytest.raises(SystemExit) as exc:
         worker_main._fork_pool(["1", "9", "8", "10", "20", "30"])
-    assert exc.value.code == 0
+    assert exc.value.code == "_exit"
     assert served == [(10, 20)]
     # Its own stderr pipe replaces the zygote's (deduped by the orchestrator).
     assert dup2 == [(30, 2)]
@@ -365,7 +372,7 @@ def test_template_worker_exits_like_a_spawned_worker(monkeypatch):
     monkeypatch.setattr(worker_main, "_serve", lambda conn: None)
     with pytest.raises(SystemExit) as exc:
         worker_main._template_worker(object())
-    assert exc.value.code == 0
+    assert exc.value.code == "_exit"
 
     def raise_broken(conn):
         raise BrokenPipeError

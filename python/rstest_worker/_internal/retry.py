@@ -24,7 +24,7 @@ import time
 
 import pytest
 
-from rstest_worker._internal.marks import closest_marker
+from rstest_worker._internal.marks import closest_marker, drop_unless_marked
 
 
 def _condition_holds(item, condition) -> bool:
@@ -170,8 +170,13 @@ class PoolMarkReruns(_TagRuledOut):
     which the orchestrator never retries, and after an attempt that may be
     retried the worker waits the mark's `reruns_delay` before its next item."""
 
-    def __init__(self) -> None:
+    def __init__(self, prune: bool = False) -> None:
         self._reruns = os.environ.get("RSTEST_RERUNS") == "1"
+        self._prune = prune
+
+    def pytest_collection_finish(self, session):
+        if self._prune:
+            drop_unless_marked(self, session, "flaky")
 
     @pytest.hookimpl(wrapper=True)
     def pytest_runtest_protocol(self, item, nextitem):
@@ -337,6 +342,9 @@ class FlakyReruns(_TagRuledOut):
     def pytest_configure(self, config):
         if config.pluginmanager.hasplugin("rerunfailures"):
             config.pluginmanager.unregister(self)
+
+    def pytest_collection_finish(self, session):
+        drop_unless_marked(self, session, "flaky")
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_protocol(self, item, nextitem):
