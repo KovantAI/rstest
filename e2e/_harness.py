@@ -158,10 +158,19 @@ class Gate:
         )
 
     def write(self, relpath, content):
-        p = self.tmp / relpath
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8")
-        return p
+        return write_file(self.tmp / relpath, content)
+
+
+def write_file(p, content):
+    """Write `content`, making sure a rewrite never keeps the old whole-second
+    mtime: CPython validates a .pyc by source mtime (seconds) + size, so a
+    same-second, same-size edit would silently run the stale bytecode."""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    old = p.stat().st_mtime if p.exists() else None
+    p.write_text(content, encoding="utf-8")
+    if old is not None and int(p.stat().st_mtime) <= int(old):
+        os.utime(p, (old + 1, old + 1))
+    return p
 
 
 def find_python() -> str:
