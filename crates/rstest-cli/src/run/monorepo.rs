@@ -163,6 +163,7 @@ pub(super) fn execute_monorepo(
             timeout: cli.timeout,
             html: cli.html.as_deref(),
             fail_on_leak: cli.fail_on_leak,
+            xleak: &cli.xleak,
             instrument_workers: cli.instrument_workers,
             reruns_only_known_flaky: cli.reruns_only_known_flaky,
             collect: cli.collect.as_deref(),
@@ -374,6 +375,7 @@ struct ChildSpec<'a> {
     timeout: Option<f64>,
     html: Option<&'a std::path::Path>,
     fail_on_leak: bool,
+    xleak: &'a [String],
     instrument_workers: bool,
     reruns_only_known_flaky: bool,
     collect: Option<&'a str>,
@@ -490,6 +492,9 @@ fn build_child_args(spec: &ChildSpec) -> Vec<String> {
     // Gates apply per project: a breach fails that child, and so the root.
     if spec.fail_on_leak {
         a.push("--fail-on-leak".into());
+    }
+    for pat in spec.xleak {
+        pair(&mut a, "--xleak", pat.clone());
     }
     if let Some(r) = spec.durations_regress {
         pair(&mut a, "--durations-regress", r.to_string());
@@ -735,6 +740,7 @@ mod tests {
             timeout: None,
             html: None,
             fail_on_leak: false,
+            xleak: &[],
             instrument_workers: false,
             reruns_only_known_flaky: false,
             collect: None,
@@ -793,6 +799,8 @@ mod tests {
         spec.timeout = Some(2.5);
         spec.html = Some(&html);
         spec.fail_on_leak = true;
+        let xleak = vec!["tests/a/*".to_string()];
+        spec.xleak = &xleak;
         spec.instrument_workers = true;
         spec.reruns_only_known_flaky = true;
         spec.collect = Some("lazy");
@@ -846,6 +854,7 @@ mod tests {
         );
         assert_eq!(val_after(&args, "--collect"), Some("lazy"));
         assert_eq!(val_after(&args, "--durations-regress"), Some("2"));
+        assert_eq!(val_after(&args, "--xleak"), Some("tests/a/*"));
         for flag in [
             "--fail-on-leak",
             "--require-baseline",

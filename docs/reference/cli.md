@@ -870,6 +870,23 @@ exits `0` and prints `no thread/fd leaks detected`. Under a passthrough-IO flag
 (`-s`/`--pdb`/`--co`), which has no instrumentation, it is ignored with a
 warning.
 
+An expected leak is not gated: it is listed as `xleaked` and counted in
+`N expected leak(s) not gated`. A leak is expected when its test xfailed, is
+marked [`@pytest.mark.xleak`](markers.md#pytestmarkxleak), or matches an
+[`--xleak`](#-xleak-pattern) pattern
+([details](../guides/resource-leaks.md#expected-leaks-xleak)).
+
+### `--xleak PATTERN`
+
+Mark the leaks of matching tests as expected (repeatable): `--fail-on-leak`
+lists them as xleaked instead of failing the run, and the doctor shows them
+under XLEAKED. `PATTERN` is a nodeid glob (`*`, `?`); a fixture leak matches on
+`baseid::name`. Adds to `[tool.rstest] xleak`.
+
+```console
+$ rstest --fail-on-leak --xleak 'tests/integration/*'
+```
+
 The first test each worker runs is an unchecked **warm-up** (first-touch
 imports are not a per-test leak), so under `-n auto` one test per worker is not
 gated. What is measured, how leaks are attributed (resources a class, module
@@ -882,8 +899,11 @@ in an already-streamed `--output json`/`tap` `sessionfinish` envelope reflects
 only the test outcome, so a green session that fails the gate still shows
 `"exitstatus": 0` there.
 
-`--fail-on-leak` and `--doctor-fail-on` are command-line only (neither is a
-`[tool.rstest]` key): put them in the CI step that invokes rstest.
+To gate every run, including local ones, set `fail-on-leak = true` under
+[`[tool.rstest]`](#configuration-file) instead of passing the flag. The flag
+can only turn the gate on, so a project that sets the key cannot turn it off
+from the command line. `--doctor-fail-on` is command-line only: put it in the
+CI step that invokes rstest.
 
 ### `--warn-on-dead-master-path`
 
@@ -1171,11 +1191,14 @@ quarantine = "ci/quarantine.txt"        # relative to this pyproject.toml
 auto-quarantine = 3     # 0 turns it off
 auto-quarantine-max = 5 # percent of the run's tests
 network-allow = ["postgres", "10.0.0.0/8"]   # hosts the doctor's NETWORK ACCESS leaves out
+fail-on-leak = true     # same as --fail-on-leak
+xleak = ["tests/integration/*"]   # leaks expected here (adds to --xleak)
+xleak-strict = true     # a stale @pytest.mark.xleak fails the leak gate
 ```
 
 These are the only keys read (kebab-case); every other rstest flag
-(`--timeout`, `--html`, `--junitxml`, `--fail-on-leak`, `--doctor-fail-on`,
-...) is command-line only. `worker-timeout` takes whole seconds, like the flag.
+(`--timeout`, `--html`, `--junitxml`, `--doctor-fail-on`, ...) is
+command-line only. `worker-timeout` takes whole seconds, like the flag.
 `quarantine` is resolved against the directory of the `pyproject.toml` that
 sets it, so it works from any subdirectory.
 

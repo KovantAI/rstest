@@ -265,6 +265,12 @@ pub struct Cli {
     #[arg(long = "fail-on-leak")]
     pub(crate) fail_on_leak: bool,
 
+    /// Nodeid glob (`*`) whose leaks are expected (repeatable): listed as
+    /// xleaked, not failed by --fail-on-leak. A fixture leak matches on
+    /// `baseid::name`. Adds to `[tool.rstest] xleak`.
+    #[arg(long = "xleak", value_name = "PATTERN")]
+    pub(crate) xleak: Vec<String>,
+
     /// Opt-in: scan installed plugins and loaded conftests for code that only
     /// works on an xdist controller (rstest has none) and warn about the ones
     /// that will crash or silently do nothing at `-n >= 2`. `rstest try` turns

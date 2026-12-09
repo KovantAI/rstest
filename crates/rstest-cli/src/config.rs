@@ -592,6 +592,13 @@ pub struct RstestSettings {
     /// Hostnames and CIDRs the doctor's network report leaves out, beyond
     /// loopback.
     pub network_allow: Option<Vec<String>>,
+    /// `--fail-on-leak`, for runs that don't pass the flag.
+    pub fail_on_leak: Option<bool>,
+    /// A stale `@pytest.mark.xleak` (the test leaked nothing) fails the leak
+    /// gate instead of warning.
+    pub xleak_strict: Option<bool>,
+    /// Nodeid globs whose leaks are expected (see `--xleak`).
+    pub xleak: Option<Vec<String>>,
 }
 
 /// Every key `[tool.rstest]` reads; anything else is warned about as unknown.
@@ -609,6 +616,9 @@ const SETTINGS_KEYS: &[&str] = &[
     "auto-quarantine",
     "auto-quarantine-max",
     "network-allow",
+    "fail-on-leak",
+    "xleak-strict",
+    "xleak",
 ];
 
 /// Typed reads of one `[tool.rstest]` table: a wrong-typed or out-of-range
@@ -739,6 +749,26 @@ pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
                         .collect(),
                 ),
                 Some(v) => check.invalid("network-allow", v, "a list of hostnames or CIDRs"),
+            },
+            fail_on_leak: match tool.get("fail-on-leak") {
+                None => None,
+                Some(toml::Value::Boolean(b)) => Some(*b),
+                Some(v) => check.invalid("fail-on-leak", v, "true or false"),
+            },
+            xleak: match tool.get("xleak") {
+                None => None,
+                Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
+                    items
+                        .iter()
+                        .filter_map(|i| i.as_str().map(String::from))
+                        .collect(),
+                ),
+                Some(v) => check.invalid("xleak", v, "a list of nodeid globs"),
+            },
+            xleak_strict: match tool.get("xleak-strict") {
+                None => None,
+                Some(toml::Value::Boolean(b)) => Some(*b),
+                Some(v) => check.invalid("xleak-strict", v, "true or false"),
             },
             auto_quarantine_max: match tool.get("auto-quarantine-max") {
                 Some(v @ toml::Value::Integer(n)) if !(0..=100).contains(n) => {
@@ -1217,7 +1247,8 @@ worker-timeout = 120
         std::fs::write(
             d.join("pyproject.toml"),
             "[tool.rstest]\nreruns = \"2\"\nworker-timeout = 1.5\nnumprocesses = -3\n\
-             reruns-only-known-flaky = \"yes\"\ndist = 1\nprojects = [\"a\", 2]\n",
+             reruns-only-known-flaky = \"yes\"\ndist = 1\nprojects = [\"a\", 2]\n\
+             fail-on-leak = 1\n",
         )
         .unwrap();
         let mut err = Vec::new();
@@ -1229,6 +1260,7 @@ worker-timeout = 120
         assert_eq!(s.reruns_only_known_flaky, None);
         assert_eq!(s.dist, None);
         assert_eq!(s.projects, None);
+        assert_eq!(s.fail_on_leak, None);
         for want in [
             "ignoring [tool.rstest] reruns = \"2\" (expected a non-negative integer)",
             "ignoring [tool.rstest] worker-timeout = 1.5 (expected a non-negative integer)",
@@ -1236,6 +1268,7 @@ worker-timeout = 120
             "ignoring [tool.rstest] reruns-only-known-flaky = \"yes\" (expected true or false)",
             "ignoring [tool.rstest] dist = 1 (expected a string)",
             "ignoring [tool.rstest] projects = [\"a\", 2] (expected a list of glob strings)",
+            "ignoring [tool.rstest] fail-on-leak = 1 (expected true or false)",
         ] {
             assert!(err.contains(want), "missing {want:?} in {err}");
         }
@@ -1261,12 +1294,16 @@ worker-timeout = 120
             d.join("pyproject.toml"),
             "[tool.rstest]\nnumprocesses = \"auto\"\ndist = \"load\"\nreruns = 0\n\
              reruns-only-known-flaky = true\nworker-timeout = 300\ncollect = \"full\"\n\
-             order = \"throughput\"\noutput = \"dots\"\nprojects = [\"libs/*\"]\n",
+             order = \"throughput\"\noutput = \"dots\"\nprojects = [\"libs/*\"]\n\
+             fail-on-leak = true\nxleak-strict = true\nxleak = [\"tests/red_team/*\"]\n",
         )
         .unwrap();
         let mut err = Vec::new();
-        rstest_settings(&d, &mut err);
+        let s = rstest_settings(&d, &mut err);
         assert!(err.is_empty(), "{:?}", String::from_utf8_lossy(&err));
+        assert_eq!(s.fail_on_leak, Some(true));
+        assert_eq!(s.xleak_strict, Some(true));
+        assert_eq!(s.xleak, Some(vec!["tests/red_team/*".to_string()]));
     }
 
     #[test]

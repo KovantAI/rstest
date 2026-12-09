@@ -329,15 +329,32 @@ pub fn render_markdown(r: &DoctorReport) -> String {
         md_more(&mut md, n.tests.len(), n.tests_with_network);
         md.push('\n');
     }
-    if !r.leaks.is_empty() {
+    let (xleaked, leaks) = split_leaks(&r.leaks);
+    if !leaks.is_empty() {
         md.push_str("### Resource leaks\n\n> Threads/fds a test created that are still open after its teardown.\n\n");
         md.push_str("| Leaked | Test |\n|---|---|\n");
-        for l in r.leaks.iter().take(10) {
+        for l in leaks.iter().take(10) {
             let _ = writeln!(md, "| {} | `{}` |", leak_delta(l), l.label());
         }
-        md_more(&mut md, 10, r.leaks.len());
+        md_more(&mut md, 10, leaks.len());
+    }
+    if !xleaked.is_empty() {
+        md.push_str(
+            "\n### Expected leaks (xleaked)\n\n> Leaks an xfail, `@pytest.mark.xleak` or `xleak` pattern explains; `--fail-on-leak` does not fail on them.\n\n",
+        );
+        md.push_str("| Leaked | Test | Why |\n|---|---|---|\n");
+        for l in xleaked.iter().take(10) {
+            let why = l.allowed.as_deref().unwrap_or_default();
+            let _ = writeln!(md, "| {} | `{}` | {why} |", leak_delta(l), l.nodeid);
+        }
+        md_more(&mut md, 10, xleaked.len());
     }
     md
+}
+
+/// `(expected, unexpected)` leaks: the doctor lists them apart.
+fn split_leaks(leaks: &[super::Leak]) -> (Vec<&super::Leak>, Vec<&super::Leak>) {
+    leaks.iter().partition(|l| l.allowed.is_some())
 }
 
 /// After a markdown table cut at `shown` rows: count the `total - shown` left
@@ -705,21 +722,31 @@ pub fn render(sink: &mut Sink, r: &DoctorReport) {
         );
     }
 
-    if !r.leaks.is_empty() {
+    let (xleaked, leaks) = split_leaks(&r.leaks);
+    if !leaks.is_empty() {
         sink.out_line(
             "\nRESOURCE LEAKS (threads/fds a test created, still open after its teardown):",
         );
-        for l in r.leaks.iter().take(10) {
+        for l in leaks.iter().take(10) {
             sink.out_line(&format!("  {}  {}", leak_delta(l), l.label()));
         }
-        if r.leaks.len() > 10 {
-            sink.out_line(&format!("  ... and {} more", r.leaks.len() - 10));
+        if leaks.len() > 10 {
+            sink.out_line(&format!("  ... and {} more", leaks.len() - 10));
         }
         sink.out_line(
             "  a test opened a thread/fd it never released; leaked state can flake \
              later tests (reset it, or close in teardown; to contain it meanwhile, \
              @pytest.mark.isolated runs the test in a forked process).",
         );
+    }
+    if !xleaked.is_empty() {
+        sink.out_line("\nXLEAKED (expected leaks, not failed by --fail-on-leak):");
+        for l in xleaked.iter().take(10) {
+            sink.out_line(&format!("  {}  {}", leak_delta(l), l.label()));
+        }
+        if xleaked.len() > 10 {
+            sink.out_line(&format!("  ... and {} more", xleaked.len() - 10));
+        }
     }
     sink.out_line("===================================================");
 }
@@ -826,6 +853,7 @@ mod tests {
                 scope: None,
                 threads: 1,
                 fds: 0,
+                allowed: None,
             })
             .collect();
         let (mut sink, cap) = Sink::captured();
@@ -1401,6 +1429,7 @@ mod tests {
                 scope: None,
                 threads,
                 fds,
+                allowed: None,
             })
         };
         assert_eq!(d(1, 0), "+1 thread"); // singular, threads only
@@ -1421,12 +1450,14 @@ mod tests {
                 scope: None,
                 threads: 3,
                 fds: 0,
+                allowed: None,
             },
             Leak {
                 nodeid: "tests/test_io.py::test_reader".into(),
                 scope: None,
                 threads: 0,
                 fds: 5,
+                allowed: None,
             },
         ];
         render(&mut Sink::captured().0, &r); // exercises the terminal RESOURCE LEAKS branch
@@ -1434,6 +1465,49 @@ mod tests {
         assert!(md.contains("### Resource leaks"));
         assert!(md.contains("| +3 threads | `tests/test_pool.py::test_executor` |"));
         assert!(md.contains("| +5 fds | `tests/test_io.py::test_reader` |"));
+    }
+
+    #[test]
+    fn expected_leaks_render_apart_from_resource_leaks() {
+        use super::super::Leak;
+        let leak = |nodeid: &str, allowed: Option<&str>| Leak {
+            nodeid: nodeid.into(),
+            scope: None,
+            threads: 1,
+            fds: 0,
+            allowed: allowed.map(Into::into),
+        };
+        let mut r = report(12);
+        r.leaks = vec![
+            leak("t.py::real", None),
+            leak("t.py::known", Some("xleak: tqdm")),
+        ];
+        let (mut sink, cap) = Sink::captured();
+        render(&mut sink, &r);
+        let out = cap.out();
+        let (leaks, xleaked) = out.split_once("XLEAKED").expect(&out);
+        assert!(
+            leaks.contains("t.py::real") && !leaks.contains("t.py::known"),
+            "{out}"
+        );
+        assert!(
+            xleaked.contains("  +1 thread  t.py::known  (xleaked, xleak: tqdm)"),
+            "{out}"
+        );
+        let md = render_markdown(&r);
+        assert!(md.contains("| +1 thread | `t.py::real` |"), "{md}");
+        assert!(md.contains("### Expected leaks (xleaked)"), "{md}");
+        assert!(
+            md.contains("| +1 thread | `t.py::known` | xleak: tqdm |"),
+            "{md}"
+        );
+
+        // Only expected leaks: no RESOURCE LEAKS section at all.
+        r.leaks = vec![leak("t.py::known", Some("xfail"))];
+        let (mut sink, cap) = Sink::captured();
+        render(&mut sink, &r);
+        assert!(!cap.out().contains("RESOURCE LEAKS"), "{}", cap.out());
+        assert!(!render_markdown(&r).contains("### Resource leaks"));
     }
 
     #[test]
@@ -1447,6 +1521,7 @@ mod tests {
                 scope: None,
                 threads: 1,
                 fds: 0,
+                allowed: None,
             })
             .collect();
         let (mut sink, cap) = Sink::captured();

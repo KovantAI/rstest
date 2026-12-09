@@ -393,6 +393,7 @@ pub(super) const VALUE_FLAGS: &[&str] = &[
     "--cache-remote",
     "--migrate-check-json",
     "--migrate-allow",
+    "--xleak",
     "--xdist-removal-json",
     "--audit-json",
     "--audit-repeat",

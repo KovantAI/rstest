@@ -223,6 +223,7 @@ pub(crate) fn fabricate_crash_report(
         no_rerun: false,
         subtest_desc: None,
         subtest_shown: false,
+        xleak: None,
     }
 }
 
@@ -254,6 +255,7 @@ pub(crate) fn fabricate_lost_report(nodeid: String, reason: &str) -> proto::Repo
         no_rerun: false,
         subtest_desc: None,
         subtest_shown: false,
+        xleak: None,
     }
 }
 
@@ -633,6 +635,7 @@ mod tests {
             no_rerun: false,
             subtest_desc: None,
             subtest_shown: false,
+            xleak: None,
         }
     }
 

@@ -127,6 +127,22 @@ xdist, you keep the marker either way: rstest honors it, and plain pytest
 treats it as inert (a no-op) as long as `--strict-markers` isn't forcing the
 issue.
 
+## `@pytest.mark.xleak`
+
+```python
+@pytest.mark.xleak("tqdm monitor thread", threads=1)
+def test_loads_the_dataset(): ...
+```
+
+The test is expected to leak threads or file descriptors.
+[`--fail-on-leak`](cli.md#-fail-on-leak) lists its leak as xleaked instead of
+failing the run. The reason is the first argument or `reason=`. `threads=N` and
+`fds=N` cap what the marker covers: a leak past a cap is gated as usual. A
+marked test that leaks nothing gets a warning (a failure under
+`[tool.rstest] xleak-strict = true`). Works on a class or a module
+(`pytestmark`) too. Details:
+[Expected leaks](../guides/resource-leaks.md#expected-leaks-xleak).
+
 ## `@pytest.mark.timeout`
 
 ```python

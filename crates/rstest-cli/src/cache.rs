@@ -521,17 +521,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         const N: u32 = 20;
-        let t = std::time::Instant::now();
-        for i in 0..N {
+        // Best of several rounds: a single sample on a shared CI VM can stall
+        // either side (run 48333617446: ours 24ms vs full 39ms).
+        let best = |f: &dyn Fn(u32)| {
+            (0..5)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    (0..N).for_each(f);
+                    t.elapsed()
+                })
+                .min()
+                .unwrap()
+        };
+        let full = best(&|i| {
             let f = std::fs::File::create(base.join(format!("full{i}"))).unwrap();
             f.sync_all().unwrap();
             std::fs::File::open(&base).unwrap().sync_all().unwrap();
-        }
-        let full = t.elapsed();
+        });
         // Baseline calls libc directly, not `fsync` above, so regressing that
         // helper to `sync_all` can't also turn the skip on.
-        let t = std::time::Instant::now();
-        for i in 0..N {
+        let plain = best(&|i| {
             let f = std::fs::File::create(base.join(format!("plain{i}"))).unwrap();
             let d = std::fs::File::open(&base).unwrap();
             // SAFETY: both files own valid fds for the duration of the calls.
@@ -539,19 +548,14 @@ mod tests {
                 assert_eq!(libc::fsync(f.as_raw_fd()), 0);
                 assert_eq!(libc::fsync(d.as_raw_fd()), 0);
             }
-        }
-        let plain = t.elapsed();
+        });
         // Real disks: F_FULLFSYNC ~4.5ms/iter, an order above plain fsync. CI
         // VMs measured ~3ms/iter for both (run 43826207281), no gap to test.
         if full < plain * 4 {
             let _ = std::fs::remove_dir_all(&base);
             return;
         }
-        let t = std::time::Instant::now();
-        for i in 0..N {
-            write_atomic(&base.join(format!("w{i}.json")), b"{}").unwrap();
-        }
-        let ours = t.elapsed();
+        let ours = best(&|i| write_atomic(&base.join(format!("w{i}.json")), b"{}").unwrap());
         let _ = std::fs::remove_dir_all(&base);
         assert!(
             ours * 2 < full,
