@@ -95,6 +95,12 @@ between 0.x releases and are listed here.
   every test. 10,000 trivial tests at `-n 1`: about 50ms faster. Lazy
   collection keeps them, since a later file may carry the mark.
 
+- **The GitHub Action has its own repo, listed on the Marketplace.** Use
+  `KovantAI/rstest-action@vX.Y.Z` (or the moving `@v0`) in place of
+  `KovantAI/rstest/.github/actions/rstest@vX.Y.Z`. Each release tag copies
+  the action there, so inputs and behavior are unchanged; the old path keeps
+  working. See [CI quickstart](docs/guides/ci-quickstart.md).
+
 ### Fixes
 
 - **The doctor's markdown report says when a list was cut.** The GitHub job

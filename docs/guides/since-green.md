@@ -91,7 +91,7 @@ The baseline moves to `HEAD` only when **both** hold:
     non-Python file, which forces a full run
     (`--changed falling back to full run (non-Python file changed: report.json)`).
     Gitignore report paths or write them outside the checkout. The
-    [bundled GitHub action](https://github.com/KovantAI/rstest/tree/main/.github/actions/rstest)
+    [bundled GitHub action](https://github.com/KovantAI/rstest-action)
     writes `junit.xml` in the working directory by default.
 
 The baseline also resets, running everything once, when the environment

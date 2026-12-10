@@ -192,7 +192,7 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
-      - uses: KovantAI/rstest/.github/actions/rstest@v0.12.0
+      - uses: KovantAI/rstest-action@v0.12.0
         with:
           python-version: "3.13"
           cache-backend: artifact
@@ -238,7 +238,7 @@ report per shard. The action uploads each shard's JUnit as
 `pattern: rstest-junit-*` **without** `merge-multiple` and feed `*/junit.xml`
 to your test-report integration.
 
-[action]: https://github.com/KovantAI/rstest/tree/main/.github/actions/rstest
+[action]: https://github.com/KovantAI/rstest-action
 
 !!! note "Which cache backend for which layout"
     - **`actions-cache`** (the action's default, or a raw `actions/cache`

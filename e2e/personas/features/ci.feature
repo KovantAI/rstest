@@ -862,6 +862,13 @@ Feature: CI / platform engineer
       Given the table row of ".github/actions/rstest/README.md" starting with "| `artifact`"
       Then that docs section does not contain "PR"
 
+    Scenario: CI-14 recipes use the Marketplace action, not the monorepo path
+      # action-mirror.yml copies .github/actions/rstest to KovantAI/rstest-action
+      # at each release tag; that repo is what the Marketplace lists.
+      Then no fenced block in "docs/**/*.md" contains "KovantAI/rstest/.github/actions/rstest"
+      And no fenced block in ".github/actions/rstest/README.md" contains "KovantAI/rstest/.github/actions/rstest"
+      And no fenced block in "plugins/**/*.md" contains "KovantAI/rstest/.github/actions/rstest"
+
     Scenario: CI-14 an artifact uploaded from .rstest_cache is not silently empty
       # upload-artifact v4.4+ drops hidden files and directories unless told
       # otherwise, and `if-no-files-found: ignore` hides the empty artifact, so
