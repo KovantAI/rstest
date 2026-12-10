@@ -1,6 +1,9 @@
 """Checks behind persona steps that judge timing-sensitive logs, tested on
 recorded runs so a slow-starting worker cannot flake them."""
 
+import sys
+
+import pytest
 from steps.migration import reversed_dispatch_ok
 
 
@@ -60,6 +63,7 @@ def test_write_file_rewrite_never_reuses_a_stale_pyc(tmp_path):
     assert out.strip() == "6"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="pty and killpg are POSIX-only")
 def test_run_pty_tolerates_eperm_from_killpg_on_an_exited_group(monkeypatch):
     # macOS CI: the child closed the pty and exited, but was not reaped yet,
     # so poll() said "running" and killpg on the zombie-only group raised EPERM.
