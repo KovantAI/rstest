@@ -118,7 +118,14 @@ speedup climbs past the core count (see
 
 Total setup time per fixture, summed over every worker (the heading reads
 `setup time across all workers` on a pool run and `setup time` on a
-single-worker run), with two pieces of advice:
+single-worker run), with its teardown time after it when that is 0.01s or
+more (`(+1.20s teardown)`). Fixtures are ranked by setup and teardown
+together. A fixture is named by where it is defined, `baseid::argname`
+(`tests::db` is `db` from `tests/conftest.py`; a plugin or root-conftest
+fixture keeps its bare name), so two fixtures with the same name stay apart.
+These are the same per-fixture times every run records in the run history
+(see [DURATION DRIFT](#duration-drift)); a fixture's setup includes any
+fixture it fetches with `request.getfixturevalue`. Two pieces of advice:
 
 - A *function-scoped* fixture that ran 20 or more times and cost at least
   1s in total is a candidate for a wider scope: one real-world suite re-parsed
@@ -341,9 +348,10 @@ run history), in steps each too small for
 [`--durations-regress`](slowdowns.md) to flag:
 
 ```text
-DURATION DRIFT (2 test(s) creeping slower across their recorded runs; median of the older, middle and newer third):
+DURATION DRIFT (2 test(s) and 1 fixture(s) creeping slower across their recorded runs; median of the older, middle and newer third):
     0.41s ->   0.58s ->   0.79s  (30 runs)  tests/test_search.py::test_ranked_query
     1.10s ->   1.42s ->   1.81s  (18 runs)  tests/test_sync.py::test_backfill
+    0.30s ->   0.46s ->   0.92s  (12 runs)  fixture tests::seeded_db (function, per setup)
   each step is too small for --durations-regress; `rstest explain <nodeid>` shows the runs
 ```
 
@@ -354,6 +362,15 @@ jump doesn't qualify (that is what `--durations-regress` catches), and
 neither does a noisy but flat test. Typical causes: a table or fixture file
 that grows every run, a cache that is never cleared, a dependency that got
 slower over several releases. Top 10, largest rise first.
+
+Fixtures set up in this run are judged the same way, on their time per setup
+(setup and teardown together) over the recorded runs that set them up, so a
+run that set a fixture up for fewer tests doesn't look faster. A fixture is
+named `baseid::argname` (`tests::seeded_db` is `seeded_db` from
+`tests/conftest.py`; a plugin or root-conftest fixture has its bare name).
+Its setup time includes any fixture it fetches with
+`request.getfixturevalue`. `--doctor-json` lists them under
+`drift.fixtures`, with `drift.drifting_fixtures` counting them.
 
 ### ABSORBED WAITS
 

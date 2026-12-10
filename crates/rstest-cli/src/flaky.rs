@@ -247,6 +247,7 @@ mod tests {
                 epoch: seq,
                 commit: Some("abc".into()),
                 env: String::new(),
+                fixtures: Vec::new(),
             });
         }
         for (id, strip) in tests {

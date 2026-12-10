@@ -108,6 +108,11 @@ pub struct Report {
     /// (function fixture) setup, which the duration cache learns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wide_setup: Option<f64>,
+    /// Setup report: the test's declared fixtures (`baseid::argname`, its
+    /// fixture closure, autouse included), for `rstest explain`. `None` on a
+    /// report no worker sent (a crash, a lost test): unknown, not empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixtures: Option<Vec<String>>,
     /// Leak check: Python threads the test created that are still alive after
     /// its teardown (on the teardown report).
     #[serde(default)]
@@ -240,6 +245,20 @@ pub struct FixtureStat {
     pub fingerprint: Option<String>,
 }
 
+/// One fixture's setups and their setup and teardown seconds over one worker
+/// session, sent on every run for the run history.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[cfg_attr(test, derive(PartialEq, Serialize))]
+pub struct FixtureTime {
+    /// `baseid::argname` (a bare argname for a plugin or root-conftest
+    /// fixture), so same-named fixtures from two conftests stay apart.
+    pub fixture: String,
+    pub scope: String,
+    pub count: u64,
+    pub setup: f64,
+    pub teardown: f64,
+}
+
 /// Setup seconds of one scope node's session/package/module/class-scoped
 /// fixtures over one worker session. The session's key is "".
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -297,6 +316,11 @@ pub enum Event {
     /// (always, not only under the doctor) for fixture-cost-aware dispatch.
     ScopeCosts {
         costs: Vec<ScopeCost>,
+    },
+    /// Every fixture's setup and teardown time, sent at session finish on
+    /// every run for the run history.
+    FixtureTimes {
+        fixtures: Vec<FixtureTime>,
     },
     /// Leak check: wide fixtures that leaked past their scope end, sent at
     /// session finish.
@@ -727,6 +751,7 @@ mod property {
             Report {
                 nodeid, when, outcome, duration, longrepr, wasxfail,
                 skip_reason, cpu, wide_setup, thread_delta, fd_delta, sections, lineno,
+                fixtures: None,
                 subtest: false,
                 crash: None,
                 cause: None,
@@ -827,6 +852,26 @@ mod property {
                 0..4
             )
             .prop_map(|costs| Event::ScopeCosts { costs }),
+            prop::collection::vec(
+                (
+                    small_str(),
+                    small_str(),
+                    any::<u64>(),
+                    finite_f64(),
+                    finite_f64()
+                )
+                    .prop_map(|(fixture, scope, count, setup, teardown)| {
+                        FixtureTime {
+                            fixture,
+                            scope,
+                            count,
+                            setup,
+                            teardown,
+                        }
+                    }),
+                0..4
+            )
+            .prop_map(|fixtures| Event::FixtureTimes { fixtures }),
             prop::collection::vec(
                 (
                     small_str(),

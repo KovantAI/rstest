@@ -42,11 +42,12 @@ fn fixture_advice(f: &FixtureEntry) -> FixtureAdvice {
     }
 }
 
-/// Fixtures worth a hotspot row: at least 0.5s in total, first 8.
+/// Fixtures worth a hotspot row: at least 0.5s of setup and teardown in
+/// total, first 8.
 fn hotspot_fixtures(r: &DoctorReport) -> Vec<&FixtureEntry> {
     r.fixtures
         .iter()
-        .filter(|f| f.total_seconds >= 0.5)
+        .filter(|f| f.total_seconds + f.teardown_seconds >= 0.5)
         .take(8)
         .collect()
 }
@@ -156,7 +157,9 @@ pub fn render_markdown(r: &DoctorReport) -> String {
     let interesting = hotspot_fixtures(r);
     if !interesting.is_empty() {
         let _ = writeln!(md, "### Fixture hotspots ({})\n", fixture_time_label(r));
-        md.push_str("| Fixture | Scope | Runs | Total | |\n|---|---|---:|---:|---|\n");
+        md.push_str(
+            "| Fixture | Scope | Runs | Setup | Teardown | |\n|---|---|---:|---:|---:|---|\n",
+        );
         for f in interesting {
             let advice = match fixture_advice(f) {
                 FixtureAdvice::PromoteScope => format!(
@@ -173,8 +176,8 @@ pub fn render_markdown(r: &DoctorReport) -> String {
             };
             let _ = writeln!(
                 md,
-                "| `{}` | {} | {} | {:.1}s | {advice} |",
-                f.name, f.scope, f.count, f.total_seconds
+                "| `{}` | {} | {} | {:.1}s | {:.1}s | {advice} |",
+                f.name, f.scope, f.count, f.total_seconds, f.teardown_seconds
             );
         }
         md.push('\n');
@@ -277,20 +280,38 @@ pub fn render_markdown(r: &DoctorReport) -> String {
     if let Some(d) = &r.drift {
         let _ = writeln!(
             md,
-            "### Duration drift\n\n> {} test(s) whose median call time rose across their \
-             recorded runs, in steps too small for `--durations-regress`.\n",
-            d.drifting_tests
+            "### Duration drift\n\n> {} test(s) whose median call time, and {} fixture(s) \
+             whose time per setup, rose across their recorded runs, in steps too small for \
+             `--durations-regress`.\n",
+            d.drifting_tests, d.drifting_fixtures
         );
-        md.push_str("| Older | Middle | Newer | Runs | Test |\n|---:|---:|---:|---:|---|\n");
-        for t in &d.tests {
-            let _ = writeln!(
-                md,
-                "| {:.2}s | {:.2}s | {:.2}s | {} | `{}` |",
-                t.older_median, t.middle_median, t.newer_median, t.runs, t.nodeid
-            );
+        if !d.tests.is_empty() {
+            md.push_str("| Older | Middle | Newer | Runs | Test |\n|---:|---:|---:|---:|---|\n");
+            for t in &d.tests {
+                let _ = writeln!(
+                    md,
+                    "| {:.2}s | {:.2}s | {:.2}s | {} | `{}` |",
+                    t.older_median, t.middle_median, t.newer_median, t.runs, t.nodeid
+                );
+            }
+            md_more(&mut md, d.tests.len(), d.drifting_tests);
+            md.push('\n');
         }
-        md_more(&mut md, d.tests.len(), d.drifting_tests);
-        md.push('\n');
+        if !d.fixtures.is_empty() {
+            md.push_str(
+                "| Older | Middle | Newer | Runs | Fixture (per setup) |\n\
+                 |---:|---:|---:|---:|---|\n",
+            );
+            for f in &d.fixtures {
+                let _ = writeln!(
+                    md,
+                    "| {:.2}s | {:.2}s | {:.2}s | {} | `{}` ({}) |",
+                    f.older_median, f.middle_median, f.newer_median, f.runs, f.fixture, f.scope
+                );
+            }
+            md_more(&mut md, d.fixtures.len(), d.drifting_fixtures);
+            md.push('\n');
+        }
     }
     if !r.absorbed_waits.is_empty() {
         md.push_str(
@@ -552,8 +573,13 @@ pub fn render(sink: &mut Sink, r: &DoctorReport) {
                 }
                 FixtureAdvice::None => String::new(),
             };
+            let teardown = if f.teardown_seconds >= 0.01 {
+                format!(" (+{:.2}s teardown)", f.teardown_seconds)
+            } else {
+                String::new()
+            };
             sink.out_line(&format!(
-                "  {:7.2}s {:6}x  scope={:<8} {}{advice}",
+                "  {:7.2}s {:6}x  scope={:<8} {}{teardown}{advice}",
                 f.total_seconds, f.count, f.scope, f.name
             ));
         }
@@ -651,9 +677,9 @@ pub fn render(sink: &mut Sink, r: &DoctorReport) {
 
     if let Some(d) = &r.drift {
         sink.out_line(&format!(
-            "\nDURATION DRIFT ({} test(s) creeping slower across their recorded runs; \
-             median of the older, middle and newer third):",
-            d.drifting_tests
+            "\nDURATION DRIFT ({} test(s) and {} fixture(s) creeping slower across their \
+             recorded runs; median of the older, middle and newer third):",
+            d.drifting_tests, d.drifting_fixtures
         ));
         for t in &d.tests {
             sink.out_line(&format!(
@@ -665,6 +691,18 @@ pub fn render(sink: &mut Sink, r: &DoctorReport) {
             sink.out_line(&format!(
                 "  ... and {} more",
                 d.drifting_tests - d.tests.len()
+            ));
+        }
+        for f in &d.fixtures {
+            sink.out_line(&format!(
+                "  {:6.2}s -> {:6.2}s -> {:6.2}s  ({} runs)  fixture {} ({}, per setup)",
+                f.older_median, f.middle_median, f.newer_median, f.runs, f.fixture, f.scope
+            ));
+        }
+        if d.drifting_fixtures > d.fixtures.len() {
+            sink.out_line(&format!(
+                "  ... and {} more fixture(s)",
+                d.drifting_fixtures - d.fixtures.len()
             ));
         }
         sink.out_line(
@@ -879,7 +917,9 @@ mod tests {
         assert!(md.contains("**Parallel efficiency:** 3.3× realized of 4× possible (82%)"));
         assert!(md.contains("| `gw0` | 16.00s | 6 |"));
         assert!(md.contains("### Fixture hotspots"));
-        assert!(md.contains("| `db` | session | 4 | 6.1s | session fixture ran once per worker"));
+        assert!(
+            md.contains("| `db` | session | 4 | 6.1s | 1.2s | session fixture ran once per worker")
+        );
         // The constant function-scoped `settings` fixture surfaces as a
         // promotion candidate with its projected saving, and its hotspot row
         // carries the promote advice.
@@ -1109,8 +1149,19 @@ mod tests {
             "{md}"
         );
         assert!(
-            out.contains("DURATION DRIFT (1 test(s) creeping slower across their recorded runs"),
+            out.contains(
+                "DURATION DRIFT (1 test(s) and 1 fixture(s) creeping slower across their \
+                 recorded runs"
+            ),
             "{out}"
+        );
+        assert!(
+            out.contains("    0.30s ->   0.45s ->   0.90s  (12 runs)  fixture tests::db (session, per setup)"),
+            "{out}"
+        );
+        assert!(
+            md.contains("| 0.30s | 0.45s | 0.90s | 12 | `tests::db` (session) |"),
+            "{md}"
         );
         assert!(
             out.contains("    0.40s ->   0.55s ->   0.70s  (30 runs)  tests/test_a.py::test_creep"),
@@ -1220,6 +1271,8 @@ mod tests {
             .collect();
         r.timeouts.as_mut().unwrap().override_count = 4;
         let d = r.drift.as_mut().unwrap();
+        d.fixtures.clear();
+        d.drifting_fixtures = 0;
         d.drifting_tests = 3;
         d.tests.push(DriftTest {
             nodeid: "tests/test_b.py::creep2".into(),
@@ -1545,6 +1598,7 @@ mod tests {
             scope: "function".into(),
             count,
             total_seconds: total,
+            teardown_seconds: 0.0,
             constant,
             projected_saving_seconds: saving,
         };
@@ -1558,8 +1612,8 @@ mod tests {
         ]);
 
         let md = render_markdown(&r);
-        assert!(md.contains("| `client` | function | 25 | 2.0s | ran many times; widen scope if value is reusable |"));
-        assert!(md.contains("| `tmpdir` | function | 2 | 0.6s |  |"));
+        assert!(md.contains("| `client` | function | 25 | 2.0s | 0.0s | ran many times; widen scope if value is reusable |"));
+        assert!(md.contains("| `tmpdir` | function | 2 | 0.6s | 0.0s |  |"));
         let (settings, config) = (
             md.find("| `settings` | 40 | ~0.90s |").unwrap(),
             md.find("| `config` | 30 | ~0.30s |").unwrap(),

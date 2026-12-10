@@ -20,8 +20,10 @@ use crate::reporting::report::{Run, TestEntry};
 
 pub const FILE: &str = "history.msgpack";
 /// Bump on any change a released build can't read. 1: one msgpack value per
-/// entry field. 2: columns ([`Packed`]); a 1 file converts on read.
-const SCHEMA: u32 = 2;
+/// entry field. 2: columns ([`Packed`]); a 1 file converts on read. 3: each
+/// run carries its fixture times ([`RunMeta::fixtures`]); a 2 file reads as
+/// is (runs without fixture times), but a schema-2 build can't read a 3 one.
+const SCHEMA: u32 = 3;
 
 /// Outcome names, indexed by [`Entry::outcome`]. Append only: the index is
 /// what's on disk.
@@ -53,6 +55,31 @@ pub struct RunMeta {
     /// defaulted, so a file or segment written before it existed still loads.
     #[serde(default)]
     pub env: String,
+    /// Every fixture set up in the run, with its setup and teardown time.
+    /// Last and defaulted, like `env`. A segment carries them here; the
+    /// history file stores them apart, names once ([`Packed::fixtures`]).
+    #[serde(default)]
+    pub fixtures: Vec<FixtureTiming>,
+}
+
+/// One fixture's setups in one run (all workers), and their summed setup and
+/// teardown seconds. A run that set a fixture up for only some of its tests
+/// (a subset run, cached tests) has a smaller count: compare per setup.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FixtureTiming {
+    /// `baseid::argname`; a bare argname for a plugin or root-conftest fixture.
+    pub id: String,
+    pub scope: String,
+    pub count: u32,
+    pub setup: f32,
+    pub teardown: f32,
+}
+
+impl FixtureTiming {
+    /// Mean seconds per setup, setup and teardown together.
+    pub fn per_setup(&self) -> f64 {
+        f64::from(self.setup + self.teardown) / f64::from(self.count.max(1))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -128,6 +155,20 @@ impl History {
     }
 
     /// `nodeid`'s entries paired with their run, oldest first.
+    /// Every fixture's recorded timings by (`baseid::argname`, scope), oldest
+    /// run first; a run that didn't set a fixture up has no entry for it.
+    pub fn fixture_series(&self) -> HashMap<(&str, &str), Vec<(&RunMeta, &FixtureTiming)>> {
+        let mut out: HashMap<(&str, &str), Vec<(&RunMeta, &FixtureTiming)>> = HashMap::new();
+        for r in &self.runs {
+            for f in &r.fixtures {
+                out.entry((f.id.as_str(), f.scope.as_str()))
+                    .or_default()
+                    .push((r, f));
+            }
+        }
+        out
+    }
+
     pub fn series(&self, nodeid: &str) -> Vec<(&RunMeta, &Entry)> {
         let runs: HashMap<u64, &RunMeta> = self.runs.iter().map(|r| (r.seq, r)).collect();
         self.tests
@@ -435,6 +476,11 @@ fn entry_for(e: &TestEntry) -> Option<Entry> {
 /// schema number is peeked at.
 pub fn from_msgpack(raw: &[u8]) -> Result<Option<History>, rmp_serde::decode::Error> {
     match rmp_serde::from_slice::<History>(raw) {
+        // Schema 2 is schema 3 without fixture times: it reads as is.
+        Ok(mut h) if h.schema == 2 => {
+            h.schema = SCHEMA;
+            Ok(Some(h))
+        }
         Ok(h) => Ok((h.schema == SCHEMA).then_some(h)),
         Err(e) => match msgpack_schema(raw) {
             // Converted once: the next record writes it back as schema 2.
@@ -538,6 +584,18 @@ pub fn slice(
             epoch,
             commit: commit.map(str::to_string),
             env: env.to_string(),
+            fixtures: run
+                .fixture_times
+                .iter()
+                .filter(|(_, t)| t.count > 0)
+                .map(|((id, scope), t)| FixtureTiming {
+                    id: id.clone(),
+                    scope: scope.clone(),
+                    count: u32::try_from(t.count).unwrap_or(u32::MAX),
+                    setup: t.setup as f32,
+                    teardown: t.teardown as f32,
+                })
+                .collect(),
         },
         tests,
     })
@@ -613,7 +671,7 @@ impl RunHistory {
     }
 }
 
-/// The on-disk layout (schema 2): columns, not one msgpack value per entry
+/// The on-disk layout (schema 2, plus fixture times in 3): columns, not one msgpack value per entry
 /// field. Test ids once, then every entry's fields as flat little-endian byte
 /// blobs (msgpack `bin`), each decoded with one copy. On a 193k-test, 50-run
 /// history that is ~10M entries: per-value parsing was most of a read.
@@ -633,6 +691,29 @@ struct Packed {
     call: Blob,
     /// Per entry: setup seconds (f32).
     setup: Blob,
+    /// Schema 3: every fixture id and scope in [`Packed::fixtures`], once.
+    #[serde(default)]
+    fixture_names: Vec<String>,
+    /// Schema 3: per run, its [`RunMeta::fixtures`] as (id index, scope
+    /// index into `fixture_names`, count, setup, teardown). A history of
+    /// thousands of fixtures over 50 runs would otherwise repeat every name
+    /// per run.
+    #[serde(default)]
+    fixtures: Vec<Vec<PackedFixture>>,
+}
+
+type PackedFixture = (u32, u32, u32, f32, f32);
+
+/// A [`RunMeta`] as the history file writes it: its fixtures go in
+/// [`Packed::fixtures`]. Same fields, same order, so it reads back as a
+/// `RunMeta` with no fixtures.
+#[derive(Serialize)]
+struct RunOut<'a> {
+    seq: u64,
+    id: &'a str,
+    epoch: u64,
+    commit: Option<&'a str>,
+    env: &'a str,
 }
 
 /// Bytes as a msgpack `bin`, not an array of numbers.
@@ -668,13 +749,15 @@ impl<'de> Deserialize<'de> for Blob {
 #[derive(Serialize)]
 struct PackedOut<'a> {
     schema: u32,
-    runs: &'a [RunMeta],
+    runs: Vec<RunOut<'a>>,
     ids: Vec<&'a str>,
     lens: Blob,
     run: Blob,
     outcome: Blob,
     call: Blob,
     setup: Blob,
+    fixture_names: Vec<&'a str>,
+    fixtures: Vec<Vec<PackedFixture>>,
 }
 
 impl Serialize for History {
@@ -700,15 +783,43 @@ impl Serialize for History {
             i.map(|i| i as u32)
         };
         let n: usize = self.tests.values().map(VecDeque::len).sum();
+        let mut names: Vec<&str> = Vec::new();
+        let mut name_ix: HashMap<&str, u32> = HashMap::new();
+        let mut fixtures: Vec<Vec<PackedFixture>> = Vec::with_capacity(self.runs.len());
+        for r in &self.runs {
+            let mut row = Vec::with_capacity(r.fixtures.len());
+            for f in &r.fixtures {
+                let [id, scope] = [f.id.as_str(), f.scope.as_str()].map(|name| {
+                    *name_ix.entry(name).or_insert_with(|| {
+                        names.push(name);
+                        (names.len() - 1) as u32
+                    })
+                });
+                row.push((id, scope, f.count, f.setup, f.teardown));
+            }
+            fixtures.push(row);
+        }
         let mut p = PackedOut {
             schema: self.schema,
-            runs: &self.runs,
+            runs: self
+                .runs
+                .iter()
+                .map(|r| RunOut {
+                    seq: r.seq,
+                    id: &r.id,
+                    epoch: r.epoch,
+                    commit: r.commit.as_deref(),
+                    env: &r.env,
+                })
+                .collect(),
             ids: Vec::with_capacity(self.tests.len()),
             lens: Blob(Vec::with_capacity(self.tests.len() * 4)),
             run: Blob(Vec::with_capacity(n * 4)),
             outcome: Blob(Vec::with_capacity(n)),
             call: Blob(Vec::with_capacity(n * 4)),
             setup: Blob(Vec::with_capacity(n * 4)),
+            fixture_names: names,
+            fixtures,
         };
         for (id, series) in &self.tests {
             let mut len = 0u32;
@@ -731,7 +842,33 @@ impl Serialize for History {
 impl TryFrom<Packed> for History {
     type Error = String;
 
-    fn try_from(p: Packed) -> Result<Self, String> {
+    fn try_from(mut p: Packed) -> Result<Self, String> {
+        if !p.fixtures.is_empty() {
+            if p.fixtures.len() != p.runs.len() {
+                return Err("history fixtures disagree with its runs".into());
+            }
+            let names = std::mem::take(&mut p.fixture_names);
+            let name = |i: u32| {
+                names
+                    .get(i as usize)
+                    .cloned()
+                    .ok_or("history fixture points past its names")
+            };
+            for (meta, fx) in p.runs.iter_mut().zip(std::mem::take(&mut p.fixtures)) {
+                meta.fixtures = fx
+                    .into_iter()
+                    .map(|(id, scope, count, setup, teardown)| {
+                        Ok(FixtureTiming {
+                            id: name(id)?,
+                            scope: name(scope)?,
+                            count,
+                            setup,
+                            teardown,
+                        })
+                    })
+                    .collect::<Result<_, &str>>()?;
+            }
+        }
         let words = |b: &Blob| -> Vec<[u8; 4]> {
             b.0.chunks_exact(4).map(|c| c.try_into().unwrap()).collect()
         };
@@ -838,6 +975,7 @@ mod tests {
             epoch,
             commit: Some(format!("c{epoch}")),
             env: "fp".into(),
+            fixtures: Vec::new(),
         }
     }
 
@@ -1163,6 +1301,118 @@ mod tests {
     }
 
     #[test]
+    fn schema_2_history_reads_as_runs_without_fixture_times() {
+        // Schema 2 is today's layout minus `RunMeta::fixtures`.
+        #[derive(Serialize)]
+        struct RunMetaV2<'a> {
+            seq: u64,
+            id: &'a str,
+            epoch: u64,
+            commit: Option<&'a str>,
+            env: &'a str,
+        }
+        #[derive(Serialize)]
+        struct PackedV2<'a> {
+            schema: u32,
+            runs: Vec<RunMetaV2<'a>>,
+            ids: Vec<String>,
+            lens: Blob,
+            run: Blob,
+            outcome: Blob,
+            call: Blob,
+            setup: Blob,
+        }
+        let h = sample(5, 3);
+        let p: Packed = rmp_serde::from_slice(&rmp_serde::to_vec(&h).unwrap()).unwrap();
+        let v2 = PackedV2 {
+            schema: 2,
+            runs: h
+                .runs
+                .iter()
+                .map(|r| RunMetaV2 {
+                    seq: r.seq,
+                    id: &r.id,
+                    epoch: r.epoch,
+                    commit: r.commit.as_deref(),
+                    env: &r.env,
+                })
+                .collect(),
+            ids: p.ids,
+            lens: p.lens,
+            run: p.run,
+            outcome: p.outcome,
+            call: p.call,
+            setup: p.setup,
+        };
+        let got = from_msgpack(&rmp_serde::to_vec(&v2).unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(got.schema, SCHEMA);
+        assert_eq!(got.runs, h.runs, "same runs, no fixture times");
+        assert_eq!(got.tests, h.tests);
+    }
+
+    #[test]
+    fn fixture_times_round_trip_and_merge_with_their_run() {
+        let mut h = sample(4, 2);
+        h.runs[1].fixtures.push(FixtureTiming {
+            id: "tests::db".into(),
+            scope: "session".into(),
+            count: 3,
+            setup: 1.5,
+            teardown: 0.25,
+        });
+        let back = from_msgpack(&rmp_serde::to_vec(&h).unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(back, h);
+        let merged = History::merged(h.clone().into_slices(), 50);
+        let series = merged.fixture_series();
+        let s = &series[&("tests::db", "session")];
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].1.count, 3);
+        assert!((s[0].1.per_setup() - 0.5833).abs() < 1e-3);
+    }
+
+    #[test]
+    fn fixture_names_are_stored_once_however_many_runs() {
+        let mut h = sample(20, 2);
+        for r in &mut h.runs {
+            r.fixtures.push(FixtureTiming {
+                id: "tests/integration::warehouse_connection".into(),
+                scope: "session".into(),
+                count: 1,
+                setup: 0.5,
+                teardown: 0.1,
+            });
+        }
+        for raw in [
+            rmp_serde::to_vec(&h).unwrap(),
+            rmp_serde::to_vec_named(&h).unwrap(),
+        ] {
+            let needle = b"warehouse_connection";
+            let copies = raw.windows(needle.len()).filter(|w| w == needle).count();
+            assert_eq!(copies, 1);
+            assert_eq!(from_msgpack(&raw).unwrap().unwrap(), h);
+        }
+    }
+
+    #[test]
+    fn fixture_index_past_its_names_reads_as_corrupt() {
+        let mut h = sample(2, 1);
+        h.runs[0].fixtures.push(FixtureTiming {
+            id: "db".into(),
+            scope: "session".into(),
+            count: 1,
+            setup: 0.5,
+            teardown: 0.0,
+        });
+        let mut p: Packed = rmp_serde::from_slice(&rmp_serde::to_vec(&h).unwrap()).unwrap();
+        p.fixtures[0][0].0 = 9;
+        assert!(from_msgpack(&rmp_serde::to_vec(&p).unwrap()).is_err());
+    }
+
+    #[test]
     fn columns_that_disagree_read_as_corrupt() {
         let h = sample(3, 2);
         let mut p: Packed = rmp_serde::from_slice(&rmp_serde::to_vec(&h).unwrap()).unwrap();
@@ -1330,6 +1580,7 @@ mod tests {
                     skip_location: None,
                     network: Vec::new(),
                     inputs: None,
+                    fixtures: None,
                     marker_timeout: None,
                     no_rerun: false,
                     subtest_desc: None,

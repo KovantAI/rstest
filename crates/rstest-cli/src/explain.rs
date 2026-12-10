@@ -140,6 +140,66 @@ pub(crate) struct ExplainReport {
     /// Waits left running across tests (see the doctor's absorbed waits):
     /// `null` unless this test leaves one or carried one.
     waits: Option<Waits>,
+    /// The fixtures this test declares (its fixture closure, autouse
+    /// included, as of the last run it ran in), with their recorded times.
+    /// Empty when no run recorded its fixtures.
+    fixtures: Vec<FixtureBreakdown>,
+}
+
+/// One fixture a test declares, and its time over the recorded runs that set
+/// it up (for every test using it, not only this one).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+struct FixtureBreakdown {
+    /// `baseid::argname`, or the bare argname for a plugin or root-conftest
+    /// fixture.
+    fixture: String,
+    /// Its scope, as recorded; `null` when no recorded run set it up.
+    scope: Option<String>,
+    /// Recorded runs that set it up.
+    runs: usize,
+    /// Median setup seconds per setup over those runs. A fixture that
+    /// fetches another with `request.getfixturevalue` includes its setup.
+    setup_median: Option<f64>,
+    /// Median teardown seconds per setup over those runs.
+    teardown_median: Option<f64>,
+}
+
+/// Each fixture in `declared` with its per-setup medians from `history`.
+fn fixture_breakdown(
+    declared: &[String],
+    history: &crate::reporting::history::History,
+) -> Vec<FixtureBreakdown> {
+    let series = history.fixture_series();
+    let round = |x: f64| (x * 1e4).round() / 1e4;
+    declared
+        .iter()
+        .map(|id| {
+            // A name can be set up under more than one scope across runs (an
+            // edited fixture): take the one with the most runs.
+            let best = series
+                .iter()
+                .filter(|((f, _), _)| f == id)
+                .max_by_key(|(_, s)| s.len());
+            let per = |pick: fn(&crate::reporting::history::FixtureTiming) -> f32| {
+                best.and_then(|(_, s)| {
+                    let mut v: Vec<f64> = s
+                        .iter()
+                        .map(|(_, f)| f64::from(pick(f)) / f64::from(f.count.max(1)))
+                        .collect();
+                    v.sort_by(f64::total_cmp);
+                    median(&v).map(round)
+                })
+            };
+            FixtureBreakdown {
+                fixture: id.clone(),
+                scope: best.map(|((_, sc), _)| sc.to_string()),
+                runs: best.map_or(0, |(_, s)| s.len()),
+                setup_median: per(|f| f.setup),
+                teardown_median: per(|f| f.teardown),
+            }
+        })
+        .collect()
 }
 
 /// This test's side of an absorbed wait, from the run history and the replay
@@ -349,12 +409,18 @@ fn gather(nodeid: &str) -> ExplainReport {
         (leaves.is_some() || !absorbs.is_empty()).then_some(Waits { leaves, absorbs })
     };
 
+    let fixtures = crate::reporting::fixture_uses::load()
+        .get(nodeid)
+        .map(|declared| fixture_breakdown(declared, &recorded))
+        .unwrap_or_default();
+
     let found = duration_seconds.is_some()
         || flakes.is_some()
         || last_outcome.is_some()
         || source_line.is_some()
         || coverage.is_some()
-        || history.is_some();
+        || history.is_some()
+        || !fixtures.is_empty();
 
     ExplainReport {
         meta: Meta {
@@ -372,6 +438,7 @@ fn gather(nodeid: &str) -> ExplainReport {
         coverage,
         history,
         waits,
+        fixtures,
     }
 }
 
@@ -581,6 +648,20 @@ fn render(sink: &mut Sink, r: &ExplainReport) {
         None => sink.out_line(&format!("  history    {}", pal.dim("no recorded runs"))),
     }
 
+    // The fixtures it declares.
+    let mut label = "  fixtures   ";
+    for f in &r.fixtures {
+        let times = match (f.setup_median, f.teardown_median, &f.scope) {
+            (Some(s), Some(t), Some(scope)) => format!(
+                "{scope}: setup {s:.4}s, teardown {t:.4}s per setup ({} runs)",
+                f.runs
+            ),
+            _ => pal.dim("no recorded runs"),
+        };
+        sink.out_line(&format!("{label}{}  {times}", f.fixture));
+        label = "             ";
+    }
+
     // Waits left running across tests.
     if let Some(w) = &r.waits {
         let mut label = "  waits      ";
@@ -757,6 +838,47 @@ mod tests {
     }
 
     #[test]
+    fn fixture_breakdown_takes_per_setup_medians_from_history() {
+        use crate::reporting::history::{FixtureTiming, History};
+        let mut h = History::default();
+        for seq in 0..3u64 {
+            let mut r = run(seq, None);
+            r.fixtures.push(FixtureTiming {
+                id: "tests::db".into(),
+                scope: "session".into(),
+                count: 2,
+                setup: 1.0 + seq as f32,
+                teardown: 0.2,
+            });
+            h.runs.push(r);
+        }
+        let got = fixture_breakdown(&["tests::db".into(), "tmp_path".into()], &h);
+        assert_eq!(got[0].scope.as_deref(), Some("session"));
+        assert_eq!(got[0].runs, 3);
+        assert_eq!(
+            got[0].setup_median,
+            Some(1.0),
+            "per setup 0.5, 1.0, 1.5: median 1.0"
+        );
+        assert_eq!(got[0].teardown_median, Some(0.1));
+        assert_eq!(got[1].runs, 0);
+        assert_eq!(got[1].setup_median, None);
+        let mut r = report("t.py::a");
+        r.fixtures = got;
+        let (mut sink, cap) = Sink::captured();
+        render(&mut sink, &r);
+        let out = cap.out();
+        assert!(
+            out.contains("  fixtures   tests::db  session: setup 1.0000s, teardown 0.1000s per setup (3 runs)"),
+            "{out}"
+        );
+        assert!(
+            out.contains("             tmp_path  no recorded runs"),
+            "{out}"
+        );
+    }
+
+    #[test]
     fn waits_render_both_sides() {
         use crate::reporting::absorbed::{Absorbed, AbsorbedWait};
         let mut r = report("t.py::timeout");
@@ -814,6 +936,7 @@ mod tests {
             coverage: None,
             history: None,
             waits: None,
+            fixtures: Vec::new(),
         }
     }
 
@@ -1037,6 +1160,7 @@ mod tests {
             epoch: 0,
             commit: commit.map(String::from),
             env: String::new(),
+            fixtures: Vec::new(),
         }
     }
 

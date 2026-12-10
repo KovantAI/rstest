@@ -249,6 +249,7 @@ mod tests {
                 // One clean commit: pass->fail flips only count within one.
                 commit: Some("c".into()),
                 env: String::new(),
+                fixtures: Vec::new(),
             });
         }
         for (id, outcomes) in tests {
@@ -337,6 +338,7 @@ mod tests {
             skip_location: None,
             network: Vec::new(),
             inputs: None,
+            fixtures: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -424,6 +426,7 @@ mod tests {
             skip_location: None,
             network: Vec::new(),
             inputs: None,
+            fixtures: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,

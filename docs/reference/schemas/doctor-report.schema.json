@@ -261,11 +261,24 @@
       "description": "Slow creep: a test whose median call time rose from the older third of\nits recorded passing runs to the middle third to the newest, by at least\n1.5x and 0.2s overall.",
       "type": "object",
       "properties": {
+        "drifting_fixtures": {
+          "description": "Fixtures set up in this run that drift, per setup.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
         "drifting_tests": {
           "description": "Tests in this run that drift.",
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "fixtures": {
+          "description": "The largest fixture rises, worst first (top 10).",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DriftFixture"
+          }
         },
         "tests": {
           "description": "The largest rises, worst first (top 10).",
@@ -277,7 +290,52 @@
       },
       "required": [
         "drifting_tests",
-        "tests"
+        "tests",
+        "drifting_fixtures",
+        "fixtures"
+      ]
+    },
+    "DriftFixture": {
+      "description": "A fixture whose time per setup (setup and teardown) rose across the runs\nthat set it up, like [`DriftTest`].",
+      "type": "object",
+      "properties": {
+        "fixture": {
+          "description": "The fixture: `baseid::argname`, or the bare argname for a plugin or\nroot-conftest fixture.",
+          "type": "string"
+        },
+        "middle_median": {
+          "description": "Median over the middle third.",
+          "type": "number",
+          "format": "double"
+        },
+        "newer_median": {
+          "description": "Median over the newest third.",
+          "type": "number",
+          "format": "double"
+        },
+        "older_median": {
+          "description": "Median seconds per setup (setup and teardown) over the oldest third of\nthe runs that set it up.",
+          "type": "number",
+          "format": "double"
+        },
+        "runs": {
+          "description": "Runs the medians come from.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "scope": {
+          "description": "Its scope.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fixture",
+        "scope",
+        "older_median",
+        "middle_median",
+        "newer_median",
+        "runs"
       ]
     },
     "DriftTest": {
@@ -355,7 +413,7 @@
           "minimum": 0
         },
         "name": {
-          "description": "Fixture name.",
+          "description": "The fixture: `baseid::argname` (`tests::db` is `db` from\n`tests/conftest.py`), or the bare argname for a plugin or root-conftest\nfixture, so same-named fixtures from two conftests stay apart.",
           "type": "string"
         },
         "projected_saving_seconds": {
@@ -367,8 +425,13 @@
           "description": "pytest scope: `function`, `class`, `module`, `package` or `session`.",
           "type": "string"
         },
+        "teardown_seconds": {
+          "description": "Teardown time summed across all workers, in seconds.",
+          "type": "number",
+          "format": "double"
+        },
         "total_seconds": {
-          "description": "Setup time summed across all workers, in seconds.",
+          "description": "Setup time summed across all workers, in seconds. Includes fixtures it\nfetched with `request.getfixturevalue`.",
           "type": "number",
           "format": "double"
         }
@@ -377,7 +440,8 @@
         "name",
         "scope",
         "count",
-        "total_seconds"
+        "total_seconds",
+        "teardown_seconds"
       ]
     },
     "FixtureGrouping": {
