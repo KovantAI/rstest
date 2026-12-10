@@ -187,6 +187,7 @@ mod tests {
             leakcheck: false,
             warm: None,
             dead_master_scan: false,
+            track_inputs: false,
             send_ids: false,
             debug_port: None,
             stream_output: false,

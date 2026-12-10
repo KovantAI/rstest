@@ -478,6 +478,7 @@ fn resolve_run_config(
         leakcheck,
         warm: None,
         dead_master_scan: cli.warn_on_dead_master_path,
+        track_inputs: false,
         send_ids: false,
         debug_port: cli.debug.clone(),
         // Ship captured stdout/stderr on every report (not just failures) when a
@@ -799,6 +800,7 @@ pub(crate) fn execute_inner(
     // Sessions keep quarantined failures out of their own -x / --maxfail count
     // (the pool's count skips them too), so a quarantined test can't stop the
     // run; auto-quarantined ones count again past the cap, as post-run.
+    cfg.worker_env.track_inputs = inc.active;
     cfg.worker_env.quarantine =
         quarantine
             .as_ref()
@@ -1611,6 +1613,7 @@ mod tests {
             Default::default(),
             &Default::default(),
             None,
+            &Default::default(),
         );
         let (cov, plain) = incremental_config(&scope, &scope, &sv(&[]));
         assert_eq!(plain.index_cov_args, Some(sv(&["--cov=pkg"])));
@@ -2806,6 +2809,7 @@ mod tests {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
+            inputs: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,

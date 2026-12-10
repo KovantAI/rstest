@@ -26,6 +26,9 @@ pub struct WorkerEnv {
     /// `--warn-on-dead-master-path`: scan plugins and conftests for code that
     /// only runs on an xdist controller.
     pub dead_master_scan: bool,
+    /// `--incremental`: record what the project reads, lists and spawns
+    /// (`rstest_worker._internal.inputs`) on each teardown report.
+    pub track_inputs: bool,
     /// For a lone worker: ship the full id/location payload from collection
     /// (pooled workers derive this from their index instead).
     pub send_ids: bool,
@@ -91,6 +94,7 @@ pub(super) const INTERNAL_ENV: &[&str] = &[
     "RSTEST_BASETEMP",
     "RSTEST_SEND_IDS",
     "RSTEST_DOCTOR",
+    "RSTEST_TRACK_INPUTS",
     "RSTEST_TIMEOUT",
     "RSTEST_LEAKCHECK",
     "RSTEST_WARM_RECORD",
@@ -199,6 +203,9 @@ pub(super) fn build_worker_command(
     if env.doctor {
         command.env("RSTEST_DOCTOR", "1");
     }
+    if env.track_inputs {
+        command.env("RSTEST_TRACK_INPUTS", "1");
+    }
     if let Some(secs) = env.timeout {
         command.env("RSTEST_TIMEOUT", secs.to_string());
     }
@@ -257,6 +264,9 @@ pub(super) fn apply_shared_worker_env(command: &mut Command, n: usize, env: &Wor
         .env("RSTEST_BASETEMP", crate::scratch::dir());
     if env.doctor {
         command.env("RSTEST_DOCTOR", "1");
+    }
+    if env.track_inputs {
+        command.env("RSTEST_TRACK_INPUTS", "1");
     }
     if let Some(secs) = env.timeout {
         command.env("RSTEST_TIMEOUT", secs.to_string());

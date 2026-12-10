@@ -250,6 +250,7 @@ fn record_keeps_unrun_green_tests_of_a_subset_run() {
         HashMap::new(),
         &ids(&[&ta, &tb, &tc]),
         None,
+        &Default::default(),
     );
     // A subset run executes only test_b (green). test_a and test_c were not
     // run: kept. test_c's file was edited meanwhile, so it keeps the hash
@@ -263,6 +264,7 @@ fn record_keeps_unrun_green_tests_of_a_subset_run() {
         HashMap::new(),
         &ids(&[&tb]),
         None,
+        &Default::default(),
     );
     let b1 = load(&scope, "A");
     assert_eq!(b1.green, ids(&[&ta, &tb, &tc]));
@@ -278,6 +280,7 @@ fn record_keeps_unrun_green_tests_of_a_subset_run() {
         HashMap::new(),
         &ids(&[&tb2]),
         None,
+        &Default::default(),
     );
     let b2 = load(&scope, "A").green;
     assert!(b2.contains(&tb2) && !b2.contains(&tb), "{b2:?}");
@@ -289,6 +292,7 @@ fn record_keeps_unrun_green_tests_of_a_subset_run() {
         HashMap::new(),
         &ids(&[&ta, &tb]),
         None,
+        &Default::default(),
     );
     assert!(!load(&scope, "A").green.contains(&ta));
     // A different config fingerprint carries nothing over.
@@ -299,6 +303,7 @@ fn record_keeps_unrun_green_tests_of_a_subset_run() {
         HashMap::new(),
         &ids(&[&ta, &tb]),
         None,
+        &Default::default(),
     );
     record(
         &scope,
@@ -307,6 +312,7 @@ fn record_keeps_unrun_green_tests_of_a_subset_run() {
         HashMap::new(),
         &ids(&[&tb]),
         None,
+        &Default::default(),
     );
     assert_eq!(load(&scope, "B").green, ids(&[&tb]));
     let _ = std::fs::remove_dir_all(&scope);
@@ -468,6 +474,7 @@ fn helper_change_busts_but_test_module_change_does_not() {
         test_named: now("A1", Some("U2")),
         index_cov_args: Some(Vec::new()),
         index_cov_cwd: None,
+        meta: HashMap::new(),
     };
     assert!(skippable_now(&idx, &b, &state, None).is_empty());
 }
@@ -570,7 +577,7 @@ fn tracked_data_files_fold_into_the_fingerprint() {
     run_git(&scope, &["commit", "-q", "-m", "init"]);
     let names: Vec<String> = tracked_data_ids(&scope)
         .into_iter()
-        .map(|(r, _)| r)
+        .map(|(r, _, _)| r)
         .collect();
     assert_eq!(names, vec!["tests/data/case.json"]);
     let cov = CovScope::default();
@@ -877,8 +884,17 @@ fn record_and_read_round_trip_with_config_gate() {
         test_named: HashMap::new(),
         index_cov_args: Some(vec!["--cov=pkg".to_string()]),
         index_cov_cwd: None,
+        meta: HashMap::new(),
     };
-    record(&scope, &cfg("cfg-A"), green, lines, &HashSet::new(), None);
+    record(
+        &scope,
+        &cfg("cfg-A"),
+        green,
+        lines,
+        &HashSet::new(),
+        None,
+        &Default::default(),
+    );
     let b = load(&scope, "cfg-A");
     assert!(b.green.contains("t.py::test_a"));
     // The def line round-trips for restoring a cached entry next run.
@@ -1267,4 +1283,86 @@ fn carry_forward_unrun_moves_nothing_without_code_lines() {
     new.files.get_mut("mod.py").unwrap().module = Some(key("M", "A", "B"));
     carry_forward_unrun(&old, &mut new, &["t.py::test_a".to_string()].into());
     assert_eq!(new.files["mod.py"].lines.len(), 1, "{:?}", new.files);
+}
+
+#[test]
+fn docs_and_repo_files_are_told_apart_from_test_inputs() {
+    for rel in [
+        "CHANGELOG.md",
+        "README.rst",
+        "docs/conf.yaml",
+        "docs/img/logo.png",
+        "changelog.d/123.bugfix",
+        ".github/workflows/ci.yml",
+        ".pre-commit-config.yaml",
+        ".gitignore",
+        "LICENSE.txt",
+    ] {
+        assert!(is_docs_or_meta(rel), "{rel}");
+    }
+    for rel in [
+        "tests/data/case.json",
+        "requirements-dev.txt",
+        "uv.lock",
+        "templates/page.html",
+        "docs",
+        "pyproject.toml",
+    ] {
+        assert!(!is_docs_or_meta(rel), "{rel}");
+    }
+}
+
+#[test]
+fn a_docs_file_is_unread_only_while_nothing_could_have_read_it() {
+    let mut seen = RecordedInputs::default();
+    assert!(seen.unread("docs/guide.md"));
+    seen.reads.insert("docs/guide.md".to_string());
+    assert!(!seen.unread("docs/guide.md"), "opened");
+    seen.dirs.insert("examples".to_string());
+    assert!(
+        seen.unread("examples/one.md"),
+        "a listing sees names, not edits"
+    );
+    assert!(!seen.unlisted("examples/new.md"), "listed parent");
+    assert!(!seen.unlisted("examples/sub/new.md"), "listed ancestor");
+    assert!(seen.unlisted("CHANGELOG.md"));
+    seen.dirs.insert(String::new());
+    assert!(!seen.unlisted("CHANGELOG.md"), "root listed");
+    assert!(seen.unread("CHANGELOG.md"), "root listed, edit unseen");
+    let outside = RecordedInputs {
+        spawned_outside: true,
+        ..Default::default()
+    };
+    assert!(!outside.unread("CHANGELOG.md"), "spawned outside a call");
+    assert!(!outside.unlisted("CHANGELOG.md"));
+}
+
+#[test]
+fn inputs_are_trusted_only_from_a_run_of_every_green_test() {
+    let ids = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+    let seen = crate::reporting::report::SeenInputs {
+        spawners: ["t.py::a".to_string()].into_iter().collect(),
+        ..Default::default()
+    };
+    // A cached test read nothing this run: no record yet means none now.
+    assert_eq!(
+        next_inputs(
+            None,
+            &seen,
+            &ids(&["t.py::a", "t.py::b"]),
+            &ids(&["t.py::a"])
+        ),
+        None
+    );
+    let all = next_inputs(None, &seen, &ids(&["t.py::a"]), &ids(&["t.py::a"])).unwrap();
+    assert!(all.spawners.contains("t.py::a"));
+    // Later runs add to it; a spawner that stopped being green is dropped.
+    let prev = RecordedInputs {
+        reads: ["docs/x.md".to_string()].into_iter().collect(),
+        spawners: ids(&["t.py::gone"]).into_iter().collect(),
+        ..Default::default()
+    };
+    let next = next_inputs(Some(&prev), &seen, &ids(&["t.py::a"]), &HashSet::new()).unwrap();
+    assert!(next.reads.contains("docs/x.md"));
+    assert_eq!(next.spawners, ids(&["t.py::a"]).into_iter().collect());
 }

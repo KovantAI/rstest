@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _pytest.terminal import _folded_skips
 
+from rstest_worker._internal import inputs
 from rstest_worker._internal.leakcheck import XLEAK_HELP, LeakTracker
 from rstest_worker._internal.marks import closest_marker
 from rstest_worker._internal.plugincompat import (
@@ -780,14 +781,22 @@ class StreamPlugin:
 
     @pytest.hookimpl(wrapper=True)
     def pytest_runtest_protocol(self, item, nextitem):
-        # Connections are checked only while a test runs (setup to teardown).
-        if self._net is None:
+        # Connections are checked, and directory listings and spawns tied to
+        # a test, only while a test runs (setup to teardown).
+        tracker = inputs.TRACKER
+        if self._net is None and tracker is None:
             return (yield)
-        self._net.start(item.nodeid)
+        if self._net is not None:
+            self._net.start(item.nodeid)
+        if tracker is not None:
+            tracker.start(item.nodeid)
         try:
             return (yield)
         finally:
-            self._net.stop()
+            if self._net is not None:
+                self._net.stop()
+            if tracker is not None:
+                tracker.stop()
 
     @pytest.hookimpl(wrapper=True)
     def pytest_runtest_makereport(self, item, call):
@@ -804,6 +813,18 @@ class StreamPlugin:
 
     @pytest.hookimpl(wrapper=True)
     def pytest_runtest_call(self, item):
+        # A process spawned in the call phase is this test's alone (see
+        # inputs.InputTracker).
+        tracker = inputs.TRACKER
+        if tracker is not None:
+            tracker.in_call = True
+        try:
+            return (yield from self._call_phase(item))
+        finally:
+            if tracker is not None:
+                tracker.in_call = False
+
+    def _call_phase(self, item):
         # Layers two per-call-phase concerns: the --timeout interrupt (outer)
         # and doctor's cpu-vs-wall measurement (inner). wall >> cpu = the test
         # is waiting (sleep / IO), the #1 suite-content finding in the research
@@ -1069,6 +1090,10 @@ class StreamPlugin:
             dests = self._net.pop(report.nodeid)
             if dests:
                 payload["network"] = dests
+        if inputs.TRACKER is not None and report.when == "teardown" and self._config is not None:
+            seen = inputs.TRACKER.pop(report.nodeid, str(self._config.rootpath))
+            if seen:
+                payload["inputs"] = seen
         # What the orchestrator's short test summary needs, taken the way
         # pytest's terminal reporter takes it.
         if report.failed:

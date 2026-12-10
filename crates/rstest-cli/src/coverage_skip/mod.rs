@@ -59,7 +59,10 @@ use crate::select::{current_sha256, CoverageFile, CoverageIndex, ModuleKey, COVE
 /// Filename of the per-test outcome store within the cache dir.
 pub const FILE: &str = "incremental_outcomes.json";
 
-const SCHEMA: u32 = 6;
+// Schema 7 moves docs and repo files out of `config_fp` into `meta_hashes`
+// and adds `inputs`: a schema-6 fingerprint folds them, so it reads as absent
+// (one full run).
+const SCHEMA: u32 = 7;
 
 /// Config files whose change invalidates the whole skip decision: markers,
 /// addopts, and coverage config aren't reflected in per-test coverage, so a
@@ -133,6 +136,93 @@ struct Outcomes {
     /// [`ConfigState::index_cov_cwd`] of the recorded run.
     #[serde(default)]
     index_cov_cwd: Option<String>,
+    /// What the project's tests were seen to read, list and spawn (see
+    /// [`RecordedInputs`]). `None` until a run that ran every green test
+    /// recorded it; later runs add to it.
+    #[serde(default)]
+    inputs: Option<RecordedInputs>,
+    /// [`ConfigState::meta`] of the recorded run.
+    #[serde(default)]
+    meta_hashes: HashMap<String, String>,
+}
+
+/// What an `--incremental` run's tests were seen to read that coverage can't
+/// measure (`rstest_worker._internal.inputs`), kept across runs: it decides
+/// whether a change to a docs or repo file can re-run fewer than all tests
+/// ([`RecordedInputs::unread`], [`RecordedInputs::unlisted`]). Paths are relative to the
+/// project root, `/`-separated (`""` is the root itself). Only ever grows,
+/// since a cached test reads nothing in the run that skipped it.
+// ponytail: grows until the store is rebuilt; prune on a full run if a stale
+// read keeps a docs file in the fingerprint.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RecordedInputs {
+    #[serde(default)]
+    reads: std::collections::BTreeSet<String>,
+    #[serde(default)]
+    dirs: std::collections::BTreeSet<String>,
+    /// Green tests that spawned a process in their call phase: they depend on
+    /// every file in [`ConfigState::meta`].
+    #[serde(default)]
+    spawners: std::collections::BTreeSet<String>,
+    /// A process was spawned outside a test's call phase (a fixture starting
+    /// a server, a plugin): it may read anything for any test.
+    #[serde(default)]
+    spawned_outside: bool,
+}
+
+impl RecordedInputs {
+    /// Whether no test could have seen an edit to docs or repo file `rel`,
+    /// so it re-runs only [`RecordedInputs::spawners`]: nothing opened it and
+    /// no process ran outside a test's call that might have.
+    fn unread(&self, rel: &str) -> bool {
+        !self.spawned_outside && !self.reads.contains(rel)
+    }
+
+    /// [`RecordedInputs::unread`] for a file added or removed: also no test
+    /// listed a directory above it (a listing sees names, so a new file in a
+    /// new subdirectory shows up as a new name somewhere up the tree).
+    fn unlisted(&self, rel: &str) -> bool {
+        self.unread(rel)
+            && !Path::new(rel)
+                .ancestors()
+                .skip(1)
+                .any(|d| self.dirs.contains(&d.to_string_lossy().replace('\\', "/")))
+    }
+}
+
+/// Documentation and repository metadata: the tracked non-Python files that
+/// are rarely test inputs, and that most commits touch (a changelog entry, a
+/// CI workflow). Lockfiles and requirements stay out: they are dependencies.
+fn is_docs_or_meta(rel: &str) -> bool {
+    let p = Path::new(rel);
+    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let first = p
+        .components()
+        .next()
+        .and_then(|c| c.as_os_str().to_str())
+        .unwrap_or("");
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if name.starts_with("requirements") {
+        return false;
+    }
+    matches!(first, ".github" | ".gitlab" | ".circleci")
+        || matches!(
+            name,
+            ".pre-commit-config.yaml"
+                | ".readthedocs.yaml"
+                | ".readthedocs.yml"
+                | "codecov.yml"
+                | ".codecov.yml"
+                | ".gitignore"
+                | ".gitattributes"
+                | ".git-blame-ignore-revs"
+                | ".mailmap"
+        )
+        || matches!(ext, "md" | "rst" | "txt" | "adoc")
+        || matches!(
+            first,
+            "docs" | "doc" | "changelog.d" | "changes" | "newsfragments"
+        ) && p.components().count() > 1
 }
 
 /// The recorded green baseline: which tests passed and the content hashes of
@@ -152,6 +242,10 @@ pub struct Baseline {
     pub test_imports: HashMap<String, Vec<String>>,
     /// How each closure file was hashed (see [`Outcomes::import_keep`]).
     pub import_keep: HashMap<String, ModuleHash>,
+    /// [`ConfigState::meta`] at record time.
+    pub meta_hashes: HashMap<String, String>,
+    /// What the tests were seen to read (see [`RecordedInputs`]).
+    pub inputs: Option<RecordedInputs>,
 }
 
 /// How an import-closure file's module-level hash was taken (its value is in
@@ -190,6 +284,10 @@ pub struct ConfigState {
     /// such as `--cov=.` from there. `None` = unknown (an older record): the
     /// current run's cwd stands in.
     pub index_cov_cwd: Option<String>,
+    /// Tracked docs and repo files ([`is_docs_or_meta`]), kept out of `fp`:
+    /// relpath -> content id. [`skippable_now`] decides what a change to them
+    /// re-runs (see [`RecordedInputs::unread`]).
+    pub meta: HashMap<String, String>,
 }
 
 /// Hash the current content of the project's config files (order-stable), so a
@@ -245,12 +343,21 @@ pub fn config_state(scope: &Path, cov: &CovScope) -> ConfigState {
         h.update(rel.as_bytes());
         h.update(id.as_bytes());
     }
-    for (rel, id) in tracked_data_ids(scope) {
+    // Docs and repo files are checked one by one instead (ConfigState::meta).
+    // A symlink is resolved in the worker's record, so its own path never
+    // shows up as read: it always folds.
+    let mut meta = HashMap::new();
+    for (rel, id, linked) in tracked_data_ids(scope) {
+        if !linked && is_docs_or_meta(&rel) {
+            meta.insert(rel, id);
+            continue;
+        }
         h.update(b"data:");
         h.update(rel.as_bytes());
         h.update(id.as_bytes());
     }
     ConfigState {
+        meta,
         fp: crate::incremental::hex_encode(&h.finalize()),
         test_named,
         index_cov_args: None,
@@ -266,7 +373,7 @@ pub fn config_state(scope: &Path, cov: &CovScope) -> ConfigState {
 /// and report outputs land, and folding those would bust every run. Cheap: a
 /// clean tracked file reuses its index blob id ([`git_blob_ids`]). Empty outside
 /// a git checkout (the documented gap) or on any git failure.
-fn tracked_data_ids(scope: &Path) -> Vec<(String, String)> {
+fn tracked_data_ids(scope: &Path) -> Vec<(String, String, bool)> {
     let Some(out) = git_in(scope, &["ls-files", "-z"], None) else {
         return Vec::new();
     };
@@ -290,7 +397,13 @@ fn tracked_data_ids(scope: &Path) -> Vec<(String, String)> {
         }
         paths.push(abs);
     }
-    let mut ids = content_ids(scope, &paths, &linked);
+    let mut ids: Vec<(String, String, bool)> = content_ids(scope, &paths, &linked)
+        .into_iter()
+        .map(|(rel, id)| {
+            let is_link = linked.contains(&scope.join(&rel));
+            (rel, id, is_link)
+        })
+        .collect();
     ids.sort();
     ids
 }
@@ -575,6 +688,8 @@ pub fn load(scope: &Path, config_fp: &str) -> Baseline {
             import_hashes: o.import_hashes,
             test_imports: o.test_imports,
             import_keep: o.import_keep,
+            meta_hashes: o.meta_hashes,
+            inputs: o.inputs,
         })
         .unwrap_or_default()
 }
@@ -636,6 +751,7 @@ pub fn record(
     mut lines: HashMap<String, u64>,
     ran: &HashSet<String>,
     python: Option<&Path>,
+    seen: &crate::reporting::report::SeenInputs,
 ) {
     let mut test_file_hashes = test_file_hashes(&green);
     let prev_store = read_outcomes(scope);
@@ -691,7 +807,18 @@ pub fn record(
         &shared,
         prev_store.as_ref(),
     );
+    let inputs = next_inputs(
+        prev_store
+            .as_ref()
+            .filter(|o| o.schema == SCHEMA)
+            .and_then(|o| o.inputs.as_ref()),
+        seen,
+        &green,
+        ran,
+    );
     let doc = Outcomes {
+        inputs,
+        meta_hashes: config.meta.clone(),
         schema: SCHEMA,
         config_fp: config.fp.clone(),
         green,
@@ -707,6 +834,39 @@ pub fn record(
     if let Ok(bytes) = serde_json::to_vec(&doc) {
         let _ = cache::write_atomic(&cache::file_in(scope, FILE), &bytes);
     }
+}
+
+/// The [`RecordedInputs`] to store: this run's observations (`seen`, absolute
+/// paths, placed against the project root) added to the previous record's.
+/// With no previous record, this run's alone are trusted only when every
+/// green test ran in it: a cached test read nothing this run. Spawners are
+/// kept while green (a failing one re-runs anyway, and records itself again
+/// when it passes).
+fn next_inputs(
+    prev: Option<&RecordedInputs>,
+    seen: &crate::reporting::report::SeenInputs,
+    green: &HashSet<String>,
+    ran: &HashSet<String>,
+) -> Option<RecordedInputs> {
+    let mut out = match prev {
+        Some(p) => p.clone(),
+        None if green.iter().all(|id| ran.contains(id)) => RecordedInputs::default(),
+        None => return None,
+    };
+    let root = cache::base_dir();
+    let root = root.canonicalize().unwrap_or(root);
+    let rel = |abs: &String| {
+        Path::new(abs)
+            .strip_prefix(&root)
+            .ok()
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+    };
+    out.reads.extend(seen.reads.iter().filter_map(rel));
+    out.dirs.extend(seen.dirs.iter().filter_map(rel));
+    out.spawners.extend(seen.spawners.iter().cloned());
+    out.spawners.retain(|id| green.contains(id));
+    out.spawned_outside |= seen.spawned_outside;
+    Some(out)
 }
 
 /// Each test file's import closure ([`crate::select::import_closures`] over
@@ -1358,7 +1518,7 @@ pub fn skippable_now(
         })
         .collect();
     let changed = python.map_or_else(HashMap::new, |py| module_hashes(py, &asks));
-    skippable_keyed(
+    let mut skip = skippable_keyed(
         index,
         baseline,
         |rel| match whole.get(rel) {
@@ -1367,7 +1527,34 @@ pub fn skippable_now(
         },
         |rel| now.get(rel).cloned().flatten(),
         &changed,
-    )
+    );
+    // Docs and repo files changed since the record: an edit no test could
+    // have read, or an addition or removal no test could have read or listed,
+    // re-runs only the tests that spawned a process; anything else, or a
+    // change with nothing recorded, re-runs every test.
+    let (now, then) = (&config.meta, &baseline.meta_hashes);
+    let edited: Vec<&String> = now
+        .iter()
+        .filter(|(f, id)| then.get(*f).is_some_and(|old| old != *id))
+        .map(|(f, _)| f)
+        .collect();
+    let added_or_removed: Vec<&String> = now
+        .keys()
+        .filter(|f| !then.contains_key(*f))
+        .chain(then.keys().filter(|f| !now.contains_key(*f)))
+        .collect();
+    if !edited.is_empty() || !added_or_removed.is_empty() {
+        match &baseline.inputs {
+            Some(seen)
+                if edited.iter().all(|f| seen.unread(f))
+                    && added_or_removed.iter().all(|f| seen.unlisted(f)) =>
+            {
+                skip.retain(|id| !seen.spawners.contains(id));
+            }
+            _ => skip.clear(),
+        }
+    }
+    skip
 }
 
 /// Whether an unmeasured test-NAMED file recorded last run has changed (edited

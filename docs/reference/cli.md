@@ -489,6 +489,14 @@ count as passed and carry `"cached": true` in
   disables skipping for that run. Untracked and ignored files are not watched,
   and outside a git checkout no non-Python file is: after editing a data file
   there, do one run without `--incremental`.
+- Documentation and repository files (`*.md`, `*.rst`, `*.txt`, `docs/`,
+  `changelog.d/`, `.github/`, `.pre-commit-config.yaml`, `.gitignore`, and
+  similar) are the exception once a run has seen what the tests read: a
+  change to one that no test process opened, and that sits under no
+  directory a test listed, re-runs only the tests that started a process,
+  which could have read it. If anything outside a test's own call (a
+  fixture, a plugin) started a process, such a change disables skipping
+  again. What a C extension reads without Python's `open` is not seen.
 - Other gaps: a dynamically imported module, or a script a test runs in a
   subprocess, is invisible to both coverage and the import scan.
 - Root and subdirectory runs share the rootdir's records, and a partial run

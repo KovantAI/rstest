@@ -849,6 +849,118 @@ def gate_incremental_follow_up_moves_lines(g, args, binary):
     )
 
 
+def gate_incremental_docs_and_repo_files(g, args, binary):
+    """Docs and repo metadata no test reads stay out of the config
+    fingerprint: editing a changelog or a CI workflow reruns no test that
+    could not have read it. A doc a test opens, a doc added under a directory
+    a test lists, and any doc a test that spawns a process might read still
+    rerun the tests that need them."""
+    print("== incremental: docs and repo files ==")
+    sp = g.tmp / "incrdocs"
+    g.write("incrdocs/CHANGELOG.md", "# Changelog\n")
+    g.write("incrdocs/.github/workflows/ci.yml", "on: push\n")
+    g.write("incrdocs/docs/guide.md", "hello\n")
+    g.write("incrdocs/examples/one.md", "x\n")
+    g.write("incrdocs/tests/test_plain.py", "def test_plain():\n    assert True\n")
+    g.write(
+        "incrdocs/tests/test_reads.py",
+        "import pathlib\n"
+        "ROOT = pathlib.Path(__file__).parent.parent\n"
+        "def test_reads_guide():\n"
+        "    assert (ROOT / 'docs' / 'guide.md').read_text() == 'hello\\n'\n"
+        "def test_counts_examples():\n"
+        "    assert len(list((ROOT / 'examples').glob('*.md'))) == 1\n",
+    )
+    g.write(
+        "incrdocs/tests/test_spawns.py",
+        "import pathlib, subprocess, sys\n"
+        "ROOT = pathlib.Path(__file__).parent.parent\n"
+        "def test_spawns():\n"
+        "    out = subprocess.run([sys.executable, '-c', 'import sys; "
+        "print(open(sys.argv[1]).read())', str(ROOT / 'CHANGELOG.md')],\n"
+        "                         capture_output=True, text=True).stdout\n"
+        "    assert 'BROKEN' not in out\n",
+    )
+    g.write("incrdocs/.gitignore", ".rstest_cache/\n.pytest_cache/\n__pycache__/\n.coverage*\n")
+    git_init_commit(sp, "base")
+    env = {"PYTHONPATH": str(sp)}
+    cov = ["--cov=.", "--cov-context=test", "--cov-report="]
+
+    def run():
+        for stale in sp.glob(".coverage*"):
+            stale.unlink()
+        return g.run("tests", "-n", "2", *cov, "--incremental", cwd=sp, env_extra=env)
+
+    def commit(msg):
+        git(sp, "add", "-A")
+        git_commit(sp, msg)
+
+    # The first run records what the tests read.
+    run()
+    r = run()
+    check(
+        "incremental docs: unchanged suite is all cached",
+        r.returncode == 0 and "4 of 4 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+
+    g.write("incrdocs/.github/workflows/ci.yml", "on: [push, pull_request]\n")
+    commit("ci")
+    r = run()
+    check(
+        "incremental docs: a CI workflow edit reruns only the test that spawns a process",
+        r.returncode == 0 and "3 of 4 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-300:]}",
+    )
+
+    g.write("incrdocs/docs/guide.md", "changed\n")
+    commit("guide")
+    r = run()
+    check(
+        "incremental docs: editing a doc a test reads reruns it",
+        r.returncode == 1 and "test_reads_guide" in r.stdout and "1 failed" in r.stdout,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-400:]}",
+    )
+    g.write("incrdocs/docs/guide.md", "hello\n")
+    commit("guide back")
+    run()
+
+    # A listing sees names: editing a listed file's content is not seen.
+    g.write("incrdocs/examples/one.md", "edited\n")
+    commit("example edit")
+    r = run()
+    check(
+        "incremental docs: editing a doc in a directory a test lists reruns only the spawner",
+        r.returncode == 0 and "3 of 4 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-400:]}",
+    )
+
+    g.write("incrdocs/examples/two.md", "y\n")
+    commit("example")
+    r = run()
+    check(
+        "incremental docs: adding a doc under a directory a test lists reruns it",
+        r.returncode == 1 and "test_counts_examples" in r.stdout and "1 failed" in r.stdout,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-400:]}",
+    )
+    (sp / "examples" / "two.md").unlink()
+    commit("example back")
+    run()
+    run()
+
+    g.write("incrdocs/CHANGELOG.md", "# Changelog\nBROKEN\n")
+    commit("changelog")
+    r = run()
+    check(
+        "incremental docs: a changelog edit reruns only the test that spawns a process",
+        r.returncode == 1
+        and "test_spawns" in r.stdout
+        and "1 failed" in r.stdout
+        and "3 of 4 test(s) unchanged" in r.stderr,
+        f"rc={r.returncode} {r.stderr[-300:]} {r.stdout[-400:]}",
+    )
+
+
 def gate_incremental_import_time_and_data(g, args, binary):
     """Changes per-test coverage cannot see: import-time lines run under the
     empty coverage context (no test owns them), and a data file read by a test

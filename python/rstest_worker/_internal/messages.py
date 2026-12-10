@@ -54,6 +54,12 @@ class CauseInfo(TypedDict):
     at: str | None  # "path:line" of the deepest rootdir frame outside site-packages
 
 
+class InputsInfo(TypedDict, total=False):
+    reads: list[str]  # files under the rootdir opened in this process (absolute, real)
+    dirs: list[str]  # directories under the rootdir listed while a test ran (absolute, real)
+    spawn: str  # "call": this test spawned a process; "outside": spawned outside a call
+
+
 class _ReportRequired(TypedDict):
     nodeid: str
     when: str  # "setup" | "call" | "teardown"
@@ -77,6 +83,7 @@ class ReportPayload(_ReportRequired, total=False):
     skip_location: list[str | int | None]  # skip: [relpath, lineno|None] as pytest folds it
     cause: CauseInfo  # failed reports: what raised and where (grouping by cause)
     network: list[str]  # teardown: outbound destinations ("host:port") the test reached
+    inputs: InputsInfo  # teardown, --incremental: files read / dirs listed / spawns since last
     marker_timeout: float  # call: the test's @pytest.mark.timeout in seconds, when it has one
     no_rerun: bool  # failed: the flaky mark's only_rerun / rerun_except rule out a rerun
     subtest_desc: str  # subtest: its description as pytest prints it ("(i=1)")

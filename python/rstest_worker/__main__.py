@@ -42,6 +42,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     # Annotations only: the TypedDict schema costs ~2ms to import.
     from rstest_worker._internal import messages as m
+if __name__ == "__main__":
+    # --incremental's input tracking sees what the project reads at import
+    # too, so it starts before pytest and the project load (not in the
+    # multiprocessing children that re-run this file as __mp_main__).
+    from rstest_worker._internal import inputs
+
+    inputs.install()
 from rstest_worker._internal import protocol, runner_pytest
 
 

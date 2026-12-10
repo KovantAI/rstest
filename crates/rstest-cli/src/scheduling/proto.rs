@@ -66,6 +66,24 @@ pub enum Command {
     Shutdown,
 }
 
+/// What a worker saw the project read that coverage can't measure, for
+/// `--incremental` to decide which docs and repo files may leave the config
+/// fingerprint (`rstest_worker._internal.inputs`). Paths are absolute, with
+/// symlinks resolved, and under the worker's rootdir.
+#[derive(Debug, Default, Clone, Deserialize, Serialize, PartialEq)]
+pub struct Inputs {
+    /// Files opened in the worker process (at any time).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<String>,
+    /// Directories listed while a test ran.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dirs: Vec<String>,
+    /// `"call"`: this report's test spawned a process in its call phase;
+    /// `"outside"`: something did outside any test's call phase.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawn: Option<String>,
+}
+
 /// xdist-shaped per-phase test report (subset; grows toward the full
 /// `_report_to_json` schema as the vendored core lands).
 #[derive(Debug, Deserialize, Serialize)]
@@ -126,6 +144,10 @@ pub struct Report {
     /// (`host:port`, with the IP when resolved from a name) the test reached.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub network: Vec<String>,
+    /// Teardown report under `--incremental`: what the worker saw read,
+    /// listed or spawned since its previous report (see [`Inputs`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs: Option<Inputs>,
     /// Call report: the test's `@pytest.mark.timeout`, in seconds, when it
     /// has one (the doctor's TIMEOUTS section skips a test it covers).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -555,6 +577,7 @@ mod tests {
         // Replay journals stay lean: an empty list isn't written.
         let json = serde_json::to_value(Report {
             network: Vec::new(),
+            inputs: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -704,6 +727,7 @@ mod property {
                 xfail_reason: None,
                 skip_location: None,
                 network: Vec::new(),
+                inputs: None,
                 marker_timeout: None,
                 no_rerun: false,
                 subtest_desc: None,

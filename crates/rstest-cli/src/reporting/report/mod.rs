@@ -472,6 +472,20 @@ pub struct Run {
     /// Leak check: wide fixtures that leaked past their scope end, by
     /// (fixture, scope), summed over the workers: (threads, fds).
     pub fixture_leaks: BTreeMap<(String, String), (i64, i64)>,
+    /// `--incremental`: what the workers saw the project read, list and spawn
+    /// (see [`proto::Inputs`]), over the whole run.
+    pub inputs: SeenInputs,
+}
+
+/// [`proto::Inputs`] folded over every report of a run.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct SeenInputs {
+    pub reads: std::collections::BTreeSet<String>,
+    pub dirs: std::collections::BTreeSet<String>,
+    /// Tests that spawned a process in their call phase.
+    pub spawners: std::collections::BTreeSet<String>,
+    /// A process was spawned outside any test's call phase.
+    pub spawned_outside: bool,
 }
 
 /// A `pytest.exit(reason, returncode)` that stopped the run.
@@ -544,6 +558,18 @@ impl Run {
     }
 
     pub fn record(&mut self, worker: Option<usize>, r: proto::Report) {
+        if let Some(seen) = &r.inputs {
+            let into = &mut self.inputs;
+            into.reads.extend(seen.reads.iter().cloned());
+            into.dirs.extend(seen.dirs.iter().cloned());
+            match seen.spawn.as_deref() {
+                Some("call") => {
+                    into.spawners.insert(r.nodeid.clone());
+                }
+                Some(_) => into.spawned_outside = true,
+                None => {}
+            }
+        }
         if !r.network.is_empty() {
             // Each attempt (rerun) ships its own list: keep each host once.
             let dests = self.network.entry(r.nodeid.clone()).or_default();
@@ -1242,6 +1268,7 @@ mod tests {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
+            inputs: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -1630,6 +1657,7 @@ mod tests {
             subtest: true,
             crash: None,
             network: Vec::new(),
+            inputs: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -1919,6 +1947,7 @@ mod tests {
                 xfail_reason: None,
                 skip_location: None,
                 network: Vec::new(),
+                inputs: None,
                 marker_timeout: None,
                 no_rerun: false,
                 subtest_desc: None,
@@ -1949,6 +1978,7 @@ mod tests {
                 xfail_reason: None,
                 skip_location: None,
                 network: Vec::new(),
+                inputs: None,
                 marker_timeout: None,
                 no_rerun: false,
                 subtest_desc: None,
