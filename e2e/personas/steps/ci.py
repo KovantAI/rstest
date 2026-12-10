@@ -1147,3 +1147,15 @@ def _no_block_contains(world, glob, text):
     assert pages, f"{glob} matches no file"
     bad = [str(p.relative_to(REPO)) for p in pages for b in _doc_blocks(p) if text in b]
     assert not bad, f"{text!r} in a code block of: {', '.join(bad)}"
+
+
+@then("the action's metadata passes the Marketplace listing checks")
+def _action_marketplace_metadata(world):
+    # The Marketplace rejects a release whose name matches an existing action,
+    # user or org ("rstest" is a user) or whose description is 125+ characters.
+    text = (REPO / ".github/actions/rstest/action.yml").read_text()
+    name = re.search(r'^name:\s*"?([^"\n]*)"?\s*$', text, re.M).group(1)
+    block = re.search(r"^description:\s*>-?\n((?:  .*\n)+)", text, re.M).group(1)
+    description = " ".join(line.strip() for line in block.splitlines())
+    assert name.lower() not in {"rstest", "rstest-action"}, f"name {name!r} is taken"
+    assert len(description) < 125, f"description is {len(description)} characters"

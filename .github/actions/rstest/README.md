@@ -5,6 +5,12 @@ boilerplate baked in: uv-aware install, a persistent (correctly-keyed)
 `.rstest_cache`, `--changed` base-ref handling, and an optional fail-ratio gate
 for nondeterministic (real-LLM) suites.
 
+> [!NOTE]
+> This repository is a read-only copy, updated at each rstest release. The
+> action is developed in
+> [`KovantAI/rstest`](https://github.com/KovantAI/rstest/tree/main/.github/actions/rstest);
+> open issues and pull requests there.
+
 This action is a thin wrapper. It does **not** re-implement what the rstest CLI
 already does natively, it just wires it into GitHub Actions:
 
