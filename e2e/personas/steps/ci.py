@@ -133,8 +133,10 @@ def _run_pty(cmd, cwd, env, timeout=30):
             elif p.poll() is not None:
                 break
     finally:
+        # The child may have exited unreaped: macOS then fails killpg with EPERM.
         if p.poll() is None:
-            os.killpg(p.pid, signal.SIGKILL)
+            with contextlib.suppress(OSError):
+                os.killpg(p.pid, signal.SIGKILL)
         p.wait()
         os.close(m)
     return p.returncode, buf.decode("utf-8", "replace")
