@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import sys
+import time
 import warnings
 from types import SimpleNamespace
 from typing import Any
@@ -67,6 +68,13 @@ def _run_cmdline_main(config: Any, result: Any = 0) -> Any:
     except StopIteration as stop:
         return stop.value
     raise AssertionError("wrapper yielded twice")
+
+
+def _fd(**kw: Any) -> SimpleNamespace:
+    """A fake FixtureDef: the attributes the timing hook reads, plus `kw`."""
+    kw.setdefault("baseid", "")
+    kw.setdefault("addfinalizer", lambda fin: None)
+    return SimpleNamespace(**kw)
 
 
 def _xdist_config(**option: Any) -> SimpleNamespace:
@@ -789,7 +797,7 @@ def test_fixture_fingerprint_survives_deep_nesting():
 def test_fixture_setup_records_under_doctor(monkeypatch):
     monkeypatch.setenv("RSTEST_DOCTOR", "1")
     p = _plugin()
-    fd = SimpleNamespace(argname="db", scope="function")
+    fd = _fd(argname="db", scope="function")
     gen = p.pytest_fixture_setup(fd, request=None)
     assert next(gen) is None  # wrapper yields to the real setup
     with pytest.raises(StopIteration):
@@ -803,7 +811,7 @@ def test_fixture_setup_tracks_constant_value(monkeypatch):
     p = _plugin()
     # Two setups returning the SAME value (via cached_result) keep all_constant.
     for _ in range(2):
-        fd = SimpleNamespace(argname="cfg", scope="function", cached_result=(42, 0, None))
+        fd = _fd(argname="cfg", scope="function", cached_result=(42, 0, None))
         gen = p.pytest_fixture_setup(fd, request=None)
         next(gen)
         with pytest.raises(StopIteration):
@@ -813,7 +821,7 @@ def test_fixture_setup_tracks_constant_value(monkeypatch):
 
     # A differing value on the second call clears the flag.
     for val in (1, 2):
-        fd = SimpleNamespace(argname="rnd", scope="function", cached_result=(val, 0, None))
+        fd = _fd(argname="rnd", scope="function", cached_result=(val, 0, None))
         gen = p.pytest_fixture_setup(fd, request=None)
         next(gen)
         with pytest.raises(StopIteration):
@@ -835,9 +843,7 @@ def test_fixture_setup_yield_fixture_is_not_constant(monkeypatch):
     # work, so neither sync nor async generator fixtures are candidates.
     for name, func in (("sync", gen_fixture), ("async", agen_fixture)):
         for _ in range(2):
-            fd = SimpleNamespace(
-                argname=name, scope="function", func=func, cached_result=(42, 0, None)
-            )
+            fd = _fd(argname=name, scope="function", func=func, cached_result=(42, 0, None))
             gen = p.pytest_fixture_setup(fd, request=None)
             next(gen)
             with pytest.raises(StopIteration):
@@ -853,7 +859,7 @@ def test_fixture_setup_parametrize_pseudo_fixture_is_not_constant(monkeypatch):
     # `@pytest.mark.parametrize("backend", ["sqlite"])` is served by a synthetic
     # function-scoped fixturedef; same value every call, nothing to promote.
     for _ in range(2):
-        fd = SimpleNamespace(
+        fd = _fd(
             argname="backend",
             scope="function",
             func=get_direct_param_fixture_func,
@@ -881,9 +887,7 @@ def test_fixture_setup_addfinalizer_fixture_is_not_constant(monkeypatch):
     # `request.addfinalizer(rollback); return "ready"`: same value, but the
     # per-test teardown would become once-per-worker if promoted.
     for _ in range(2):
-        fd = SimpleNamespace(
-            argname="txn", scope="function", cached_result=("ready", 0, None), _finalizers=[]
-        )
+        fd = _fd(argname="txn", scope="function", cached_result=("ready", 0, None), _finalizers=[])
         _run_setup(p, fd, register_finalizer=True)
     assert p._fixtures[("txn", "function")][2] is False
 
@@ -893,7 +897,7 @@ def test_fixture_setup_without_new_finalizer_stays_constant(monkeypatch):
     p = _plugin()
     for _ in range(2):
         # pytest pre-registers its post-finalizer before the hook runs.
-        fd = SimpleNamespace(
+        fd = _fd(
             argname="cfg", scope="function", cached_result=("x", 0, None), _finalizers=[object()]
         )
         _run_setup(p, fd)
@@ -912,7 +916,7 @@ def test_fixture_setup_requires_session_scoped_dependencies(monkeypatch, dep_sco
     active = {} if dep_scope is None else {"dep": SimpleNamespace(scope=dep_scope)}
     request = SimpleNamespace(_fixture_defs=active)
     for _ in range(2):
-        fd = SimpleNamespace(
+        fd = _fd(
             argname="env",
             scope="function",
             argnames=("request", "dep"),
@@ -928,10 +932,8 @@ def test_fixture_setup_dynamic_narrower_dependency_taints_parent(monkeypatch):
     # `def cfg_name(request): request.getfixturevalue("tmp_path"); return "c.ini"`:
     # the nested setup runs while cfg_name's hook frame is open.
     for _ in range(2):
-        outer = SimpleNamespace(
-            argname="cfg_name", scope="function", cached_result=("c.ini", 0, None)
-        )
-        inner = SimpleNamespace(argname="tmp_path", scope="function", cached_result=("/t", 0, None))
+        outer = _fd(argname="cfg_name", scope="function", cached_result=("c.ini", 0, None))
+        inner = _fd(argname="tmp_path", scope="function", cached_result=("/t", 0, None))
         g_outer = p.pytest_fixture_setup(outer, request=None)
         next(g_outer)
         _run_setup(p, inner)
@@ -959,10 +961,10 @@ def test_fixture_setup_cached_dynamic_fetch_checks_scope(monkeypatch, dep_scope,
     # `def test(tmp_path, cfg_name)` with cfg_name calling
     # request.getfixturevalue("tmp_path"): tmp_path is already set up, so
     # pytest returns it from cache and no nested setup hook fires.
-    dep = SimpleNamespace(scope=dep_scope, cached_result=("/t", 0, None))
+    dep = _fd(scope=dep_scope, cached_result=("/t", 0, None))
     request = _FakeRequest({"dep": dep})
     for _ in range(2):
-        fd = SimpleNamespace(argname="cfg_name", scope="function", cached_result=("c.ini", 0, None))
+        fd = _fd(argname="cfg_name", scope="function", cached_result=("c.ini", 0, None))
         gen = p.pytest_fixture_setup(fd, request=request)
         next(gen)
         assert request.getfixturevalue("dep") == "/t"  # the fixture body's fetch
@@ -976,10 +978,8 @@ def test_fixture_setup_dynamic_session_dependency_keeps_parent(monkeypatch):
     monkeypatch.setenv("RSTEST_DOCTOR", "1")
     p = _plugin()
     for _ in range(2):
-        outer = SimpleNamespace(
-            argname="url", scope="function", cached_result=("http://x", 0, None)
-        )
-        inner = SimpleNamespace(argname="server", scope="session", cached_result=("x", 0, None))
+        outer = _fd(argname="url", scope="function", cached_result=("http://x", 0, None))
+        inner = _fd(argname="server", scope="session", cached_result=("x", 0, None))
         g_outer = p.pytest_fixture_setup(outer, request=None)
         next(g_outer)
         _run_setup(p, inner)
@@ -995,7 +995,7 @@ def test_fixture_setup_failed_setup_is_not_constant(monkeypatch):
     # an always-failing fixture must not look value-constant.
     for _ in range(2):
         exc = pytest.skip.Exception("no gpu")
-        fd = SimpleNamespace(argname="gpu", scope="function", cached_result=(None, 0, (exc, None)))
+        fd = _fd(argname="gpu", scope="function", cached_result=(None, 0, (exc, None)))
         gen = p.pytest_fixture_setup(fd, request=None)
         next(gen)
         with pytest.raises(StopIteration):
@@ -1005,7 +1005,7 @@ def test_fixture_setup_failed_setup_is_not_constant(monkeypatch):
 
 def test_fixture_setup_passthrough_without_doctor():
     p = _plugin()  # doctor off
-    fd = SimpleNamespace(argname="db", scope="function")
+    fd = _fd(argname="db", scope="function")
     gen = p.pytest_fixture_setup(fd, request=None)
     next(gen)
     with pytest.raises(StopIteration):
@@ -1016,7 +1016,7 @@ def test_fixture_setup_passthrough_without_doctor():
 def test_fixture_setup_ignores_request_fixture(monkeypatch):
     monkeypatch.setenv("RSTEST_DOCTOR", "1")
     p = _plugin()
-    fd = SimpleNamespace(argname="request", scope="function")
+    fd = _fd(argname="request", scope="function")
     gen = p.pytest_fixture_setup(fd, request=None)
     next(gen)
     with pytest.raises(StopIteration):
@@ -1686,28 +1686,79 @@ def _drive_fixture_setup(p, fd, request):
 
 
 def test_wider_scope_fixture_setups_are_costed_per_scope_node(monkeypatch):
-    clock = iter([10.0, 10.5, 20.0, 20.25, 30.0, 31.0, 40.0, 42.0, 50.0, 53.0])
+    # Each setup reads the clock twice for the per-fixture timing (outer) and
+    # twice for the scope cost (inner): start, start, end, end.
+    clock = iter(
+        [
+            t
+            for a, b in [(10.0, 10.5), (20.0, 20.25), (30.0, 31.0), (40.0, 42.0), (50.0, 53.0)]
+            for t in (a, a, b, b)
+        ]
+        # The function-scoped setup: per-fixture timing only.
+        + [60.0, 60.125]
+    )
     monkeypatch.setattr("time.perf_counter", lambda: next(clock))
     p = _plugin()  # doctor off: only wider scopes are timed
     mod = SimpleNamespace(node=SimpleNamespace(nodeid="t.py"))
-    _drive_fixture_setup(p, SimpleNamespace(argname="db", scope="module"), mod)
-    _drive_fixture_setup(p, SimpleNamespace(argname="db", scope="module"), mod)
-    _drive_fixture_setup(p, SimpleNamespace(argname="cfg", scope="class"), mod)
+    _drive_fixture_setup(p, _fd(argname="db", scope="module"), mod)
+    _drive_fixture_setup(p, _fd(argname="db", scope="module"), mod)
+    _drive_fixture_setup(p, _fd(argname="cfg", scope="class"), mod)
     sess = SimpleNamespace(node=SimpleNamespace(nodeid=""))
-    _drive_fixture_setup(p, SimpleNamespace(argname="env", scope="session"), sess)
+    _drive_fixture_setup(p, _fd(argname="env", scope="session"), sess)
     pkg = SimpleNamespace(node=SimpleNamespace(nodeid="tests/pkg"))
-    _drive_fixture_setup(p, SimpleNamespace(argname="srv", scope="package"), pkg)
-    # Not timed at all: function scope, and a scope with no node to charge.
-    _drive_fixture_setup(p, SimpleNamespace(argname="f", scope="function"), mod)
-    p._add_scope_cost(SimpleNamespace(argname="x", scope="module"), SimpleNamespace(), 1.0)
+    _drive_fixture_setup(p, _fd(argname="srv", scope="package"), pkg)
+    # No scope cost: function scope, and a scope with no node to charge
+    # (fixture_times still times `f`, below).
+    _drive_fixture_setup(p, _fd(argname="f", scope="function"), mod)
+    p._add_scope_cost(_fd(argname="x", scope="module"), SimpleNamespace(), 1.0)
     assert p._scope_costs == {
         "t.py": {"db": [2, 0.75], "cfg": [1, 1.0]},
         "": {"env": [1, 2.0]},
         "tests/pkg": {"srv": [1, 3.0]},
     }
     p.pytest_sessionfinish(session=SimpleNamespace(config=SimpleNamespace()), exitstatus=0)
+    # Every fixture, any scope, is timed for the run history.
+    times = [m for m in p._conn.sent if m[0] == "fixture_times"]
+    assert times == [
+        (
+            "fixture_times",
+            {
+                "fixtures": [
+                    {
+                        "fixture": "db",
+                        "scope": "module",
+                        "count": 2,
+                        "setup": 0.75,
+                        "teardown": 0.0,
+                    },
+                    {"fixture": "cfg", "scope": "class", "count": 1, "setup": 1.0, "teardown": 0.0},
+                    {
+                        "fixture": "env",
+                        "scope": "session",
+                        "count": 1,
+                        "setup": 2.0,
+                        "teardown": 0.0,
+                    },
+                    {
+                        "fixture": "srv",
+                        "scope": "package",
+                        "count": 1,
+                        "setup": 3.0,
+                        "teardown": 0.0,
+                    },
+                    {
+                        "fixture": "f",
+                        "scope": "function",
+                        "count": 1,
+                        "setup": 0.125,
+                        "teardown": 0.0,
+                    },
+                ]
+            },
+        )
+    ]
     # Two fixtures on one scope: setups counted by the most-set-up one.
-    assert p._conn.sent == [
+    assert [m for m in p._conn.sent if m[0] != "fixture_times"] == [
         (
             "scope_costs",
             {
@@ -1746,3 +1797,86 @@ def test_logreport_ships_no_rerun_and_cause_tags():
     p.pytest_runtest_logreport(mk_report("call", "failed", failed=True, longrepr="boom"))
     assert "no_rerun" not in p._conn.sent[-1][1]
     assert "cause" not in p._conn.sent[-1][1]
+
+
+def test_fixture_times_cover_teardown_and_ride_with_declared_fixtures(tmp_path, monkeypatch):
+    # A real session: setup and teardown are timed per `baseid::argname`, and
+    # each test's setup report lists the fixtures it declares.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "conftest.py").write_text(
+        "import time, pytest\n"
+        "@pytest.fixture(scope='module')\n"
+        "def db():\n"
+        "    time.sleep(0.05)\n"
+        "    yield 1\n"
+        "    time.sleep(0.1)\n"
+    )
+    (tmp_path / "sub" / "test_db.py").write_text(
+        "def test_a(db, tmp_path):\n    pass\ndef test_b(db):\n    pass\n"
+    )
+    p = _plugin()
+    rc = pytest.main(["-q", "-p", "no:cacheprovider", str(tmp_path / "sub")], plugins=[p])
+    assert rc == 0
+    times = next(payload for kind, payload in p._conn.sent if kind == "fixture_times")
+    db = next(f for f in times["fixtures"] if f["fixture"] == "sub::db")
+    assert db["scope"] == "module" and db["count"] == 1
+    assert db["setup"] >= 0.05 and db["teardown"] >= 0.1, db
+    setups = {
+        payload["nodeid"]: payload.get("fixtures")
+        for kind, payload in p._conn.sent
+        if kind == "report" and payload["when"] == "setup"
+    }
+    # The closure: what each test requests and what those request in turn.
+    assert set(setups["sub/test_db.py::test_a"]) == {"sub::db", "tmp_path", "tmp_path_factory"}
+    assert setups["sub/test_db.py::test_b"] == ["sub::db"]
+
+
+def test_doctor_bookkeeping_stays_out_of_fixture_times(tmp_path, monkeypatch):
+    # Under --doctor the worker fingerprints each function fixture's value:
+    # that time is the doctor's, not the fixture's setup.
+    monkeypatch.setenv("RSTEST_DOCTOR", "1")
+    monkeypatch.chdir(tmp_path)
+
+    def slow_fingerprint(value):
+        time.sleep(0.2)
+        return "fp"
+
+    monkeypatch.setattr(stream, "_fixture_fingerprint", slow_fingerprint)
+    (tmp_path / "test_cfg.py").write_text(
+        "import pytest\n@pytest.fixture\ndef cfg():\n    return 1\ndef test_a(cfg):\n    pass\n"
+    )
+    p = _plugin()
+    rc = pytest.main(["-q", "-p", "no:cacheprovider", str(tmp_path)], plugins=[p])
+    assert rc == 0
+    times = next(payload for kind, payload in p._conn.sent if kind == "fixture_times")
+    cfg = next(f for f in times["fixtures"] if f["fixture"] == "test_cfg.py::cfg")
+    assert cfg["count"] == 1
+    assert cfg["setup"] < 0.1, cfg
+
+
+def test_parametrize_args_are_not_fixtures(tmp_path, monkeypatch):
+    # The synthetic fixturedef behind a parametrize arg is neither timed nor
+    # listed among the test's declared fixtures.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "test_p.py").write_text(
+        "import pytest\n"
+        "@pytest.fixture\n"
+        "def db():\n"
+        "    return 1\n"
+        "@pytest.mark.parametrize('backend', ['a', 'b'])\n"
+        "def test_a(db, backend):\n    pass\n"
+        "def test_none():\n    pass\n"
+    )
+    p = _plugin()
+    rc = pytest.main(["-q", "-p", "no:cacheprovider", str(tmp_path)], plugins=[p])
+    assert rc == 0
+    times = next(payload for kind, payload in p._conn.sent if kind == "fixture_times")
+    assert [f["fixture"] for f in times["fixtures"]] == ["test_p.py::db"]
+    setups = [
+        payload.get("fixtures")
+        for kind, payload in p._conn.sent
+        if kind == "report" and payload["when"] == "setup"
+    ]
+    # A test declaring none says so (`[]`), so its old entry is dropped.
+    assert setups == [["test_p.py::db"], ["test_p.py::db"], []]

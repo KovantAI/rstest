@@ -1238,6 +1238,7 @@ mod tests {
                     xfail_reason: None,
                     skip_location: None,
                     network: Vec::new(),
+                    fixtures: None,
                     marker_timeout: None,
                     no_rerun: false,
                     subtest_desc: None,
@@ -1278,6 +1279,7 @@ mod tests {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
+            fixtures: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -1301,6 +1303,7 @@ mod tests {
                 epoch: seq,
                 commit: None,
                 env: String::new(),
+                fixtures: Vec::new(),
             });
         }
         for (id, runs) in tests {

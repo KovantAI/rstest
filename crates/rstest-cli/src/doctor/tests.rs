@@ -51,6 +51,7 @@ fn record_leak(
             .map(Into::into),
         skip_location: None,
         network: Vec::new(),
+        fixtures: None,
         marker_timeout: None,
         no_rerun: false,
         subtest_desc: None,
@@ -327,6 +328,7 @@ fn record_phases(run: &mut Run, nodeid: &str, worker: usize, phases: [(f64, f64)
                 xfail_reason: None,
                 skip_location: None,
                 network: Vec::new(),
+                fixtures: None,
                 marker_timeout: None,
                 no_rerun: false,
                 subtest_desc: None,
@@ -703,6 +705,7 @@ fn a_skipped_test_is_not_a_coverer() {
                 xfail_reason: None,
                 skip_location: None,
                 network: Vec::new(),
+                fixtures: None,
                 marker_timeout: None,
                 no_rerun: false,
                 subtest_desc: None,
@@ -755,9 +758,25 @@ fn fstat(name: &str, count: u64, total: f64, constant: bool, redundant: f64) -> 
     }
 }
 
+/// A run that timed each `(name, count, setup)` function fixture.
+fn timed(fixtures: &[(&str, u64, f64)]) -> Run {
+    let mut run = Run::default();
+    for (name, count, setup) in fixtures {
+        run.fixture_times.insert(
+            (name.to_string(), "function".into()),
+            crate::reporting::report::FixtureTotals {
+                count: *count,
+                setup: *setup,
+                teardown: 0.0,
+            },
+        );
+    }
+    run
+}
+
 #[test]
 fn scope_promotion_projects_largest_per_worker_saving() {
-    let run = Run::default();
+    let run = timed(&[("cfg", 40, 4.0)]);
     // Merged stat: the busiest session skipped 1.1s of repeat setup.
     let fixtures = vec![fstat("cfg", 40, 4.0, true, 1.1)];
     let r = analyze(&run, &fixtures, 10.0, 0.0, false, 4, None);
@@ -768,7 +787,7 @@ fn scope_promotion_projects_largest_per_worker_saving() {
 
 #[test]
 fn non_constant_and_unrepeated_fixtures_project_no_saving() {
-    let run = Run::default();
+    let run = timed(&[("varies", 40, 4.0), ("once_each", 5, 5.0)]);
     let fixtures = vec![
         // Value varied in some session => never a candidate.
         fstat("varies", 40, 4.0, false, 0.0),
@@ -781,6 +800,32 @@ fn non_constant_and_unrepeated_fixtures_project_no_saving() {
         assert_eq!(f.projected_saving_seconds, 0.0, "{}", f.name);
         assert!(!f.constant, "{}", f.name);
     }
+}
+
+#[test]
+fn fixture_rows_come_from_every_run_timing_keyed_by_definition() {
+    // Two `db` fixtures from different conftests stay apart; the advisor's
+    // verdict lands on the one it was measured for; teardown counts toward
+    // the ranking.
+    let mut run = timed(&[("tests/a::db", 2, 0.5), ("tests/b::db", 2, 1.0)]);
+    run.fixture_times
+        .get_mut(&("tests/a::db".into(), "function".into()))
+        .unwrap()
+        .teardown = 2.0;
+    let fixtures = vec![fstat("tests/b::db", 2, 1.0, true, 0.5)];
+    let r = analyze(&run, &fixtures, 10.0, 0.0, false, 1, None);
+    let names: Vec<&str> = r.fixtures.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["tests/a::db", "tests/b::db"],
+        "ranked by setup + teardown"
+    );
+    assert_eq!(r.fixtures[0].teardown_seconds, 2.0);
+    assert!(!r.fixtures[0].constant);
+    assert!(r.fixtures[1].constant);
+    // The advisor alone (no timing) adds no row.
+    let r = analyze(&Run::default(), &fixtures, 10.0, 0.0, false, 1, None);
+    assert!(r.fixtures.is_empty());
 }
 
 #[test]
@@ -918,6 +963,7 @@ pub(crate) mod testutil {
                     scope: "session".into(),
                     count: 4,
                     total_seconds: 6.1,
+                    teardown_seconds: 1.2,
                     constant: false,
                     projected_saving_seconds: 0.0,
                 },
@@ -926,6 +972,7 @@ pub(crate) mod testutil {
                     scope: "function".into(),
                     count: 40,
                     total_seconds: 4.0,
+                    teardown_seconds: 0.0,
                     constant: true,
                     projected_saving_seconds: 0.9,
                 },
@@ -978,6 +1025,15 @@ pub(crate) mod testutil {
                     newer_median: 0.7,
                     runs: 30,
                 }],
+                drifting_fixtures: 1,
+                fixtures: vec![DriftFixture {
+                    fixture: "tests::db".into(),
+                    scope: "session".into(),
+                    older_median: 0.3,
+                    middle_median: 0.45,
+                    newer_median: 0.9,
+                    runs: 12,
+                }],
             }),
             network: Some(NetworkAccess {
                 tests_with_network: 1,
@@ -1014,6 +1070,7 @@ pub(crate) mod testutil {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
+            fixtures: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -1043,6 +1100,7 @@ mod timeout_tests {
                 epoch: seq,
                 commit: None,
                 env: String::new(),
+                fixtures: Vec::new(),
             });
         }
         for (id, secs, runs) in tests {
@@ -1096,6 +1154,7 @@ mod timeout_tests {
                 epoch: seq,
                 commit: None,
                 env: String::new(),
+                fixtures: Vec::new(),
             });
             for (id, secs) in [
                 ("t.py::creep", 0.4 + 0.05 * seq as f32),
@@ -1118,6 +1177,46 @@ mod timeout_tests {
         assert_eq!(d.tests[0].nodeid, "t.py::creep");
         assert_eq!(d.tests[0].runs, 12);
         assert!(drift(&run, &History::default()).is_none());
+    }
+
+    #[test]
+    fn drift_lists_fixtures_set_up_in_this_run_by_time_per_setup() {
+        use crate::reporting::history::FixtureTiming;
+        use crate::reporting::report::FixtureTotals;
+        let mut h = History::default();
+        for seq in 0..12u64 {
+            let fx = |id: &str, count: u32, setup: f32| FixtureTiming {
+                id: id.into(),
+                scope: "function".into(),
+                count,
+                setup,
+                teardown: 0.0,
+            };
+            h.runs.push(RunMeta {
+                seq,
+                id: format!("r{seq}"),
+                epoch: seq,
+                commit: None,
+                env: String::new(),
+                // `db` creeps per setup; `busy` only ran for more tests
+                // (count grows with the total), so per setup it is flat.
+                fixtures: vec![
+                    fx("t::db", 4, 4.0 * (0.4 + 0.05 * seq as f32)),
+                    fx("t::busy", 1 + seq as u32, 0.5 * (1 + seq) as f32),
+                    fx("t::gone", 1, 0.1 + 0.2 * seq as f32),
+                ],
+            });
+        }
+        let mut run = Run::default();
+        for id in ["t::db", "t::busy"] {
+            run.fixture_times
+                .insert((id.into(), "function".into()), FixtureTotals::default());
+        }
+        let d = drift(&run, &h).unwrap();
+        assert_eq!(d.drifting_tests, 0);
+        assert_eq!(d.drifting_fixtures, 1);
+        assert_eq!(d.fixtures[0].fixture, "t::db");
+        assert_eq!(d.fixtures[0].runs, 12);
     }
 
     #[test]
@@ -1224,6 +1323,7 @@ mod timeout_tests {
                 xfail_reason: None,
                 skip_location: None,
                 network: Vec::new(),
+                fixtures: None,
                 marker_timeout: Some(marker),
                 no_rerun: false,
                 subtest_desc: None,

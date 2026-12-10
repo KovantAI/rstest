@@ -67,6 +67,7 @@ class ReportPayload(_ReportRequired, total=False):
     lineno: int  # 0-based source line
     cpu: float  # doctor/stream mode: phase CPU time (self + reaped children)
     wide_setup: float  # setup: seconds of session/package/module/class fixture setup in it
+    fixtures: list[str]  # setup: the test's declared fixtures (baseid::argname), [] for none
     thread_delta: int  # leak-check: threads the test created, alive after teardown
     fd_delta: int  # leak-check: fds the test opened, still open after teardown
     xleak: str  # leak-check: the @pytest.mark.xleak reason covering this leak (or stale)
@@ -193,6 +194,18 @@ class DoctorFixturesPayload(TypedDict):
     fixtures: list[FixtureStat]
 
 
+class FixtureTime(TypedDict):
+    fixture: str  # baseid::argname (bare argname for a plugin or root-conftest fixture)
+    scope: str
+    count: int  # setups in this worker session
+    setup: float  # seconds, summed over the setups
+    teardown: float  # seconds, summed over the teardowns that ran
+
+
+class FixtureTimesPayload(TypedDict):
+    fixtures: list[FixtureTime]
+
+
 class ScopeCost(TypedDict):
     key: str  # nodeid of the scope the fixtures were set up for ("" = session)
     total: float  # setup seconds of its session/package/module/class-scoped fixtures
@@ -252,6 +265,7 @@ EventKind = Literal[
     "collect_skip",
     "lf_recollected",
     "doctor_fixtures",
+    "fixture_times",
     "scope_costs",
     "fixture_leaks",
     "warnings",

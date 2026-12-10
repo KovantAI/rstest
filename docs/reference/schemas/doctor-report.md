@@ -54,8 +54,23 @@ Slow creep: a test whose median call time rose from the older third of its recor
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `drifting_fixtures` | integer | yes | Fixtures set up in this run that drift, per setup. |
 | `drifting_tests` | integer | yes | Tests in this run that drift. |
+| `fixtures` | array of DriftFixture | yes | The largest fixture rises, worst first (top 10). |
 | `tests` | array of DriftTest | yes | The largest rises, worst first (top 10). |
+
+### DriftFixture
+
+A fixture whose time per setup (setup and teardown) rose across the runs that set it up, like [`DriftTest`].
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `fixture` | string | yes | The fixture: `baseid::argname`, or the bare argname for a plugin or root-conftest fixture. |
+| `middle_median` | number | yes | Median over the middle third. |
+| `newer_median` | number | yes | Median over the newest third. |
+| `older_median` | number | yes | Median seconds per setup (setup and teardown) over the oldest third of the runs that set it up. |
+| `runs` | integer | yes | Runs the medians come from. |
+| `scope` | string | yes | Its scope. |
 
 ### DriftTest
 
@@ -81,10 +96,11 @@ Slow creep: a test whose median call time rose from the older third of its recor
 |---|---|---|---|
 | `constant` | boolean | no | Scope-promotion advisor: a function-scoped fixture that produced the same immutable builtin value on every call in every worker, with no per-test teardown or narrower-scoped inputs (checked worker-side), a candidate for `@pytest.fixture(scope="session")`. |
 | `count` | integer | yes | Setups across all workers. |
-| `name` | string | yes | Fixture name. |
+| `name` | string | yes | The fixture: `baseid::argname` (`tests::db` is `db` from `tests/conftest.py`), or the bare argname for a plugin or root-conftest fixture, so same-named fixtures from two conftests stay apart. |
 | `projected_saving_seconds` | number | no | Projected wall-time saved by promoting this candidate to session scope: the largest per-worker-session `(calls - 1) * mean_setup`, i.e. the redundant re-setups removed on the worker that benefits most. 0 unless `constant`. |
 | `scope` | string | yes | pytest scope: `function`, `class`, `module`, `package` or `session`. |
-| `total_seconds` | number | yes | Setup time summed across all workers, in seconds. |
+| `teardown_seconds` | number | yes | Teardown time summed across all workers, in seconds. |
+| `total_seconds` | number | yes | Setup time summed across all workers, in seconds. Includes fixtures it fetched with `request.getfixturevalue`. |
 
 ### FixtureGrouping
 

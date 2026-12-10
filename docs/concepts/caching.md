@@ -56,9 +56,12 @@ rstest keeps two caches in your project, its own `.rstest_cache/` and pytest's `
   delete, persisted the same way as `durations.json`.
 - `history.msgpack`: each test's last runs (default 50, set with
   `RSTEST_HISTORY_RUNS`): outcome, call and setup time, plus the run's commit
-  (`<sha>-dirty` when the tree had uncommitted changes). Read by
+  (`<sha>-dirty` when the tree had uncommitted changes) and every fixture the
+  run set up, with its setups and their setup and teardown time. Read by
   [`rstest explain`](../reference/cli-commands.md#explain) for the outcome
-  strip, the duration spread and the commit a test started failing at, and
+  strip, the duration spread, the commit a test started failing at and its
+  fixtures' times, by [`rstest report`](../reference/cli-commands.md#report)
+  and the doctor's [DURATION DRIFT](../guides/doctor.md#duration-drift), and
   at the start of every run by
   [`--auto-quarantine`](../reference/cli.md#-auto-quarantinen) to find the
   tests that keep flipping. Deleting it empties the auto-quarantine set. Runs
@@ -67,6 +70,12 @@ rstest keeps two caches in your project, its own `.rstest_cache/` and pytest's `
   `--cache-pull` (each pushed run carries its own entries; see
   [Shared cache](#shared-cache-backend)). Safe to delete. For its size on a
   large suite, see [History size](#history-size).
+- `fixture_uses.json`: the fixtures each test declares (its fixture closure,
+  autouse included), from the last run it ran in, so
+  [`rstest explain`](../reference/cli-commands.md#explain) can show that
+  test's fixture times. Fixture names are stored once and tests point at them.
+  Written by every run that ran tests; local only (not pushed or pulled).
+  Safe to delete: `explain` then shows no fixtures until the tests run again.
 - `report.html`: the history dashboard [`rstest report`](../reference/cli-commands.md#report)
   writes by default. Output, not input: no run reads it; leave it out of a
   CI cache.
@@ -154,6 +163,10 @@ stored once:
 ```text
 size ≈ tests × (13 bytes × runs kept + length of the test id)
 ```
+
+Each run also stores one row per fixture it set up (its id, scope, setups,
+setup and teardown time): a few tens of bytes each, so even a suite with a
+thousand fixtures adds tens of kilobytes per run, small next to its tests.
 
 On pandas (193,843 tests, every one at the default 50 runs), the file is
 154 MB: 126 MB of results and 27 MB of test ids, which are long

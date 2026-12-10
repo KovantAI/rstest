@@ -477,6 +477,22 @@ pub struct Run {
     /// Leak check: wide fixtures that leaked past their scope end, by
     /// (fixture, scope), summed over the workers: (threads, fds).
     pub fixture_leaks: BTreeMap<(String, String), (i64, i64)>,
+    /// Every fixture's setups and their setup and teardown seconds, by
+    /// (`baseid::argname`, scope), summed over the workers: kept in the run
+    /// history.
+    pub fixture_times: BTreeMap<(String, String), FixtureTotals>,
+    /// Each test's declared fixtures (`baseid::argname`), from the setup
+    /// report its worker sent (empty: it declares none): kept in
+    /// `fixture_uses.json` for `rstest explain`.
+    pub fixture_uses: BTreeMap<String, Vec<String>>,
+}
+
+/// One fixture's setups in a run and their summed setup and teardown seconds.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FixtureTotals {
+    pub count: u64,
+    pub setup: f64,
+    pub teardown: f64,
 }
 
 /// A `pytest.exit(reason, returncode)` that stopped the run.
@@ -540,6 +556,15 @@ impl Run {
         }
     }
 
+    pub fn add_fixture_times(&mut self, times: Vec<proto::FixtureTime>) {
+        for t in times {
+            let e = self.fixture_times.entry((t.fixture, t.scope)).or_default();
+            e.count += t.count;
+            e.setup += t.setup;
+            e.teardown += t.teardown;
+        }
+    }
+
     pub fn add_fixture_leaks(&mut self, leaks: Vec<proto::FixtureLeak>) {
         for l in leaks {
             let e = self.fixture_leaks.entry((l.fixture, l.scope)).or_default();
@@ -549,6 +574,9 @@ impl Run {
     }
 
     pub fn record(&mut self, worker: Option<usize>, r: proto::Report) {
+        if let Some(fx) = &r.fixtures {
+            self.fixture_uses.insert(r.nodeid.clone(), fx.clone());
+        }
         if !r.network.is_empty() {
             // Each attempt (rerun) ships its own list: keep each host once.
             let dests = self.network.entry(r.nodeid.clone()).or_default();
@@ -1259,6 +1287,7 @@ mod tests {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
+            fixtures: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -1647,6 +1676,7 @@ mod tests {
             subtest: true,
             crash: None,
             network: Vec::new(),
+            fixtures: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -1937,6 +1967,7 @@ mod tests {
                 xfail_reason: None,
                 skip_location: None,
                 network: Vec::new(),
+                fixtures: None,
                 marker_timeout: None,
                 no_rerun: false,
                 subtest_desc: None,
@@ -1968,6 +1999,7 @@ mod tests {
                 xfail_reason: None,
                 skip_location: None,
                 network: Vec::new(),
+                fixtures: None,
                 marker_timeout: None,
                 no_rerun: false,
                 subtest_desc: None,

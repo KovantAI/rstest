@@ -447,6 +447,7 @@ mod tests {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
+            fixtures: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -570,6 +571,7 @@ mod tests {
                 epoch: seq as u64,
                 commit: None,
                 env: String::new(),
+                fixtures: Vec::new(),
             });
             for id in ["t.py::flap", "t.py::steady"] {
                 let outcome = if id == "t.py::flap" { o } else { "passed" };

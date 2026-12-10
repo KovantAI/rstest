@@ -689,6 +689,7 @@ mod tests {
             crate::scheduling::durations::MODE_WALL_FILE,
             crate::reporting::flakes::FILE,
             crate::reporting::history::FILE,
+            crate::reporting::fixture_uses::FILE,
             crate::since_green::FILE,
             crate::incremental::FILE,
             crate::coverage_skip::FILE,

@@ -571,6 +571,7 @@ pub fn run_pool(
             }
             Ok(e @ (Event::DoctorFixtures { .. }
             | Event::ScopeCosts { .. }
+            | Event::FixtureTimes { .. }
             | Event::FixtureLeaks { .. }
             | Event::JunitCase { .. }
             | Event::JunitSuite { .. }

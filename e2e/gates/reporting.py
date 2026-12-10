@@ -529,11 +529,27 @@ def gate_doctor(g, args, binary):
     d = json.loads(dj.read_text(encoding="utf-8"))
     check(
         "doctor json schema",
-        d.get("schema") == 3
+        d.get("schema") == 4
         and "startup_seconds" in d
         and d.get("wait_bound")
         and any("test_sleepy" in t["nodeid"] for t in d["wait_bound"]["tests"]),
         str(d)[:200],
+    )
+    # schema 4: fixtures[].name is `baseid::argname` (was the bare argname)
+    # and each row carries teardown_seconds.
+    g.write(
+        "docfx/conftest.py",
+        "import time, pytest\n@pytest.fixture\ndef db():\n    yield 1\n    time.sleep(0.3)\n",
+    )
+    g.write("docfx/test_fx.py", "def test_a(db):\n    pass\n")
+    fj = g.tmp / "doctor_fx.json"
+    r = g.run("docfx", "-n", "2", "--doctor-json", str(fj))
+    rows = json.loads(fj.read_text(encoding="utf-8"))["fixtures"] if fj.exists() else []
+    db = next((f for f in rows if f["name"] == "docfx::db"), None)
+    check(
+        "doctor json schema 4 fixture rows",
+        db is not None and db.get("teardown_seconds", 0) >= 0.3,
+        str(rows)[:300] if rows else r.stderr[-300:],
     )
     dm = g.tmp / "doctor.md"
     summ = g.tmp / "summary.md"
@@ -928,3 +944,54 @@ def gate_resource_leak_detection(g, args, binary):
             r.returncode == 1 and "[module fixture] server" in r.stderr and "good" not in r.stderr,
             f"rc={r.returncode} " + r.stderr[-300:],
         )
+
+
+def gate_fixture_times(g, args, binary):
+    """Every run records each fixture's setup and teardown time in the run
+    history; `rstest explain` shows the fixtures a test declares with their
+    medians, and `rstest report` lists the slowest fixtures."""
+    print("== fixture times in the history ==")
+    sp = g.tmp / "fxtimes"
+    g.write(
+        "fxtimes/tests/conftest.py",
+        "import time, pytest\n"
+        "@pytest.fixture(scope='module')\n"
+        "def db():\n"
+        "    time.sleep(0.05)\n"
+        "    yield 1\n"
+        "    time.sleep(0.1)\n",
+    )
+    g.write(
+        "fxtimes/tests/test_a.py",
+        "def test_a(db, tmp_path):\n    assert db == 1\n",
+    )
+    g.write("fxtimes/tests/test_b.py", "def test_b(db):\n    assert db == 1\n")
+    for _ in range(3):
+        r = g.run("tests", "-n", "2", cwd=sp)
+    check(
+        "fixture times: the runs pass",
+        r.returncode == 0 and "2 passed" in r.stdout,
+        f"rc={r.returncode} {r.stdout[-300:]} {r.stderr[-300:]}",
+    )
+    r = g.run("explain", "tests/test_a.py::test_a", "--json", cwd=sp)
+    doc = json.loads(r.stdout or "{}")
+    fx = {f["fixture"]: f for f in doc.get("fixtures", [])}
+    db = fx.get("tests::db", {})
+    check(
+        "fixture times: explain lists the declared fixtures with setup and teardown medians",
+        db.get("scope") == "module"
+        and db.get("runs") == 3
+        and (db.get("setup_median") or 0) >= 0.04
+        and (db.get("teardown_median") or 0) >= 0.09
+        and "tmp_path" in fx,
+        r.stdout[-600:],
+    )
+    page = g.tmp / "fxtimes_report.html"
+    r = g.run("report", "--out", str(page), cwd=sp)
+    html = page.read_text(encoding="utf-8") if page.exists() else ""
+    slow = html[html.find("<h2>Slowest fixtures</h2>") :]
+    check(
+        "fixture times: report lists the slowest fixtures",
+        r.returncode == 0 and "<h2>Slowest fixtures</h2>" in html and "tests::db" in slow,
+        f"rc={r.returncode} {r.stdout[-300:]} {r.stderr[-300:]}",
+    )

@@ -663,11 +663,14 @@ test: tests/test_api.py::test_login
   coverage   covers 2 file(s), 47 line(s):
                src/api/auth.py
                src/api/session.py
+  fixtures   tests::api_client  session: setup 0.8124s, teardown 0.0310s per setup (7 runs)
+             tests::login_user  function: setup 0.0412s, teardown 0.0003s per setup (7 runs)
+             tmp_path  function: setup 0.0006s, teardown 0.0001s per setup (7 runs)
 ```
 
 Add `--json` for a schema-stamped object on stdout (`{meta, nodeid, found,
 duration_seconds, last_outcome, source_line, flakes, coverage, history,
-waits}`), suitable for an
+waits, fixtures}`), suitable for an
 editor or CI step. Absent fields are `null`: a never-flaked test has no `flakes`,
 a cold coverage index yields `null` coverage. `source_line` is **1-based**, as
 an editor counts, while report-json's `lineno` is 0-based as pytest reports it:
@@ -684,7 +687,10 @@ footprint, populated by a prior `--cov-context=test` run), and `history.msgpack`
 skipped or xfail; call-time median and p95 over passing runs; the commit of the
 last pass and, when the test is failing now, the commit its failing streak
 started at, skips ignored; a commit reads `<sha>-dirty` when that run had
-uncommitted changes). Fields whose cache is
+uncommitted changes; and each run's fixture times), and `fixture_uses.json`
+(the fixtures the test declares, autouse included: each is shown with its
+median setup and teardown per setup over the recorded runs that set it up, by
+any test). Fields whose cache is
 cold are shown as unavailable rather than omitted. In human mode an unknown
 nodeid exits `1` and prints substring suggestions; with `--json` it exits `0`
 with `"found": false` so tooling can probe nodeids cheaply.
@@ -787,6 +793,10 @@ trend across the recorded runs:
 - the slowest tests by median call time, with p95 (tests with 3 or more
   passing runs);
 - duration drift (the [doctor's rule](../guides/doctor.md#duration-drift));
+- the slowest fixtures by median time per run (setup and teardown of every
+  setup), with their median setup and teardown per setup (fixtures set up in
+  3 or more runs);
+- fixture drift: the doctor's rule on each fixture's time per setup;
 - every recorded run as a table (the charts' values without hovering).
 
 ```console

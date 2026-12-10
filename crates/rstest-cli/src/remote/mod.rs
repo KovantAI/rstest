@@ -1188,6 +1188,7 @@ mod tests {
                     epoch: at,
                     commit: Some(format!("c-{id}")),
                     env: String::new(),
+                    fixtures: Vec::new(),
                 },
                 tests: HashMap::from([(
                     "t::a".to_string(),
@@ -1270,6 +1271,7 @@ mod tests {
                 epoch: 1_000 + r,
                 commit: Some(format!("{r:040x}")),
                 env: "f".repeat(64),
+                fixtures: Vec::new(),
             },
             tests: (0..200)
                 .map(|t| {

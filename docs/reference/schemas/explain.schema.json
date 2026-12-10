@@ -23,6 +23,13 @@
       ],
       "format": "double"
     },
+    "fixtures": {
+      "description": "The fixtures this test declares (its fixture closure, autouse\nincluded, as of the last run it ran in), with their recorded times.\nEmpty when no run recorded its fixtures.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/FixtureBreakdown"
+      }
+    },
     "flakes": {
       "description": "Cross-run flake/fail counts + last-event epoch, if the test has any.",
       "anyOf": [
@@ -99,7 +106,8 @@
     "flakes",
     "coverage",
     "history",
-    "waits"
+    "waits",
+    "fixtures"
   ],
   "definitions": {
     "Absorbed": {
@@ -196,6 +204,52 @@
         "file_count",
         "line_count",
         "files"
+      ]
+    },
+    "FixtureBreakdown": {
+      "description": "One fixture a test declares, and its time over the recorded runs that set\nit up (for every test using it, not only this one).",
+      "type": "object",
+      "properties": {
+        "fixture": {
+          "description": "`baseid::argname`, or the bare argname for a plugin or root-conftest\nfixture.",
+          "type": "string"
+        },
+        "runs": {
+          "description": "Recorded runs that set it up.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "scope": {
+          "description": "Its scope, as recorded; `null` when no recorded run set it up.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "setup_median": {
+          "description": "Median setup seconds per setup over those runs. A fixture that\nfetches another with `request.getfixturevalue` includes its setup.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "teardown_median": {
+          "description": "Median teardown seconds per setup over those runs.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "required": [
+        "fixture",
+        "scope",
+        "runs",
+        "setup_median",
+        "teardown_median"
       ]
     },
     "FlakeStats": {

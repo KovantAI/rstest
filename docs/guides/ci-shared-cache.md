@@ -89,8 +89,8 @@ restored. The bundled action already leaves them out. Wherever you persist
   works in bash, PowerShell and cmd.exe alike.
 - **Cache only the files that matter** where the provider takes file paths:
   `durations.json`, `flakes.json`, `coverage_index.json`, `wall.json`,
-  `collect.json`, `mode_wall.json`, `last_green.json`, `incremental_outcomes.json`, `history.msgpack` and
-  `green_env.json` under `.rstest_cache/`. Without `history.msgpack`, auto-quarantine has no history
+  `collect.json`, `mode_wall.json`, `last_green.json`, `incremental_outcomes.json`, `history.msgpack`,
+  `fixture_uses.json` and `green_env.json` under `.rstest_cache/`. Without `history.msgpack`, auto-quarantine has no history
   to work from and quarantines nothing. (With `--cache-pull`, the history
   arrives through the shared cache instead.)
 - **Turn journaling off** with `RSTEST_NO_REPLAY_JOURNAL=1` if you won't
@@ -410,12 +410,14 @@ a shard that falls back partitions differently from its siblings, so gate
 such a matrix with [`shard-verify`](sharding.md#verify-no-test-was-dropped). A
 cold, empty remote is not a failure: the pull succeeds with nothing to merge.
 
-**Upgrade every machine that shares a cache together.** rstest 0.11.0 stores
-`history.msgpack` in a new format (schema 2) that rstest 0.10.x and older can't
-read: an older build treats a local file as corrupt and starts it over, and
-fails to pull a shared cache base that a newer build compacted. Move every CI
-job and developer machine that pulls the same remote to 0.11.0 or later in one
-step. A schema 1 file converts on first read, so upgrading needs no cleanup.
+**Upgrade every machine that shares a cache together.** rstest 0.13.0 stores
+`history.msgpack` in a new format (schema 3) that adds each run's fixture
+times and that rstest 0.12.x and older can't read, as rstest 0.11.0's schema 2
+couldn't be read by 0.10.x: an older build treats a local file as corrupt and
+starts it over, and fails to pull a shared cache base that a newer build
+compacted. Move every CI job and developer machine that pulls the same remote
+to the newer release in one step. Schema 1 and 2 files are read as they are
+(a schema 2 run just has no fixture times), so upgrading needs no cleanup.
 
 ## One prefix per suite, interpreter, and project
 

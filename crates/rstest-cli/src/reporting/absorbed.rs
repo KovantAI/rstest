@@ -245,6 +245,7 @@ mod tests {
                 epoch: seq,
                 commit: None,
                 env: String::new(),
+                fixtures: Vec::new(),
             });
         }
         for (id, times) in calls {

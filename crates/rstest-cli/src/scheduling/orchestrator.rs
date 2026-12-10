@@ -220,6 +220,7 @@ pub(crate) fn fabricate_crash_report(
         xfail_reason: None,
         skip_location: None,
         network: Vec::new(),
+        fixtures: None,
         marker_timeout: None,
         no_rerun: false,
         subtest_desc: None,
@@ -253,6 +254,7 @@ pub(crate) fn fabricate_lost_report(nodeid: String, reason: &str) -> proto::Repo
         xfail_reason: None,
         skip_location: None,
         network: Vec::new(),
+        fixtures: None,
         marker_timeout: None,
         no_rerun: false,
         subtest_desc: None,
@@ -486,6 +488,7 @@ pub(crate) fn fold_bookkeeping(
     match event {
         Event::DoctorFixtures { fixtures: fx } => fixtures.extend(fx),
         Event::ScopeCosts { costs } => run.add_scope_costs(costs),
+        Event::FixtureTimes { fixtures: fx } => run.add_fixture_times(fx),
         Event::FixtureLeaks { leaks } => run.add_fixture_leaks(leaks),
         Event::JunitCase { nodeid, cases } => run.junit.record_case(nodeid, cases),
         Event::JunitSuite {
@@ -634,6 +637,7 @@ mod tests {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
+            fixtures: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
