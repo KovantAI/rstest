@@ -5,8 +5,10 @@ name: Mirror action
 # stays the source of truth and is tested by action-smoke.yml; the mirror only
 # receives a copy per release tag, tagged vX.Y.Z plus a moving vX.
 #
-# Setup: a deploy key with write access on KovantAI/rstest-action, its private
-# half stored here as the ACTION_REPO_DEPLOY_KEY secret.
+# Setup: a KovantAI GitHub App with Contents read and write, installed only on
+# KovantAI/rstest-action. Store its client ID here as the ACTION_MIRROR_APP_CLIENT_ID
+# variable and its private key as the ACTION_MIRROR_APP_PRIVATE_KEY secret. (The
+# org disables deploy keys, so a short-lived app token does the push.)
 # Backfill an older release with "Run workflow" and its tag; that pushes only
 # the tag and leaves main and vX on the newest release.
 
@@ -38,26 +40,27 @@ jobs:
           path: src
           persist-credentials: false
 
+      - name: token for KovantAI/rstest-action
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.ACTION_MIRROR_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ACTION_MIRROR_APP_PRIVATE_KEY }}
+          owner: KovantAI
+          repositories: rstest-action
+          permission-contents: write
+
       - name: push to KovantAI/rstest-action
         env:
-          DEPLOY_KEY: ${{ secrets.ACTION_REPO_DEPLOY_KEY }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::notice::$TAG is not a vX.Y.Z release tag; nothing to mirror"
             exit 0
           fi
-          if [ -z "$DEPLOY_KEY" ]; then
-            echo "::error::ACTION_REPO_DEPLOY_KEY is not set; see the header of action-mirror.yml"
-            exit 1
-          fi
-          mkdir -p ~/.ssh
-          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          # GitHub's published host key (docs: "GitHub's SSH key fingerprints").
-          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
-
-          git clone -q git@github.com:KovantAI/rstest-action.git dst
+          # The token is masked in logs and revoked when the job ends.
+          git clone -q "https://x-access-token:${GH_TOKEN}@github.com/KovantAI/rstest-action.git" dst
           cd dst
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
             echo "::notice::$TAG is already mirrored"
