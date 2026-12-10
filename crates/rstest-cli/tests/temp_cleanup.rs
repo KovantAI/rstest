@@ -161,36 +161,58 @@ fn sweep_overlaps_the_run_and_finishes_before_it_returns() {
         return;
     };
     let dir = fresh_dir("overlap");
-    // Abandoned run folders (lock file, no live owner), enough that deleting
-    // them takes far longer than reaching the first test.
-    for i in 0..20_000u32 {
+    // Abandoned run folders (lock file, no live owner) for the sweep to delete.
+    for i in 0..200u32 {
         let d = dir.join(format!("tmp/rstest-{}", 4_000_000_000 + i));
         std::fs::create_dir(&d).unwrap();
         std::fs::write(d.join(".lock"), "").unwrap();
     }
+    // One folder whose lock is a FIFO: the sweep's open of it blocks until the
+    // test opens the write end, so the sweep is provably still running when
+    // the test does. A wall-clock race (many folders vs. reaching the first
+    // test) flaked on fast runners. flock on a FIFO fails on macOS, so the
+    // sweep keeps this folder there; only the plain ones are checked after.
+    let gate = "rstest-4100000000";
+    std::fs::create_dir(dir.join("tmp").join(gate)).unwrap();
+    let fifo = dir.join("tmp").join(gate).join(".lock");
+    assert!(Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
     std::fs::write(
-        dir.join("suite/test_count.py"),
-        "import os\n\ndef test_count():\n    \
-         left = sum(n.startswith('rstest-4') for n in os.listdir(os.environ['SWEEP_ROOT']))\n    \
-         open('left.txt', 'w').write(str(left))\n",
+        dir.join("suite/test_overlap.py"),
+        "import os\n\ndef test_overlap():\n    \
+         os.close(os.open(os.environ['SWEEP_GATE'], os.O_WRONLY))\n    \
+         open('overlapped', 'w').close()\n",
     )
     .unwrap();
-    let out = rstest(&venv, &dir, &["-n", "1", "-q"])
-        .env("SWEEP_ROOT", dir.join("tmp"))
-        .output()
+    let mut child = rstest(&venv, &dir, &["-n", "1", "-q"])
+        .env("SWEEP_GATE", &fifo)
+        .spawn()
         .unwrap();
-    let during: usize = std::fs::read_to_string(dir.join("suite/left.txt"))
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
-    let after = run_folders(&dir);
+    // A sweep that blocks the run never lets the test open the gate: rstest
+    // hangs, so bound the wait.
+    let exited = wait_for(Duration::from_secs(60), || {
+        child.try_wait().unwrap().is_some()
+    });
+    if !exited {
+        let _ = child.kill();
+    }
+    let out = child.wait_with_output().unwrap();
+    let overlapped = dir.join("suite/overlapped").exists();
+    let after: Vec<String> = run_folders(&dir)
+        .into_iter()
+        .filter(|n| n != gate)
+        .collect();
     let _ = std::fs::remove_dir_all(&dir);
+    assert!(exited, "rstest hung: the sweep blocked the run");
     assert!(
         out.status.success(),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(during > 0, "the sweep finished before the first test ran");
+    assert!(overlapped, "the test never ran while the sweep was pending");
     assert_eq!(
         after,
         Vec::<String>::new(),
