@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import sys
+import time
 import warnings
 from types import SimpleNamespace
 from typing import Any
@@ -1706,7 +1707,8 @@ def test_wider_scope_fixture_setups_are_costed_per_scope_node(monkeypatch):
     _drive_fixture_setup(p, _fd(argname="env", scope="session"), sess)
     pkg = SimpleNamespace(node=SimpleNamespace(nodeid="tests/pkg"))
     _drive_fixture_setup(p, _fd(argname="srv", scope="package"), pkg)
-    # Not timed at all: function scope, and a scope with no node to charge.
+    # No scope cost: function scope, and a scope with no node to charge
+    # (fixture_times still times `f`, below).
     _drive_fixture_setup(p, _fd(argname="f", scope="function"), mod)
     p._add_scope_cost(_fd(argname="x", scope="module"), SimpleNamespace(), 1.0)
     assert p._scope_costs == {
@@ -1828,3 +1830,53 @@ def test_fixture_times_cover_teardown_and_ride_with_declared_fixtures(tmp_path, 
     # The closure: what each test requests and what those request in turn.
     assert set(setups["sub/test_db.py::test_a"]) == {"sub::db", "tmp_path", "tmp_path_factory"}
     assert setups["sub/test_db.py::test_b"] == ["sub::db"]
+
+
+def test_doctor_bookkeeping_stays_out_of_fixture_times(tmp_path, monkeypatch):
+    # Under --doctor the worker fingerprints each function fixture's value:
+    # that time is the doctor's, not the fixture's setup.
+    monkeypatch.setenv("RSTEST_DOCTOR", "1")
+    monkeypatch.chdir(tmp_path)
+
+    def slow_fingerprint(value):
+        time.sleep(0.2)
+        return "fp"
+
+    monkeypatch.setattr(stream, "_fixture_fingerprint", slow_fingerprint)
+    (tmp_path / "test_cfg.py").write_text(
+        "import pytest\n@pytest.fixture\ndef cfg():\n    return 1\ndef test_a(cfg):\n    pass\n"
+    )
+    p = _plugin()
+    rc = pytest.main(["-q", "-p", "no:cacheprovider", str(tmp_path)], plugins=[p])
+    assert rc == 0
+    times = next(payload for kind, payload in p._conn.sent if kind == "fixture_times")
+    cfg = next(f for f in times["fixtures"] if f["fixture"] == "test_cfg.py::cfg")
+    assert cfg["count"] == 1
+    assert cfg["setup"] < 0.1, cfg
+
+
+def test_parametrize_args_are_not_fixtures(tmp_path, monkeypatch):
+    # The synthetic fixturedef behind a parametrize arg is neither timed nor
+    # listed among the test's declared fixtures.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "test_p.py").write_text(
+        "import pytest\n"
+        "@pytest.fixture\n"
+        "def db():\n"
+        "    return 1\n"
+        "@pytest.mark.parametrize('backend', ['a', 'b'])\n"
+        "def test_a(db, backend):\n    pass\n"
+        "def test_none():\n    pass\n"
+    )
+    p = _plugin()
+    rc = pytest.main(["-q", "-p", "no:cacheprovider", str(tmp_path)], plugins=[p])
+    assert rc == 0
+    times = next(payload for kind, payload in p._conn.sent if kind == "fixture_times")
+    assert [f["fixture"] for f in times["fixtures"]] == ["test_p.py::db"]
+    setups = [
+        payload.get("fixtures")
+        for kind, payload in p._conn.sent
+        if kind == "report" and payload["when"] == "setup"
+    ]
+    # A test declaring none says so (`[]`), so its old entry is dropped.
+    assert setups == [["test_p.py::db"], ["test_p.py::db"], []]

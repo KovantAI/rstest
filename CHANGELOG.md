@@ -15,8 +15,7 @@ between 0.x releases and are listed here.
   dispatch order, sharding, `-n auto` and `--budget`. The setup of session,
   package, module and class fixtures a test happened to set up first is left
   out (`scope_costs.json` already holds it), which also stops `--budget`
-  counting those fixtures twice. The workers already timed those wider
-  fixtures, so this adds no per-fixture timing to a run. See
+  counting those fixtures twice. See
   [Scheduling](docs/concepts/scheduling.md#dispatch-order).
 
 - **Fixture times are recorded on every run, per fixture.** Each run now

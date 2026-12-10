@@ -91,9 +91,10 @@ pub struct Report {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wide_setup: Option<f64>,
     /// Setup report: the test's declared fixtures (`baseid::argname`, its
-    /// fixture closure, autouse included), for `rstest explain`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub fixtures: Vec<String>,
+    /// fixture closure, autouse included), for `rstest explain`. `None` on a
+    /// report no worker sent (a crash, a lost test): unknown, not empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixtures: Option<Vec<String>>,
     /// Leak check: Python threads the test created that are still alive after
     /// its teardown (on the teardown report).
     #[serde(default)]
@@ -727,7 +728,7 @@ mod property {
             Report {
                 nodeid, when, outcome, duration, longrepr, wasxfail,
                 skip_reason, cpu, wide_setup, thread_delta, fd_delta, sections, lineno,
-                fixtures: Vec::new(),
+                fixtures: None,
                 subtest: false,
                 crash: None,
                 cause: None,

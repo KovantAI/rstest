@@ -481,8 +481,9 @@ pub struct Run {
     /// (`baseid::argname`, scope), summed over the workers: kept in the run
     /// history.
     pub fixture_times: BTreeMap<(String, String), FixtureTotals>,
-    /// Each test's declared fixtures (`baseid::argname`), from its setup
-    /// report: kept in `fixture_uses.json` for `rstest explain`.
+    /// Each test's declared fixtures (`baseid::argname`), from the setup
+    /// report its worker sent (empty: it declares none): kept in
+    /// `fixture_uses.json` for `rstest explain`.
     pub fixture_uses: BTreeMap<String, Vec<String>>,
 }
 
@@ -573,9 +574,8 @@ impl Run {
     }
 
     pub fn record(&mut self, worker: Option<usize>, r: proto::Report) {
-        if !r.fixtures.is_empty() {
-            self.fixture_uses
-                .insert(r.nodeid.clone(), r.fixtures.clone());
+        if let Some(fx) = &r.fixtures {
+            self.fixture_uses.insert(r.nodeid.clone(), fx.clone());
         }
         if !r.network.is_empty() {
             // Each attempt (rerun) ships its own list: keep each host once.
@@ -1287,7 +1287,7 @@ mod tests {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
-            fixtures: Vec::new(),
+            fixtures: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -1676,7 +1676,7 @@ mod tests {
             subtest: true,
             crash: None,
             network: Vec::new(),
-            fixtures: Vec::new(),
+            fixtures: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -1967,7 +1967,7 @@ mod tests {
                 xfail_reason: None,
                 skip_location: None,
                 network: Vec::new(),
-                fixtures: Vec::new(),
+                fixtures: None,
                 marker_timeout: None,
                 no_rerun: false,
                 subtest_desc: None,
@@ -1999,7 +1999,7 @@ mod tests {
                 xfail_reason: None,
                 skip_location: None,
                 network: Vec::new(),
-                fixtures: Vec::new(),
+                fixtures: None,
                 marker_timeout: None,
                 no_rerun: false,
                 subtest_desc: None,

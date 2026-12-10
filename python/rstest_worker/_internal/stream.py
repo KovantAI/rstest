@@ -113,9 +113,7 @@ def _promotable_setup(fixturedef: Any, request: Any, finalizers_before: int | No
     if cached is None or cached[2] is not None:
         return False
     func = getattr(fixturedef, "func", None)
-    # `@pytest.mark.parametrize` args are served by a synthetic
-    # function-scoped fixturedef; there is no fixture to promote.
-    if getattr(func, "__name__", "") == "get_direct_param_fixture_func":
+    if _is_param_arg(fixturedef):
         return False
     # Per-test teardown (yield, or request.addfinalizer) does work a constant
     # value can't vouch for. pytest queues both on fixturedef._finalizers
@@ -142,17 +140,25 @@ def _promotable_setup(fixturedef: Any, request: Any, finalizers_before: int | No
     return True
 
 
+def _is_param_arg(fixturedef: Any) -> bool:
+    """`@pytest.mark.parametrize` args are served by a synthetic
+    function-scoped fixturedef: not a fixture anyone wrote."""
+    func = getattr(fixturedef, "func", None)
+    return getattr(func, "__name__", "") == "get_direct_param_fixture_func"
+
+
 def _declared_fixtures(item: Any) -> list[str]:
     """The fixtures `item` requests (its closure, autouse included), as
     `baseid::argname` of the definition that wins the override chain. A
-    fixture fetched with `request.getfixturevalue` is not listed."""
+    fixture fetched with `request.getfixturevalue` is not listed, nor are
+    parametrize args."""
     info = getattr(item, "_fixtureinfo", None)
     if info is None:
         return []
     out = []
     for name in info.names_closure:
         defs = info.name2fixturedefs.get(name)
-        if defs and name != "request":
+        if defs and name != "request" and not _is_param_arg(defs[-1]):
             out.append(_fixture_key(defs[-1])[0])
     return out
 
@@ -350,6 +356,9 @@ class StreamPlugin:
         self._teardown_started: dict[int, float] = {}
         # nodeid -> its declared fixtures (baseid::argname), for its setup report.
         self._uses: dict[str, list[str]] = {}
+        # Seconds the doctor's own bookkeeping took inside fixture setup hooks
+        # (fingerprinting the value, mostly), kept out of fixture_times.
+        self._overhead = 0.0
         # Seconds of those setups since the current item's logstart, shipped
         # on its setup report so the orchestrator learns the test's own
         # (function fixture) setup apart from the wide fixtures it set up first.
@@ -867,11 +876,15 @@ class StreamPlugin:
     def pytest_fixture_setup(self, fixturedef, request):
         if fixturedef.argname == "request":
             return (yield)
+        if _is_param_arg(fixturedef):
+            return (yield from self._fixture_setup(fixturedef, request))
         t0 = time.perf_counter()
+        overhead0 = self._overhead
         try:
             return (yield from self._fixture_setup(fixturedef, request))
         finally:
-            self._time_fixture(fixturedef, time.perf_counter() - t0)
+            spent = time.perf_counter() - t0 - (self._overhead - overhead0)
+            self._time_fixture(fixturedef, spent)
 
     def _time_fixture(self, fixturedef, secs: float) -> None:
         # Every run, every scope: per fixture `baseid::argname` (so same-named
@@ -904,6 +917,7 @@ class StreamPlugin:
             finally:
                 self._wide_depth -= 1
                 self._add_scope_cost(fixturedef, request, time.perf_counter() - t0)
+        t_book = time.perf_counter()
         fins = getattr(fixturedef, "_finalizers", None)
         fins_before = len(fins) if fins is not None else None
         # Declared argnames are set up before this hook runs, so anything that
@@ -917,9 +931,11 @@ class StreamPlugin:
         wide = fixturedef.scope in _COSTED_SCOPES
         self._wide_depth += wide
         t0 = time.perf_counter()
+        self._overhead += t0 - t_book
         try:
             return (yield)
         finally:
+            t_book = time.perf_counter()
             self._wide_depth -= wide
             if spied:
                 del request.getfixturevalue
@@ -943,6 +959,7 @@ class StreamPlugin:
                     entry[3] = fp
                 elif entry[3] != fp:
                     entry[2] = False
+            self._overhead += time.perf_counter() - t_book
 
     def _add_scope_cost(self, fixturedef, request, secs: float) -> None:
         if fixturedef.scope not in _COSTED_SCOPES:
@@ -1126,8 +1143,10 @@ class StreamPlugin:
             payload["wide_setup"] = round(self._wide_setup, 4)
             self._wide_setup = 0.0
         if report.when == "setup":
+            # Sent even when empty: "declares none" replaces what the
+            # orchestrator recorded before; a report without it changes nothing.
             uses = self._uses.pop(report.nodeid, None)
-            if uses:
+            if uses is not None:
                 payload["fixtures"] = uses
         if report.when == "call" and report.nodeid in self._cpu:
             payload["cpu"] = round(self._cpu.pop(report.nodeid), 4)

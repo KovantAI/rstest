@@ -5,7 +5,7 @@
 //! many tests sharing a few fixtures. Local only, best effort: missing or
 //! corrupt reads as empty.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -47,46 +47,42 @@ fn load_from(path: &std::path::Path) -> HashMap<String, Vec<String>> {
         .collect()
 }
 
-/// Merge this run's declared fixtures into the file: a test that ran replaces
-/// its entry (one that declares none now loses it), the rest keep theirs
+/// Merge this run's declared fixtures into the file: a test whose worker
+/// sent its setup report replaces its entry (one that declares none now
+/// loses it); the rest (not run, cached, crashed before setup) keep theirs
 /// while their test file exists.
 pub fn record(run: &Run) {
     record_in(&cache::file(FILE), run, |rel| cache::resolve(rel).exists());
 }
 
 fn record_in(path: &std::path::Path, run: &Run, exists: impl Fn(&str) -> bool) {
-    let cached = run.cached_nodeids();
-    let ran: Vec<&String> = run
-        .tests()
-        .keys()
-        .filter(|id| !cached.contains(*id))
-        .collect();
-    if ran.is_empty() {
+    if run.fixture_uses.is_empty() {
         return;
     }
     let mut map = load_from(path);
-    for id in ran {
-        map.remove(id);
+    for (id, fx) in &run.fixture_uses {
+        if fx.is_empty() {
+            map.remove(id);
+        } else {
+            map.insert(id.clone(), fx.clone());
+        }
     }
-    map.extend(run.fixture_uses.clone());
     let mut files: HashMap<String, bool> = HashMap::new();
     map.retain(|id, _| {
         let file = id.split("::").next().unwrap_or(id).to_string();
         *files.entry(file).or_insert_with_key(|f| exists(f))
     });
-    let names: Vec<String> = map
+    let names: Vec<&str> = map
         .values()
         .flatten()
-        .cloned()
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect::<std::collections::BTreeSet<_>>()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
     let index: HashMap<&str, u32> = names
         .iter()
         .enumerate()
-        .map(|(i, n)| (n.as_str(), i as u32))
+        .map(|(i, n)| (*n, i as u32))
         .collect();
     let tests = map
         .iter()
@@ -94,7 +90,7 @@ fn record_in(path: &std::path::Path, run: &Run, exists: impl Fn(&str) -> bool) {
         .collect();
     let doc = Stored {
         schema: SCHEMA,
-        fixtures: names.clone(),
+        fixtures: names.into_iter().map(str::to_string).collect(),
         tests,
     };
     if let Ok(bytes) = serde_json::to_vec(&doc) {
@@ -127,7 +123,7 @@ mod tests {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
-            fixtures: Vec::new(),
+            fixtures: None,
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -136,14 +132,14 @@ mod tests {
         }
     }
 
-    fn run(uses: &[(&str, &[&str])], ran: &[&str]) -> Run {
+    /// A run whose workers sent each `(nodeid, fixtures)` setup report.
+    fn run(uses: &[(&str, &[&str])]) -> Run {
         let mut run = Run::default();
-        for id in ran {
-            run.record(None, report(id));
-        }
         for (id, fx) in uses {
-            run.fixture_uses
-                .insert(id.to_string(), fx.iter().map(|s| s.to_string()).collect());
+            let mut r = report(id);
+            r.when = "setup".into();
+            r.fixtures = Some(fx.iter().map(|s| s.to_string()).collect());
+            run.record(None, r);
         }
         run
     }
@@ -157,10 +153,7 @@ mod tests {
         let all = |_: &str| true;
         record_in(
             &path,
-            &run(
-                &[("t.py::a", &["db", "tmp_path"]), ("u.py::b", &["db"])],
-                &["t.py::a", "u.py::b"],
-            ),
+            &run(&[("t.py::a", &["db", "tmp_path"]), ("u.py::b", &["db"])]),
             all,
         );
         let got = load_from(&path);
@@ -168,11 +161,38 @@ mod tests {
         assert_eq!(got["u.py::b"], vec!["db"]);
         // t.py::a ran again with no fixtures: its entry goes; u.py::b, not
         // run, keeps its own; then u.py is deleted.
-        record_in(&path, &run(&[], &["t.py::a"]), all);
+        record_in(&path, &run(&[("t.py::a", &[])]), all);
         let got = load_from(&path);
         assert!(!got.contains_key("t.py::a"));
         assert_eq!(got["u.py::b"], vec!["db"]);
-        record_in(&path, &run(&[], &["t.py::a"]), |f| f != "u.py");
+        record_in(&path, &run(&[("t.py::a", &[])]), |f| f != "u.py");
         assert!(load_from(&path).is_empty());
+    }
+
+    #[test]
+    fn a_test_whose_worker_crashed_keeps_its_fixtures() {
+        let dir = std::env::temp_dir().join(format!("rstest-fixture-crash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE);
+        let all = |_: &str| true;
+        record_in(&path, &run(&[("t.py::a", &["db"])]), all);
+        // Next run: the worker dies in t.py::a, and t.py::b runs fine.
+        let mut next = run(&[("t.py::b", &["db"])]);
+        let crash = crate::scheduling::orchestrator::fabricate_crash_report(
+            "t.py::a".into(),
+            None,
+            0,
+            &anyhow::anyhow!("boom"),
+        );
+        next.record(Some(0), crash);
+        next.record(
+            None,
+            crate::scheduling::orchestrator::fabricate_lost_report("t.py::a".into(), "no worker"),
+        );
+        record_in(&path, &next, all);
+        let got = load_from(&path);
+        assert_eq!(got["t.py::a"], vec!["db"]);
+        assert_eq!(got["t.py::b"], vec!["db"]);
     }
 }

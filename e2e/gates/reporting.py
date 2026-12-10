@@ -529,11 +529,27 @@ def gate_doctor(g, args, binary):
     d = json.loads(dj.read_text(encoding="utf-8"))
     check(
         "doctor json schema",
-        d.get("schema") == 3
+        d.get("schema") == 4
         and "startup_seconds" in d
         and d.get("wait_bound")
         and any("test_sleepy" in t["nodeid"] for t in d["wait_bound"]["tests"]),
         str(d)[:200],
+    )
+    # schema 4: fixtures[].name is `baseid::argname` (was the bare argname)
+    # and each row carries teardown_seconds.
+    g.write(
+        "docfx/conftest.py",
+        "import time, pytest\n@pytest.fixture\ndef db():\n    yield 1\n    time.sleep(0.3)\n",
+    )
+    g.write("docfx/test_fx.py", "def test_a(db):\n    pass\n")
+    fj = g.tmp / "doctor_fx.json"
+    r = g.run("docfx", "-n", "2", "--doctor-json", str(fj))
+    rows = json.loads(fj.read_text(encoding="utf-8"))["fixtures"] if fj.exists() else []
+    db = next((f for f in rows if f["name"] == "docfx::db"), None)
+    check(
+        "doctor json schema 4 fixture rows",
+        db is not None and db.get("teardown_seconds", 0) >= 0.3,
+        str(rows)[:300] if rows else r.stderr[-300:],
     )
     dm = g.tmp / "doctor.md"
     summ = g.tmp / "summary.md"
