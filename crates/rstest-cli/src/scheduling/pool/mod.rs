@@ -150,6 +150,9 @@ pub struct Budget {
     pub secs: f64,
     /// As typed (`90s`), for the summary line.
     pub label: String,
+    /// Median setup seconds from the run history (which also holds the wider
+    /// fixtures a test set up first), for the tests the duration cache has
+    /// no measured own setup for.
     pub setup: std::collections::HashMap<String, f64>,
 }
 
@@ -377,7 +380,7 @@ pub fn run_pool(
     // NOTE: `tx` stays alive for respawns; the event loop exits via the
     // explicit done_workers break, not channel disconnect.
 
-    let duration_cache = crate::scheduling::durations::load();
+    let duration_cache = crate::scheduling::durations::load_costs();
     let scope_costs = crate::scheduling::durations::load_scope_costs();
     // Fail-fast ranks on flake records, proximity to changes and co-failure
     // partners; --budget ranks on the first two. All empty (and untouched)
@@ -1495,8 +1498,9 @@ fn shard_partition(
     }
 }
 
-/// `--budget`: each test's known cost, its cached call time plus its setup
-/// time. Tests with neither are left out (unknown cost).
+/// `--budget`: each test's known cost, its cached time (call plus own setup)
+/// plus [`Budget::setup`] (its history setup, when the cache has measured
+/// none). Tests with neither are left out (unknown cost).
 fn budget_costs(
     ids: &[String],
     duration_cache: &HashMap<String, f64>,
@@ -1690,6 +1694,21 @@ fn seed_round_due(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn budget_costs_add_the_history_setup_the_cache_has_not_measured() {
+        let ids: Vec<String> = ["cached", "history", "unknown"].map(String::from).into();
+        let cache = HashMap::from([("cached".to_string(), 1.5)]);
+        let b = Budget {
+            secs: 60.0,
+            label: "1m".into(),
+            setup: HashMap::from([("cached".to_string(), 3.0), ("history".to_string(), 0.5)]),
+        };
+        assert_eq!(
+            budget_costs(&ids, &cache, &b),
+            HashMap::from([("cached".to_string(), 4.5), ("history".to_string(), 0.5)])
+        );
+    }
 
     #[test]
     fn budget_summary_names_the_pick_and_flags_cold_and_overrun() {

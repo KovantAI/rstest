@@ -7,6 +7,18 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **Scheduling counts a test's function fixtures.** The duration cache used
+  to hold each test's call time only, so a test whose time went into its
+  function-scoped fixtures (a 2s database fixture around a 1ms body) was
+  scheduled as fast and could start last. Each test's own fixture setup is
+  now recorded next to its call time in `durations.json` and added to it for
+  dispatch order, sharding, `-n auto` and `--budget`. The setup of session,
+  package, module and class fixtures a test happened to set up first is left
+  out (`scope_costs.json` already holds it), which also stops `--budget`
+  counting those fixtures twice. The workers already timed those wider
+  fixtures, so this adds no per-fixture timing to a run. See
+  [Scheduling](docs/concepts/scheduling.md#dispatch-order).
+
 - **`fail-on-leak` can be set in `pyproject.toml`.** `[tool.rstest]
   fail-on-leak = true` gates every run on resource leaks, the same as passing
   `--fail-on-leak`, so CI and local runs no longer need the flag. See
@@ -67,6 +79,22 @@ between 0.x releases and are listed here.
   change to it re-runs only the tests that started a process. Over the last
   300 commits of 16 popular projects, 54% disabled skipping only because of
   such files. See [`--incremental`](docs/reference/cli.md#-incremental).
+
+- **Runs end sooner: workers skip Python's interpreter teardown.** A worker
+  still joins its non-daemon threads, shuts down `concurrent.futures` pools,
+  runs `atexit` handlers and flushes stdout and stderr, then exits without
+  tearing down modules and collecting the heap, which rstest used to wait
+  out before returning. A suite of 10,000 trivial tests went from 2.50s to
+  2.32s at `-n 1` (0.64s to 0.59s at `-n 8`). What no longer runs is what
+  only that teardown did: the `__del__` of an object a module still holds,
+  and the flush of a file nobody closed.
+
+- **Less per-test overhead when no test uses `flaky` or `isolated`.** The
+  worker plugins behind `@pytest.mark.flaky` reruns and
+  `@pytest.mark.isolated` now step out of the session after collection when
+  no selected test carries their mark, so pytest no longer calls them for
+  every test. 10,000 trivial tests at `-n 1`: about 50ms faster. Lazy
+  collection keeps them, since a later file may carry the mark.
 
 ### Fixes
 

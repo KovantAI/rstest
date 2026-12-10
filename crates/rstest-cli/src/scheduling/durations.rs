@@ -53,7 +53,17 @@ struct Timing {
     /// an LF checkout and an autocrlf CRLF one hash the same.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     hash: String,
+    /// Seconds of the test's own (function-scoped) fixture setup, 0 when
+    /// under [`MIN_SETUP_SECS`]; absent when never measured (an entry from an
+    /// older build, or pulled from one). Kept apart from `secs` so the
+    /// `--durations-regress` baseline stays the call alone; scheduling adds
+    /// the two ([`load_costs`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    setup: Option<f64>,
 }
+
+/// Own fixture setup below this is stored as 0: it changes no schedule.
+const MIN_SETUP_SECS: f64 = 0.001;
 
 impl Timing {
     fn untagged(secs: f64) -> Timing {
@@ -61,6 +71,7 @@ impl Timing {
             secs,
             src: String::new(),
             hash: String::new(),
+            setup: None,
         }
     }
 
@@ -286,7 +297,8 @@ impl<'a> Freshness<'a> {
     }
 }
 
-/// Load→prune→fold `add` (id -> seconds)→write the cache at `path`. Each added
+/// Load→prune→fold `add` (id -> call seconds, own setup seconds; `None` keeps
+/// the setup already recorded)→write the cache at `path`. Each added
 /// entry is tagged with its source: from `collected` when the run reported its
 /// rootdir (hash as collected), else the source a previous run recorded for the
 /// same id (hash as it is now), else left untagged. `base` is the rootdir that
@@ -294,7 +306,7 @@ impl<'a> Freshness<'a> {
 /// `save` and `overlay_remote_in`.
 fn persist_to(
     path: &Path,
-    add: impl Iterator<Item = (String, f64)>,
+    add: impl Iterator<Item = (String, f64, Option<f64>)>,
     collected: &Collected,
     base: &Path,
 ) {
@@ -307,7 +319,12 @@ fn persist_to(
         .map(|(id, t)| (id.clone(), t.src.clone()))
         .collect();
     let mut cache = fresh(raw, base);
-    for (id, secs) in add {
+    for (id, secs, setup) in add {
+        let setup = match setup {
+            Some(s) if s >= MIN_SETUP_SECS => Some((s * 1e4).round() / 1e4),
+            Some(_) => Some(0.0),
+            None => cache.get(&id).and_then(|t| t.setup),
+        };
         let tagged = match collected.source(&id) {
             Some(abs) => {
                 let hash = match collected.hashes.get(&abs) {
@@ -326,8 +343,16 @@ fn persist_to(
             }),
         };
         let t = match tagged {
-            Some((src, hash)) => Timing { secs, src, hash },
-            None => Timing::untagged(secs),
+            Some((src, hash)) => Timing {
+                secs,
+                src,
+                hash,
+                setup,
+            },
+            None => Timing {
+                setup,
+                ..Timing::untagged(secs)
+            },
         };
         cache.insert(id, t);
     }
@@ -554,20 +579,45 @@ fn load_scope_costs_from(path: &Path) -> HashMap<String, f64> {
         .unwrap_or_default()
 }
 
-/// Load the duration cache for scheduling: nodeid -> call seconds, with stale
-/// and vanished entries dropped (see the module and `fresh` docs).
+/// Load the duration cache: nodeid -> call seconds, with stale and vanished
+/// entries dropped (see the module and `fresh` docs).
 pub fn load() -> HashMap<String, f64> {
     load_from(&cache::file(FILE))
 }
 
+/// [`load`] for scheduling: nodeid -> call plus own fixture setup seconds,
+/// what the test occupies its worker for. A test whose time goes into its
+/// function fixtures is a long pole too.
+pub fn load_costs() -> HashMap<String, f64> {
+    costs_from(&cache::file(FILE))
+}
+
+pub(crate) fn costs_from(path: &Path) -> HashMap<String, f64> {
+    validated(path, |t| Some(t.secs + t.setup.unwrap_or(0.0)))
+}
+
+/// The tests whose [`load_costs`] figure holds a measured own setup. The rest
+/// cost their call alone, so `--budget` adds their setup from the run history.
+pub fn setup_measured() -> HashSet<String> {
+    setup_measured_from(&cache::file(FILE))
+}
+
+fn setup_measured_from(path: &Path) -> HashSet<String> {
+    validated(path, |t| t.setup).into_keys().collect()
+}
+
 /// `load` against an explicit `durations.json` path (missing/corrupt = empty).
 pub fn load_from(path: &Path) -> HashMap<String, f64> {
+    validated(path, |t| Some(t.secs))
+}
+
+fn validated(path: &Path, value: impl Fn(&Timing) -> Option<f64>) -> HashMap<String, f64> {
     let raw = parsed(path);
     let base = project_base();
     let mut check = Freshness::new(&base);
     raw.iter()
         .filter(|(id, t)| check.keep(id, t))
-        .map(|(id, t)| (id.clone(), t.secs))
+        .filter_map(|(id, t)| Some((id.clone(), value(t)?)))
         .collect()
 }
 
@@ -611,7 +661,7 @@ fn secs_only(map: HashMap<String, Timing>) -> HashMap<String, f64> {
 
 /// Record this run's call durations, tagged with the sources and hashes
 /// `collected` took at collection time (see `Collected`). Only
-/// [`Run::learned_durations`]: a failed or `--durations-regress`-flagged test
+/// [`Run::learned_timings`]: a failed or `--durations-regress`-flagged test
 /// keeps its previous timing.
 pub fn save(run: &Run, collected: &Collected) {
     // Merge over the previous cache: tests not in this run keep old timings
@@ -625,8 +675,8 @@ pub fn save(run: &Run, collected: &Collected) {
         let carried = regressed_baselines(&load_raw_from(&path), run);
         persist_to(
             &path,
-            run.learned_durations()
-                .map(|(id, d)| (id.clone(), d))
+            run.learned_timings()
+                .map(|(id, call, setup)| (id.clone(), call, Some(setup)))
                 .chain(carried),
             collected,
             &project_base(),
@@ -638,9 +688,12 @@ pub fn save(run: &Run, collected: &Collected) {
 /// re-tagged with the file as collected. Leaving them out of the save is not
 /// enough: when the same change edited the test's file, the prune drops the
 /// old entry as stale, the next run has no baseline, and the regression passes.
-fn regressed_baselines(raw: &HashMap<String, Timing>, run: &Run) -> Vec<(String, f64)> {
+fn regressed_baselines(
+    raw: &HashMap<String, Timing>,
+    run: &Run,
+) -> Vec<(String, f64, Option<f64>)> {
     run.duration_regressed_nodeids()
-        .filter_map(|id| raw.get(id).map(|t| (id.clone(), t.secs)))
+        .filter_map(|id| raw.get(id).map(|t| (id.clone(), t.secs, t.setup)))
         .collect()
 }
 
@@ -651,10 +704,18 @@ fn regressed_baselines(raw: &HashMap<String, Timing>, run: &Run) -> Vec<(String,
 /// natively recorded one; a test the local cache has never timed lands
 /// untagged. Remote wins on shared keys; stale locals are pruned in the same
 /// pass. The caller holds the cache lock.
-pub fn overlay_remote_in(path: &Path, remote: &HashMap<String, f64>) {
+pub fn overlay_remote_in(
+    path: &Path,
+    remote: &HashMap<String, f64>,
+    setups: &HashMap<String, f64>,
+) {
     persist_to(
         path,
-        remote.iter().map(|(k, v)| (k.clone(), *v)),
+        // A pulled test with no setup keeps the local one (an older build's
+        // segment sent none).
+        remote
+            .iter()
+            .map(|(k, v)| (k.clone(), *v, setups.get(k).copied())),
         &Collected::default(),
         &project_base(),
     );
@@ -1008,15 +1069,12 @@ pub struct BudgetPick {
 ///   the group sets the risk, so the cheapest test is the most risk per second.
 /// - Then clean tests, shortest first, while they fit.
 ///
-/// A test costs its `cost` (call + setup seconds; a test with none costs the
-/// candidates' median) plus, the first time a picked test needs them, its
+/// A test costs its `cost` (call + own setup seconds; a test with none costs
+/// the candidates' median) plus, the first time a picked test needs them, its
 /// module's and classes' fixture setup from `scope_costs`, once, and its
 /// packages', once per worker. The session's (key `""`) comes off every
 /// worker's budget up front. A test that doesn't fit is passed over, and
 /// cheaper ones after it can still be picked.
-// ponytail: a test's setup time from history also holds the wider fixtures it
-// set up first, so those count twice and the estimate runs high. Have the
-// worker report setup minus wider-scope time if budgets come out too small.
 #[allow(clippy::too_many_arguments)]
 pub fn budget_select(
     ids: &[String],
@@ -1169,6 +1227,7 @@ mod tests {
                     wasxfail: false,
                     skip_reason: None,
                     cpu: None,
+                    wide_setup: None,
                     thread_delta: None,
                     fd_delta: None,
                     sections: Vec::new(),
@@ -1209,6 +1268,7 @@ mod tests {
             wasxfail: false,
             skip_reason: None,
             cpu: None,
+            wide_setup: None,
             thread_delta: None,
             fd_delta: None,
             sections: Vec::new(),
@@ -1339,7 +1399,7 @@ mod tests {
     }
 
     #[test]
-    fn learned_durations_skip_failed_and_regressed() {
+    fn learned_timings_skip_failed_and_regressed() {
         let mut run = Run::default();
         run.record(None, call_report("t/a.py::ok", "passed", 0.3));
         run.record(None, call_report("t/a.py::red", "failed", 0.0002));
@@ -1355,7 +1415,8 @@ mod tests {
             run.mark_duration_regressed(&r.nodeid);
         }
         // ...but only the passing, non-regressed one is learned.
-        let learned: Vec<(&String, f64)> = run.learned_durations().collect();
+        let learned: Vec<(&String, f64)> =
+            run.learned_timings().map(|(id, c, _)| (id, c)).collect();
         assert_eq!(learned, vec![(&"t/a.py::ok".to_string(), 0.3)]);
     }
 
@@ -1368,7 +1429,8 @@ mod tests {
         assert_eq!(regressions(&run, &base, &History::default(), 2.0).len(), 1);
         run.mark_absorbed("t/a.py::next", "t/a.py::timeout", 0.5);
         assert_eq!(regressions(&run, &base, &History::default(), 2.0), []);
-        let learned: Vec<(&String, f64)> = run.learned_durations().collect();
+        let learned: Vec<(&String, f64)> =
+            run.learned_timings().map(|(id, c, _)| (id, c)).collect();
         assert_eq!(learned, vec![(&"t/a.py::next".to_string(), 0.5)]);
         // The report keeps what happened.
         assert_eq!(run.durations().next().map(|(_, d)| d), Some(10.0));
@@ -2051,6 +2113,7 @@ mod tests {
             secs,
             src: src.to_string(),
             hash: hash.unwrap_or_default(),
+            setup: None,
         }
     }
 
@@ -2117,6 +2180,67 @@ mod tests {
     }
 
     #[test]
+    fn own_fixture_setup_is_learned_apart_from_the_call_and_scheduled_with_it() {
+        let root = temp_root("own-setup");
+        let path = root.join("durations.json");
+        let setup = |id: &str, d: f64, wide: Option<f64>| crate::scheduling::proto::Report {
+            when: "setup".into(),
+            wide_setup: wide,
+            ..call_report(id, "passed", d)
+        };
+        // Ids under the crate dir (the tests' cwd), so they stay fresh.
+        let (a, tiny) = ("src/lib.rs::a", "src/lib.rs::tiny");
+        let mut run = Run::default();
+        // First on its worker: 3s of setup, 2s of it the module's fixtures.
+        run.record(None, setup(a, 3.0, Some(2.0)));
+        run.record(None, call_report(a, "passed", 0.1));
+        run.record(None, setup(tiny, 0.0004, None));
+        run.record(None, call_report(tiny, "passed", 0.2));
+        let save = |add: Vec<(String, f64, Option<f64>)>| {
+            persist_to(
+                &path,
+                add.into_iter(),
+                &Collected::default(),
+                &project_base(),
+            )
+        };
+        save(
+            run.learned_timings()
+                .map(|(id, call, setup)| (id.clone(), call, Some(setup)))
+                .collect(),
+        );
+        let raw = load_raw_from(&path);
+        assert_eq!(
+            raw[a].setup,
+            Some(1.0),
+            "wide fixtures are not the test's own"
+        );
+        assert_eq!(
+            raw[tiny].setup,
+            Some(0.0),
+            "a negligible setup is measured as 0"
+        );
+        // The call alone stays the regress baseline / explain figure;
+        // scheduling costs the setup too.
+        assert_eq!(load_from(&path)[a], 0.1);
+        assert_eq!(costs_from(&path)[a], 1.1);
+        assert_eq!(costs_from(&path)[tiny], 0.2);
+        // An overlay without a setup (an older build's push) keeps the local one.
+        save(vec![(a.to_string(), 0.25, None)]);
+        assert_eq!(costs_from(&path)[a], 1.25);
+        // One without a local one either leaves it unmeasured, for --budget to
+        // fill from the history, as an entry written before setups were.
+        let old = "src/lib.rs::old";
+        save(vec![(old.to_string(), 0.3, None)]);
+        assert_eq!(costs_from(&path)[old], 0.3);
+        assert_eq!(
+            setup_measured_from(&path),
+            HashSet::from([a.to_string(), tiny.to_string()])
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn regressed_baseline_survives_an_edit_to_its_file() {
         // The change both edited test_a.py and slowed test_a.py::slow down: the
         // flagged test's old time must be written back under the new hash, not
@@ -2150,8 +2274,8 @@ mod tests {
         let carried = regressed_baselines(&load_raw_from(&path), &run);
         persist_to(
             &path,
-            run.learned_durations()
-                .map(|(id, d)| (id.clone(), d))
+            run.learned_timings()
+                .map(|(id, call, setup)| (id.clone(), call, Some(setup)))
                 .chain(carried),
             &collected,
             &root,
@@ -2219,6 +2343,7 @@ mod tests {
             secs: 1.0,
             src: src.into(),
             hash: hash.clone(),
+            setup: None,
         };
         let map: HashMap<String, Timing> = [
             (
@@ -2244,10 +2369,10 @@ mod tests {
         let id = "test_m.py::t".to_string();
         let path = base.join(FILE);
         let run = collected_at(&base, &[&id]);
-        persist_to(&path, [(id.clone(), 1.0)].into_iter(), &run, &base);
+        persist_to(&path, [(id.clone(), 1.0, None)].into_iter(), &run, &base);
         assert_eq!(secs_only(fresh(load_raw_from(&path), &base))[&id], 1.0);
         assert_eq!(parsed(&path)[&id].secs, 1.0);
-        persist_to(&path, [(id.clone(), 2.5)].into_iter(), &run, &base);
+        persist_to(&path, [(id.clone(), 2.5, None)].into_iter(), &run, &base);
         assert_eq!(parsed(&path)[&id].secs, 2.5, "rewrite re-parsed");
         let mut check = Freshness::new(&base);
         assert!(check.keep(&id, &parsed(&path)[&id]));
@@ -2274,9 +2399,9 @@ mod tests {
         let path = base.join(FILE);
         let (x, y) = ("test_x.py::t".to_string(), "test_y.py::t".to_string());
         let run_a = collected_at(&base.join("pkg_a/tests"), &[&x]);
-        persist_to(&path, [(x.clone(), 1.0)].into_iter(), &run_a, &base);
+        persist_to(&path, [(x.clone(), 1.0, None)].into_iter(), &run_a, &base);
         let run_b = collected_at(&base.join("pkg_b/tests"), &[&y]);
-        persist_to(&path, [(y.clone(), 2.0)].into_iter(), &run_b, &base);
+        persist_to(&path, [(y.clone(), 2.0, None)].into_iter(), &run_b, &base);
 
         let raw = load_raw_from(&path);
         assert_eq!(
@@ -2299,7 +2424,7 @@ mod tests {
         let path = cwd.join(FILE);
         persist_to(
             &path,
-            [(id.clone(), 1.0)].into_iter(),
+            [(id.clone(), 1.0, None)].into_iter(),
             &collected_at(&root, &[&id]),
             &cwd,
         );
@@ -2321,13 +2446,13 @@ mod tests {
         let path = root.join(FILE);
         persist_to(
             &path,
-            [(k.clone(), 1.0)].into_iter(),
+            [(k.clone(), 1.0, None)].into_iter(),
             &collected_at(&root, &[&k]),
             &root,
         );
         persist_to(
             &path,
-            [(k.clone(), 3.0), (n.clone(), 4.0)].into_iter(),
+            [(k.clone(), 3.0, None), (n.clone(), 4.0, None)].into_iter(),
             &Collected::default(),
             &root,
         );
@@ -2360,7 +2485,7 @@ mod tests {
         let path = root.join(FILE);
         persist_to(
             &path,
-            [(e, 1.0), (s.clone(), 2.0)].into_iter(),
+            [(e, 1.0, None), (s.clone(), 2.0, None)].into_iter(),
             &collected,
             &root,
         );

@@ -184,8 +184,8 @@ def run_session(args: list[str], conn) -> int:
     plugins = [
         ItemDispatchPlugin(conn),
         MaxfailExemptions(pool=True),
-        PoolMarkReruns(),
-        IsolatedTests(),
+        PoolMarkReruns(prune=True),
+        IsolatedTests(prune=True),
         KeepEarlyCoverage(),
     ]
     return _contained(lambda: _pytest_main(list(args), plugins=plugins), conn)
@@ -280,7 +280,7 @@ def run(args: list[str], conn) -> int:
     # No orchestrator retry loop here: the session reruns flaky-marked tests
     # itself, and keeps quarantined failures out of -x / --maxfail. Both are
     # inert for a suite without flaky marks or a quarantine list.
-    plugins = [SessionStreamPlugin(conn), FlakyReruns(), IsolatedTests()]
+    plugins = [SessionStreamPlugin(conn), FlakyReruns(), IsolatedTests(prune=True)]
     exemptions = MaxfailExemptions(pool=False)
     if exemptions.active():
         plugins.append(exemptions)

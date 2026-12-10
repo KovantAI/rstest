@@ -1601,6 +1601,7 @@ mod tests {
             wasxfail: false,
             skip_reason: None,
             cpu: None,
+            wide_setup: None,
             sections: Vec::new(),
             lineno: None,
             thread_delta: None,
@@ -1644,6 +1645,7 @@ mod tests {
             wasxfail: false,
             skip_reason: None,
             cpu: None,
+            wide_setup: None,
             sections: Vec::new(),
             lineno: None,
             thread_delta: None,
@@ -2031,6 +2033,7 @@ mod tests {
         use crate::remote::{FlakeEvent, FlakeKind, Segment};
         Segment {
             scope_costs: Default::default(),
+            setups: Default::default(),
             schema: 1,
             id: "seg".into(),
             generated_at: 0,

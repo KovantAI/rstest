@@ -148,10 +148,8 @@ def _fork_pool(argv: list[str]) -> None:
                 _serve(conn)
             except BrokenPipeError:
                 os._exit(0)
-            # Clean shutdown: exit the way a spawned worker does (atexit
-            # handlers, logging.shutdown, stdio flush, non-daemon thread join),
-            # not os._exit, so --fork-pool matches the plain spawn path.
-            sys.exit(0)
+            # Clean shutdown: exit the way a spawned worker does.
+            _exit()
         pids.append(pid)
 
     # Parent: report the child pids to the orchestrator (which tracks them for
@@ -204,7 +202,26 @@ def _template_worker(conn) -> None:
         _serve(conn)
     except BrokenPipeError:
         os._exit(0)
-    sys.exit(0)
+    _exit()
+
+
+def _exit() -> None:
+    """Exit after the parts of a normal interpreter exit that code can rely
+    on, in CPython's order: non-daemon threads joined (and `concurrent.futures`
+    pools shut down), `atexit` handlers run, stdio flushed. Skips the module
+    teardown and final GC, which on a large session (10,000 tests) take
+    0.2-0.5s that the orchestrator waits out before it returns. What is lost
+    is what only that teardown does: a module global's `__del__`, or the
+    buffer of a file nobody closed."""
+    import atexit
+    import threading
+
+    threading._shutdown()  # ty: ignore[unresolved-attribute]
+    atexit._run_exitfuncs()
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(Exception):
+            stream.flush()
+    os._exit(0)
 
 
 def _peak_rss() -> int | None:
@@ -258,3 +275,4 @@ def _serve(conn) -> None:
 # not start a second worker loop.
 if __name__ == "__main__":  # pragma: no cover
     main()
+    _exit()

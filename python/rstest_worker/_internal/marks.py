@@ -15,3 +15,15 @@ def closest_marker(item: Any, name: str) -> Any:
     appends to `own_markers` directly, bypassing `add_marker`, is not seen.
     """
     return item.get_closest_marker(name) if name in item.keywords else None
+
+
+def drop_unless_marked(plugin: Any, session: Any, name: str) -> None:
+    """Unregister `plugin` when no selected test carries the marker `name`.
+
+    For a plugin whose per-test hooks only act on tests with that marker: each
+    registered per-test hook costs every test a call. Only valid after a full
+    collection (lazy sessions collect file by file, so a later file may carry
+    the marker). A keyword match that is not a marker keeps the plugin, which
+    is safe."""
+    if not any(name in item.keywords for item in session.items):
+        session.config.pluginmanager.unregister(plugin)

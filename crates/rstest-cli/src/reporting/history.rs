@@ -1319,6 +1319,7 @@ mod tests {
                     wasxfail: false,
                     skip_reason: None,
                     cpu: None,
+                    wide_setup: None,
                     thread_delta: None,
                     fd_delta: None,
                     sections: Vec::new(),

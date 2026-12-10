@@ -1517,6 +1517,95 @@ def test_session_ships_session_and_module_scope_setup_costs(tmp_path, monkeypatc
     assert module["total"] >= 0
 
 
+WIDE_SETUP_SRC = """
+import time
+import pytest
+
+@pytest.fixture(scope="module")
+def db():
+    time.sleep(0.02)
+
+@pytest.fixture
+def row(db):
+    time.sleep(0.01)
+
+def test_first(row):
+    pass
+
+def test_second(row):
+    pass
+"""
+
+
+@pytest.mark.parametrize("doctor", [False, True])
+def test_setup_report_ships_the_wide_fixture_share_of_its_first_setup(
+    tmp_path, monkeypatch, doctor
+):
+    from rstest_worker._internal import runner_pytest
+
+    monkeypatch.delenv("RSTEST_DOCTOR", raising=False)
+    if doctor:
+        monkeypatch.setenv("RSTEST_DOCTOR", "1")
+    (tmp_path / "test_widesetup.py").write_text(WIDE_SETUP_SRC)
+    plugin = StreamPlugin(FakeConn())
+    runner_pytest._pytest_main(
+        [str(tmp_path / "test_widesetup.py"), "-q", "-p", "no:cacheprovider", "-p", "no:randomly"],
+        plugins=[plugin],
+    )
+    sys.modules.pop("test_widesetup", None)
+    setups = {
+        p["nodeid"].split("::", 1)[1]: p
+        for k, p in plugin._conn.sent
+        if k == "report" and p["when"] == "setup"
+    }
+    first, second = setups["test_first"], setups["test_second"]
+    # The module fixture is charged to the test that set it up, and its
+    # share leaves the function fixture's 10ms as the test's own setup.
+    assert 0.02 <= first["wide_setup"] <= first["duration"] - 0.01
+    assert "wide_setup" not in second
+
+
+NESTED_WIDE_SETUP_SRC = """
+import time
+import pytest
+
+@pytest.fixture(scope="session")
+def engine():
+    time.sleep(0.05)
+
+@pytest.fixture(scope="module")
+def db(request):
+    request.getfixturevalue("engine")
+
+@pytest.fixture
+def row(db):
+    time.sleep(0.03)
+
+def test_first(row):
+    pass
+"""
+
+
+@pytest.mark.parametrize("doctor", [False, True])
+def test_wide_fixture_fetched_inside_another_is_counted_once(tmp_path, monkeypatch, doctor):
+    from rstest_worker._internal import runner_pytest
+
+    monkeypatch.delenv("RSTEST_DOCTOR", raising=False)
+    if doctor:
+        monkeypatch.setenv("RSTEST_DOCTOR", "1")
+    (tmp_path / "test_nestedwide.py").write_text(NESTED_WIDE_SETUP_SRC)
+    plugin = StreamPlugin(FakeConn())
+    runner_pytest._pytest_main(
+        [str(tmp_path / "test_nestedwide.py"), "-q", "-p", "no:cacheprovider", "-p", "no:randomly"],
+        plugins=[plugin],
+    )
+    sys.modules.pop("test_nestedwide", None)
+    (setup,) = (p for k, p in plugin._conn.sent if k == "report" and p["when"] == "setup")
+    # engine's 50ms runs inside db's setup: counted twice it would eat the
+    # function fixture's 30ms out of the test's own setup.
+    assert 0.05 <= setup["wide_setup"] <= setup["duration"] - 0.03
+
+
 def test_session_installs_network_recorder_and_leak_tracker_from_env(tmp_path, monkeypatch):
     plugin, reports, registered = _real_session(
         tmp_path, monkeypatch, env={"RSTEST_NETWORK": "record", "RSTEST_LEAKCHECK": "1"}
