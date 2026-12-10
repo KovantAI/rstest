@@ -720,3 +720,10 @@ def test_build_index_keeps_what_the_previous_index_kept(tmp_path, monkeypatch):
     module = json.loads(index.read_text())["files"]["mod.py"]["module"]
     assert module["keep"] == ["b"]
     assert sorted(module["defs"]) == ["a"]
+
+
+def test_module_key_of_unreadable_or_unparseable_file_is_none(tmp_path):
+    assert covtool._module_key(str(tmp_path / "missing.py"), []) is None
+    bad = tmp_path / "bad.py"
+    bad.write_text("def broken(:\n")
+    assert covtool._module_key(str(bad), []) is None

@@ -385,3 +385,48 @@ def test_erase_coverage_data_removes_stale_file(monkeypatch, tmp_path):
     (tmp_path / ".coverage").write_bytes(b"stale")
     runner_pytest._erase_coverage_data(".coveragerc")
     assert not (tmp_path / ".coverage").exists()
+
+
+class _FakeCov:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def stop(self) -> None:
+        self.calls.append("stop")
+
+    def save(self) -> None:
+        import warnings
+
+        warnings.warn("No data was collected", stacklevel=1)
+        self.calls.append("save")
+
+
+def _cov_session(cov, *, workerinput=True, no_cov=False):
+    from types import SimpleNamespace
+
+    plugin = SimpleNamespace(
+        cov_controller=SimpleNamespace(cov=cov), options=SimpleNamespace(no_cov=no_cov)
+    )
+    config = SimpleNamespace(pluginmanager=SimpleNamespace(get_plugin=lambda name: plugin))
+    if workerinput:
+        config.workerinput = {}
+    return SimpleNamespace(config=config)
+
+
+def test_keep_early_coverage_saves_the_central_data_in_a_pool_worker():
+    import warnings
+
+    cov = _FakeCov()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # a suite's filterwarnings=error
+        runner_pytest.KeepEarlyCoverage().pytest_sessionstart(_cov_session(cov))
+    assert cov.calls == ["stop", "save"]
+
+
+def test_keep_early_coverage_leaves_other_sessions_alone():
+    cov = _FakeCov()
+    keep = runner_pytest.KeepEarlyCoverage()
+    keep.pytest_sessionstart(_cov_session(cov, workerinput=False))
+    keep.pytest_sessionstart(_cov_session(cov, no_cov=True))
+    keep.pytest_sessionstart(_cov_session(None))
+    assert cov.calls == []

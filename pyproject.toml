@@ -124,6 +124,10 @@ omit = ["*/rstest_worker/_vendor/*"]
 # @pytest.mark.isolated runs tests in a forked child that leaves via os._exit;
 # without these the child's lines (isolate.py) are never saved.
 patch = ["_exit"]
+# Python 3.14 defaults to the sysmon core, under which test_covtool's nested
+# coverage.Coverage() session silences this outer one: every line run after
+# it (modhash, covtool) reads as missed. The C tracer nests cleanly.
+core = "ctrace"
 
 [tool.coverage.report]
 omit = ["*/rstest_worker/_vendor/*"]

@@ -976,6 +976,11 @@ fn an_unchanged_module_level_closure_file_needs_no_helper() {
     assert!(skippable_now(&idx, &baseline, &state, None).contains(&id));
     std::fs::write(&dep, b"def f():\n    return 2\n").unwrap();
     assert!(skippable_now(&idx, &baseline, &state, None).is_empty());
+    std::fs::remove_file(&dep).unwrap();
+    assert!(
+        skippable_now(&idx, &baseline, &state, None).is_empty(),
+        "a deleted closure file can't be vouched for"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

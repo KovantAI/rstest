@@ -36,3 +36,19 @@ def test_tracker_attributes_reads_listings_and_spawns(tmp_path):
     t.hook("os.fork", ())
     t.stop()
     assert t.pop("t.py::b", str(root)) == {"spawn": "outside"}
+
+
+def test_install_adds_one_hook_only_when_asked(monkeypatch):
+    from rstest_worker._internal import inputs
+
+    hooks = []
+    monkeypatch.setattr(inputs.sys, "addaudithook", hooks.append)
+    monkeypatch.setattr(inputs, "TRACKER", None)
+    monkeypatch.delenv(inputs.ENV, raising=False)
+    inputs.install()
+    assert inputs.TRACKER is None and hooks == []
+    monkeypatch.setenv(inputs.ENV, "1")
+    inputs.install()
+    inputs.install()
+    assert inputs.TRACKER is not None
+    assert hooks == [inputs.TRACKER.hook]

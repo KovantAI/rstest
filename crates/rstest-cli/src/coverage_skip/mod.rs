@@ -853,8 +853,10 @@ fn next_inputs(
         None if green.iter().all(|id| ran.contains(id)) => RecordedInputs::default(),
         None => return None,
     };
+    // The worker reports `os.path.realpath` paths (`D:\a`): drop the `\\?\`
+    // prefix Windows' canonicalize adds, or no read strips the root.
     let root = cache::base_dir();
-    let root = root.canonicalize().unwrap_or(root);
+    let root = crate::text::strip_verbatim(root.canonicalize().unwrap_or(root));
     let rel = |abs: &String| {
         Path::new(abs)
             .strip_prefix(&root)

@@ -5,6 +5,7 @@ sessionfinish emission, the doctor fixture timer, and report payloads."""
 from __future__ import annotations
 
 import contextlib
+import os
 import sys
 import time
 import warnings
@@ -1880,3 +1881,53 @@ def test_parametrize_args_are_not_fixtures(tmp_path, monkeypatch):
     ]
     # A test declaring none says so (`[]`), so its old entry is dropped.
     assert setups == [["test_p.py::db"], ["test_p.py::db"], []]
+
+
+def test_session_ships_each_tests_inputs_on_teardown(tmp_path, monkeypatch):
+    # No audit hook here (it can't be removed): the test feeds the tracker the
+    # events the hook would, to check the plugin scopes them per test.
+    import uuid
+
+    from rstest_worker._internal import inputs, runner_pytest
+
+    doc = tmp_path / "doc.md"
+    doc.write_text("x")
+    tracker = inputs.InputTracker()
+    monkeypatch.setattr(inputs, "TRACKER", tracker)
+    monkeypatch.delenv("RSTEST_NETWORK", raising=False)
+    name = f"test_inputsess_{uuid.uuid4().hex[:8]}"
+    (tmp_path / f"{name}.py").write_text(
+        "from rstest_worker._internal import inputs\n"
+        "def test_reads():\n"
+        f"    inputs.TRACKER.hook('open', ({str(doc)!r}, 'r', 0))\n"
+        "    inputs.TRACKER.hook('subprocess.Popen', ('echo',))\n"
+        "def test_plain():\n"
+        "    assert inputs.TRACKER.in_call\n"
+    )
+    plugin = StreamPlugin(FakeConn())
+    runner_pytest._pytest_main(
+        [
+            str(tmp_path / f"{name}.py"),
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            "no:randomly",
+            "--rootdir",
+            str(tmp_path),
+        ],
+        plugins=[plugin],
+    )
+    sys.modules.pop(name, None)
+    teardown = {
+        p["nodeid"].split("::", 1)[1]: p
+        for k, p in plugin._conn.sent
+        if k == "report" and p["when"] == "teardown"
+    }
+    assert teardown["test_reads"]["inputs"] == {
+        "reads": [os.path.realpath(doc)],
+        "spawn": "call",
+    }
+    assert "inputs" not in teardown["test_plain"]
+    assert plugin._conn.sent and not tracker.in_call
+    assert tracker.current is None

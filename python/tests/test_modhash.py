@@ -187,3 +187,14 @@ def test_code_lines_skip_comments_and_blanks_but_not_strings():
     _, _, edefs = modhash.analyze(edited)
     assert edefs["f"][2] == defs["f"][2]
     assert modhash.code_lines(edited) == [1, 4, 5, 6, 7, 9]
+
+
+def test_defs_in_except_handlers_are_found():
+    src = "try:\n    import fast\nexcept ImportError:\n    def f():\n        return 1\n"
+    assert h(src) == h(src.replace("return 1", "return 2"))
+    assert modhash.analyze(src)[2]["f"][:2] == (5, 5)
+
+
+def test_code_lines_of_untokenizable_source_keep_every_nonblank_line():
+    # An unclosed bracket stops tokenize: no comment is stripped.
+    assert modhash.code_lines("x = (\n  1  # c\n") == [1, 2]
