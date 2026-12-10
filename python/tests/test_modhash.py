@@ -55,6 +55,15 @@ def test_one_line_def_is_kept_whole():
     assert h(BASE) != h(BASE.replace("def one(): return 1", "def one(): return 2"))
 
 
+def test_docstring_only_body_is_kept_whole():
+    # Calling it records only its header line, never a body line, so no test
+    # would look like it ran it: an edit to it must move the module hash.
+    src = 'def stub():\n    """Doc."""\n'
+    _, kept, defs = modhash.analyze(src)
+    assert kept == ["stub"] and defs == {}
+    assert h(src) != h(src + "    raise ValueError\n")
+
+
 def test_bodies_that_ran_outside_a_call_phase_are_kept():
     # Line 8 (`y = x + 1`) ran at import or in a fixture: helper's body counts.
     digest, kept = modhash.module_hash(BASE, lines={8})
@@ -64,7 +73,8 @@ def test_bodies_that_ran_outside_a_call_phase_are_kept():
     # A later check names the function instead, so moved lines don't matter.
     moved = "# a new first line\n" + edited
     assert modhash.module_hash(moved, keep={"helper"})[0] != digest
-    assert modhash.module_hash("# a new first line\n" + BASE, keep={"helper"})[0] != digest
+    # A comment line is not code: it moves lines, not the hash.
+    assert modhash.module_hash("# a new first line\n" + BASE, keep={"helper"})[0] == digest
     assert modhash.module_hash(BASE, keep={"helper"})[0] == digest
     # Methods are named through their class.
     assert "Box.area" in modhash.module_hash(BASE, lines={17})[1]
@@ -117,7 +127,74 @@ def test_main_answers_per_file_and_leaves_out_unparseable(tmp_path, monkeypatch)
     modhash.main()
     answer = json.loads(out.getvalue())
     assert list(answer) == ["a.py"]
+    digest, kept, defs = modhash.analyze(BASE, lines={8})
     assert answer["a.py"] == {
-        "hash": modhash.module_hash(BASE, lines={8})[0],
-        "keep": ["helper", "one"],
+        "hash": digest,
+        "keep": kept,
+        "defs": {k: list(v) for k, v in defs.items()},
     }
+
+
+def test_analyze_hashes_each_left_out_body_on_its_own():
+    _, kept, defs = modhash.analyze(BASE)
+    assert kept == ["one"]
+    assert sorted(defs) == ["Box.area", "helper"]
+    # Body spans start after the header (docstring included) and end the def.
+    assert defs["helper"][:2] == (7, 9)
+    assert defs["Box.area"][:2] == (17, 17)
+    # Editing one body moves only that body's hash, not the other's.
+    _, _, edited = modhash.analyze(BASE.replace("return n * n", "return n ** 2"))
+    assert edited["Box.area"][2] != defs["Box.area"][2]
+    assert edited["helper"] == defs["helper"]
+    # A body kept in the module-level hash is not listed on its own.
+    assert "helper" not in modhash.analyze(BASE, keep={"helper"})[2]
+
+
+def test_comments_and_blank_lines_move_no_hash():
+    digest, _, defs = modhash.analyze(BASE)
+    for edited in [
+        BASE.replace("    y = x + 1", "    # bump it\n    y = x + 1  # by one"),
+        BASE.replace("LIMIT = 3", "LIMIT = 3  # tuned"),
+        BASE.replace("import os\n", "import os\n\n\n# helpers below\n"),
+    ]:
+        d2, _, defs2 = modhash.analyze(edited)
+        assert d2 == digest, edited
+        assert {k: v[2] for k, v in defs2.items()} == {k: v[2] for k, v in defs.items()}
+
+
+def test_strings_docstrings_and_encoding_still_count():
+    digest, _, defs = modhash.analyze(BASE)
+    # A `#` inside a string is code.
+    assert modhash.analyze(BASE.replace("import os", "import os\nTAG = 'a#b'"))[0] != digest
+    tagged = modhash.analyze(BASE.replace("import os", "import os\nTAG = 'a#c'"))[0]
+    assert tagged != modhash.analyze(BASE.replace("import os", "import os\nTAG = 'a#b'"))[0]
+    # Docstrings stay: doctests and __doc__ read them.
+    _, _, edited = modhash.analyze(BASE.replace('"""Doc."""', '"""Other doc."""'))
+    assert edited["helper"][2] != defs["helper"][2]
+    # An encoding declaration changes how the file decodes.
+    latin = "# -*- coding: latin-1 -*-\n" + BASE
+    utf8 = "# -*- coding: utf-8 -*-\n" + BASE
+    assert modhash.analyze(latin)[0] != modhash.analyze(utf8)[0]
+
+
+def test_code_lines_skip_comments_and_blanks_but_not_strings():
+    src = 'x = 1\n\n# note\ns = """\n# not a comment\n"""\ndef f():\n    return x  # tail\n'
+    assert modhash.code_lines(src) == [1, 4, 5, 6, 7, 8]
+    # A comment added inside a body keeps the body's code-line count, so the
+    # k-th code line still names the same statement.
+    _, _, defs = modhash.analyze(src)
+    edited = src.replace("    return x", "    # why\n    return x")
+    _, _, edefs = modhash.analyze(edited)
+    assert edefs["f"][2] == defs["f"][2]
+    assert modhash.code_lines(edited) == [1, 4, 5, 6, 7, 9]
+
+
+def test_defs_in_except_handlers_are_found():
+    src = "try:\n    import fast\nexcept ImportError:\n    def f():\n        return 1\n"
+    assert h(src) == h(src.replace("return 1", "return 2"))
+    assert modhash.analyze(src)[2]["f"][:2] == (5, 5)
+
+
+def test_code_lines_of_untokenizable_source_keep_every_nonblank_line():
+    # An unclosed bracket stops tokenize: no comment is stripped.
+    assert modhash.code_lines("x = (\n  1  # c\n") == [1, 2]

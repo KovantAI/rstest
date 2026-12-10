@@ -452,9 +452,16 @@ is fully green**, so a failing test keeps being selected until it passes.
 
 Dispatch-level incremental testing; git is not required. rstest collects the
 whole suite, then **skips** every test that passed last run and whose covered
-source and imported modules are byte-identical now (content-addressed through
-the coverage index). Skipped tests count as passed and carry `"cached": true`
-in [`--report-json`](report-json.md).
+source and imported modules are unchanged now (content-addressed through the
+coverage index). A covered file counts as unchanged for a test when its
+module-level code and the bodies of the functions the test ran there are
+unchanged, so an edit to another function in the same file leaves the test
+skipped. The test's own file counts the same way when coverage measured it
+(`--cov=.`): editing one test re-runs that test, while an edit to an import,
+a fixture or a decorator in the file re-runs every test in it. Comments and
+blank lines are not code: editing only them re-runs nothing. Skipped tests
+count as passed and carry `"cached": true` in
+[`--report-json`](report-json.md).
 
 - Needs a warm coverage index (a prior `--cov --cov-context=test` run). Pass
   `--cov=.` on incremental runs too so the index keeps advancing; rstest warns
@@ -463,23 +470,33 @@ in [`--report-json`](report-json.md).
 - Needs the parallel pool with full collection and `--dist load`. Under
   `-n 0/1`, another `--dist`, `--collect lazy`, `--shard` or `--shuffle`,
   rstest warns and runs everything.
-- A test also reruns when any first-party module its test file imports,
-  directly or transitively (package `__init__.py` included), changed at
-  module level: this catches import-time code (a module-level constant) that
+- A test also reruns when any first-party module its test file or a
+  `conftest.py` above it imports, directly or transitively (package
+  `__init__.py` included), changed at module level: this catches import-time code (a module-level constant) that
   coverage records under no test. Module level means everything outside
   function bodies (module and class statements, decorators, `def` lines with
-  their defaults), plus the bodies of functions that ran outside a test's own
+  their defaults, and bodies that are only a docstring, since coverage can't
+  see those run), plus the bodies of functions that ran outside a test's own
   call phase: at import, or in a fixture's setup or teardown, which every
   test using that fixture shares. Editing any other function body re-runs
   only the tests whose coverage includes it. This needs coverage to have
-  seen the module imported: a module imported before coverage starts (by a
-  `conftest.py` or a plugin) or not measured at all is still compared
-  whole, so any edit to it re-runs every test that imports it.
+  seen the module imported (imports from a `conftest.py` count): a module
+  imported before coverage starts (by a plugin) or not measured at all is
+  still compared whole, so any edit to it re-runs every test that imports
+  it.
 - A config-file change (conftest, pytest config) or a change to any
   **git-tracked non-Python file** (a JSON fixture, a template, a golden file)
   disables skipping for that run. Untracked and ignored files are not watched,
   and outside a git checkout no non-Python file is: after editing a data file
   there, do one run without `--incremental`.
+- Documentation and repository files (`*.md`, `*.rst`, `*.txt`, `docs/`,
+  `changelog.d/`, `.github/`, `.pre-commit-config.yaml`, `.gitignore`, and
+  similar) are the exception once a run has seen what the tests read: a
+  change to one that no test process opened, and that sits under no
+  directory a test listed, re-runs only the tests that started a process,
+  which could have read it. If anything outside a test's own call (a
+  fixture, a plugin) started a process, such a change disables skipping
+  again. What a C extension reads without Python's `open` is not seen.
 - Other gaps: a dynamically imported module, or a script a test runs in a
   subprocess, is invisible to both coverage and the import scan.
 - Root and subdirectory runs share the rootdir's records, and a partial run

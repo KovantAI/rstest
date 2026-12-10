@@ -1268,6 +1268,7 @@ fn carry_forward_coverage(
             run.green_linenos(),
             &ran,
             Some(python),
+            &run.inputs,
         );
     }
 }
@@ -1612,6 +1613,7 @@ mod tests {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
+            inputs: None,
             fixtures: None,
             marker_timeout: None,
             no_rerun: false,
@@ -1656,6 +1658,7 @@ mod tests {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
+            inputs: None,
             fixtures: None,
             marker_timeout: None,
             no_rerun: false,

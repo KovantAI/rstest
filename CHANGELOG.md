@@ -68,16 +68,33 @@ between 0.x releases and are listed here.
   waits it carried (`waits` in `--json`). See
   [Doctor: absorbed waits](docs/guides/doctor.md#absorbed-waits).
 
-- **`--incremental` re-runs fewer tests after a function-body edit.** A test
-  is re-run when a module its test file imports changes at module level, not
-  on any edit to that module: function bodies that only ran inside tests are
-  left out of that check, and the tests that ran them are still re-run
-  through their coverage. Bodies that run at import time or in a fixture's
-  setup still re-run every importer, and a module imported before coverage
-  starts (for example by a `conftest.py`) is still compared whole. The first
+- **`--incremental` re-runs fewer tests after a function-body edit.** A
+  test is re-run when a function it ran changed, not on any edit to a file
+  it covered or a module it imports: an edit to one function in a file
+  re-runs the tests that ran that function, and a module-level edit (a
+  constant, a decorator, a class body) still re-runs every test that covered
+  or imports the file. Bodies that run at import time or in a fixture's
+  setup count as module-level, and a module imported before coverage starts
+  (for example by a plugin) is still compared whole. Modules a `conftest.py`
+  imports are measured too: pool workers keep the coverage pytest-cov took
+  while conftests loaded. A test file
+  measured by coverage counts the same way, so editing one test re-runs that
+  test, not the whole file, and an edit that only touches comments or blank
+  lines re-runs nothing. A test skipped after such an edit stays skipped on
+  the next run too: its coverage moves with the code it ran, past comments
+  added inside a function and on module-level lines. The first
   `--incremental` run after upgrading runs everything once (the stored
   outcomes format changed). See
   [`--incremental`](docs/reference/cli.md#-incremental).
+
+- **Editing docs or CI files no longer re-runs the whole `--incremental`
+  suite.** A changelog entry, a README, a file under `docs/` or `.github/`
+  used to disable skipping for the run, as any git-tracked non-Python file
+  does. Workers now record which files the tests open and which directories
+  they list, and such a file that no test could have read is left out: a
+  change to it re-runs only the tests that started a process. Over the last
+  300 commits of 16 popular projects, 54% disabled skipping only because of
+  such files. See [`--incremental`](docs/reference/cli.md#-incremental).
 
 - **Runs end sooner: workers skip Python's interpreter teardown.** A worker
   still joins its non-daemon threads, shuts down `concurrent.futures` pools,
@@ -96,6 +113,21 @@ between 0.x releases and are listed here.
   collection keeps them, since a later file may carry the mark.
 
 ### Fixes
+
+- **`--incremental` re-runs the tests that use a fixture whose helper
+  changed.** When a shared fixture in a `conftest.py` called into a module
+  that only the conftest imports, an edit to that module re-ran only the
+  first test that set the fixture up on each worker. The other tests using
+  the fixture stayed cached and could pass stale. Each test file's import
+  guard now includes the modules imported by the `conftest.py` files above
+  it.
+
+- **`RSTEST_CACHE` now relocates the `--since-green` and `--incremental`
+  records too.** `last_green.json` and `incremental_outcomes.json` stayed in
+  the project's own `.rstest_cache` while every other cache file followed
+  `RSTEST_CACHE`, so a relocated cache (or one restored in CI) left them
+  behind. With `RSTEST_CACHE` set, the first run after upgrading has no prior
+  record and runs everything once.
 
 - **The doctor's markdown report says when a list was cut.** The GitHub job
   summary, the Buildkite annotation and `--doctor-md` now end a shortened

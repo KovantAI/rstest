@@ -1579,6 +1579,7 @@ mod tests {
                     xfail_reason: None,
                     skip_location: None,
                     network: Vec::new(),
+                    inputs: None,
                     fixtures: None,
                     marker_timeout: None,
                     no_rerun: false,

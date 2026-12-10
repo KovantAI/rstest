@@ -25,6 +25,7 @@ fn index(files: &[FileSpec]) -> CoverageIndex {
         idx.files.insert(
             (*path).to_string(),
             CoverageFile {
+                module: None,
                 hash: (*hash).to_string(),
                 lines: lm,
             },
@@ -249,6 +250,7 @@ fn record_keeps_unrun_green_tests_of_a_subset_run() {
         HashMap::new(),
         &ids(&[&ta, &tb, &tc]),
         None,
+        &Default::default(),
     );
     // A subset run executes only test_b (green). test_a and test_c were not
     // run: kept. test_c's file was edited meanwhile, so it keeps the hash
@@ -262,6 +264,7 @@ fn record_keeps_unrun_green_tests_of_a_subset_run() {
         HashMap::new(),
         &ids(&[&tb]),
         None,
+        &Default::default(),
     );
     let b1 = load(&scope, "A");
     assert_eq!(b1.green, ids(&[&ta, &tb, &tc]));
@@ -277,6 +280,7 @@ fn record_keeps_unrun_green_tests_of_a_subset_run() {
         HashMap::new(),
         &ids(&[&tb2]),
         None,
+        &Default::default(),
     );
     let b2 = load(&scope, "A").green;
     assert!(b2.contains(&tb2) && !b2.contains(&tb), "{b2:?}");
@@ -288,6 +292,7 @@ fn record_keeps_unrun_green_tests_of_a_subset_run() {
         HashMap::new(),
         &ids(&[&ta, &tb]),
         None,
+        &Default::default(),
     );
     assert!(!load(&scope, "A").green.contains(&ta));
     // A different config fingerprint carries nothing over.
@@ -298,6 +303,7 @@ fn record_keeps_unrun_green_tests_of_a_subset_run() {
         HashMap::new(),
         &ids(&[&ta, &tb]),
         None,
+        &Default::default(),
     );
     record(
         &scope,
@@ -306,6 +312,7 @@ fn record_keeps_unrun_green_tests_of_a_subset_run() {
         HashMap::new(),
         &ids(&[&tb]),
         None,
+        &Default::default(),
     );
     assert_eq!(load(&scope, "B").green, ids(&[&tb]));
     let _ = std::fs::remove_dir_all(&scope);
@@ -467,6 +474,7 @@ fn helper_change_busts_but_test_module_change_does_not() {
         test_named: now("A1", Some("U2")),
         index_cov_args: Some(Vec::new()),
         index_cov_cwd: None,
+        meta: HashMap::new(),
     };
     assert!(skippable_now(&idx, &b, &state, None).is_empty());
 }
@@ -569,7 +577,7 @@ fn tracked_data_files_fold_into_the_fingerprint() {
     run_git(&scope, &["commit", "-q", "-m", "init"]);
     let names: Vec<String> = tracked_data_ids(&scope)
         .into_iter()
-        .map(|(r, _)| r)
+        .map(|(r, _, _)| r)
         .collect();
     assert_eq!(names, vec!["tests/data/case.json"]);
     let cov = CovScope::default();
@@ -876,8 +884,17 @@ fn record_and_read_round_trip_with_config_gate() {
         test_named: HashMap::new(),
         index_cov_args: Some(vec!["--cov=pkg".to_string()]),
         index_cov_cwd: None,
+        meta: HashMap::new(),
     };
-    record(&scope, &cfg("cfg-A"), green, lines, &HashSet::new(), None);
+    record(
+        &scope,
+        &cfg("cfg-A"),
+        green,
+        lines,
+        &HashSet::new(),
+        None,
+        &Default::default(),
+    );
     let b = load(&scope, "cfg-A");
     assert!(b.green.contains("t.py::test_a"));
     // The def line round-trips for restoring a cached entry next run.
@@ -918,6 +935,78 @@ fn skippable_empty_green_baseline_skips_nothing() {
     let idx = index(&[("mod.py", "H", &[(1, &["t.py::test_a"])])]);
     let empty = Baseline::default();
     assert!(skippable(&idx, &empty, stub("H", "TF"), stub("H", "TF")).is_empty());
+}
+
+#[test]
+fn an_unchanged_module_level_closure_file_needs_no_helper() {
+    // No interpreter here, so the helper can't run: an unchanged file must
+    // reuse its recorded module-level hash, an edited one can't be vouched for.
+    let dir = std::env::temp_dir().join(format!("rstest-modcache-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dep = dir.join("dep.py");
+    let testf = dir.join("t.py");
+    std::fs::write(&dep, b"def f():\n    return 1\n").unwrap();
+    std::fs::write(&testf, b"import dep\ndef test_a(): pass\n").unwrap();
+    let deprel = dep.to_string_lossy().to_string();
+    let testrel = testf.to_string_lossy().to_string();
+    let id = format!("{testrel}::test_a");
+    let test_hash = current_sha256(&testf).unwrap();
+    let idx = index(&[(testrel.as_str(), test_hash.as_str(), &[(2, &[id.as_str()])])]);
+    let baseline = Baseline {
+        green: [id.clone()].into_iter().collect(),
+        test_file_hashes: [(testrel.clone(), test_hash.clone())].into(),
+        test_imports: [(testrel, vec![deprel.clone()])].into(),
+        import_hashes: [(deprel.clone(), "MODULE-LEVEL".to_string())].into(),
+        import_keep: [(
+            deprel,
+            ModuleHash {
+                keep: Vec::new(),
+                file: current_sha256(&dep).unwrap(),
+                lines: "L".to_string(),
+            },
+        )]
+        .into(),
+        ..Baseline::default()
+    };
+    let state = ConfigState {
+        index_cov_args: Some(Vec::new()),
+        ..ConfigState::default()
+    };
+    assert!(skippable_now(&idx, &baseline, &state, None).contains(&id));
+    std::fs::write(&dep, b"def f():\n    return 2\n").unwrap();
+    assert!(skippable_now(&idx, &baseline, &state, None).is_empty());
+    std::fs::remove_file(&dep).unwrap();
+    assert!(
+        skippable_now(&idx, &baseline, &state, None).is_empty(),
+        "a deleted closure file can't be vouched for"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_record_reuses_a_module_level_hash_only_while_file_and_lines_match() {
+    let m = ModuleHash {
+        keep: vec!["f".to_string()],
+        file: "W".to_string(),
+        lines: "D".to_string(),
+    };
+    let prev = Outcomes {
+        import_hashes: [("a.py".to_string(), "M".to_string())].into(),
+        import_keep: [("a.py".to_string(), m.clone())].into(),
+        ..Outcomes::default()
+    };
+    assert_eq!(
+        reusable(&prev, "a.py", "W", "D"),
+        Some(("M".to_string(), m))
+    );
+    assert_eq!(reusable(&prev, "a.py", "W2", "D"), None, "file edited");
+    assert_eq!(
+        reusable(&prev, "a.py", "W", "D2"),
+        None,
+        "shared lines moved"
+    );
+    assert_eq!(reusable(&prev, "b.py", "W", "D"), None, "not recorded");
 }
 
 #[test]
@@ -990,4 +1079,295 @@ fn collect_fingerprint_inputs_prunes_and_descends() {
     // With no cov scope, no uncovered .py is collected (not_a_conftest.py skipped).
     assert!(out.unmeasured.is_empty());
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A changed `mod.py` whose index entry has a per-function key: `a` (lines
+/// 2-3) covered by `test_a`, `b` (lines 6-7) covered by `test_b`, and a
+/// module-level line 9 covered by `test_m`.
+fn keyed_index() -> (CoverageIndex, Baseline) {
+    let mut idx = index(&[(
+        "mod.py",
+        "H",
+        &[
+            (2, &["t.py::test_a"]),
+            (6, &["t.py::test_b"]),
+            (9, &["t.py::test_m"]),
+        ],
+    )]);
+    idx.files.get_mut("mod.py").unwrap().module = Some(key("M", "A", "B"));
+    let b = base(&["t.py::test_a", "t.py::test_b", "t.py::test_m"], "TF");
+    (idx, b)
+}
+
+fn key(module: &str, a: &str, b: &str) -> ModuleKey {
+    ModuleKey {
+        hash: module.to_string(),
+        keep: Vec::new(),
+        defs: [
+            ("a".to_string(), (2, 3, a.to_string())),
+            ("b".to_string(), (6, 7, b.to_string())),
+        ]
+        .into(),
+        // def a / 2-3 a's body / blank / def b / 6-7 b's body / blank / 9.
+        code: vec![1, 2, 3, 5, 6, 7, 9],
+    }
+}
+
+#[test]
+fn a_changed_file_skips_tests_whose_functions_did_not_change() {
+    let (idx, b) = keyed_index();
+    let skip = |changed: HashMap<String, ModuleKey>| {
+        skippable_keyed(&idx, &b, stub("H2", "TF"), stub("H2", "TF"), &changed)
+    };
+    // Only `b`'s body changed.
+    let only_b = skip([("mod.py".to_string(), key("M", "A", "B2"))].into());
+    assert!(only_b.contains("t.py::test_a"));
+    assert!(
+        only_b.contains("t.py::test_m"),
+        "module-level line, module unchanged"
+    );
+    assert!(!only_b.contains("t.py::test_b"));
+    // The module-level part changed: every test covering the file runs.
+    assert!(skip([("mod.py".to_string(), key("M2", "A", "B"))].into()).is_empty());
+    // `a` is gone now (renamed or deleted): its test runs.
+    let mut gone = key("M", "A", "B");
+    gone.defs.remove("a");
+    let without_a = skip([("mod.py".to_string(), gone)].into());
+    assert!(!without_a.contains("t.py::test_a"));
+    // No current key (no helper, unparseable): whole-file rule, all run.
+    assert!(skip(HashMap::new()).is_empty());
+}
+
+#[test]
+fn an_edited_test_file_reruns_only_the_tests_whose_functions_changed() {
+    // `t.py` itself is measured: `test_a` (lines 2-3) and `test_b` (5-6).
+    let mut idx = index(&[(
+        "t.py",
+        "TF",
+        &[(2, &["t.py::test_a"]), (5, &["t.py::test_b"])],
+    )]);
+    let defs = |a: &str, b: &str| -> HashMap<String, (u32, u32, String)> {
+        [
+            ("test_a".to_string(), (2, 3, a.to_string())),
+            ("test_b".to_string(), (5, 6, b.to_string())),
+        ]
+        .into()
+    };
+    let key = |module: &str, a: &str, b: &str| ModuleKey {
+        hash: module.to_string(),
+        keep: Vec::new(),
+        defs: defs(a, b),
+        code: Vec::new(),
+    };
+    idx.files.get_mut("t.py").unwrap().module = Some(key("M", "A", "B"));
+    let b = base(&["t.py::test_a", "t.py::test_b"], "TF");
+    let skip = |changed: HashMap<String, ModuleKey>| {
+        skippable_keyed(&idx, &b, stub("H", "TF2"), stub("H", "TF2"), &changed)
+    };
+    // Only test_b's body was edited.
+    let only_b = skip([("t.py".to_string(), key("M", "A", "B2"))].into());
+    assert!(only_b.contains("t.py::test_a"));
+    assert!(!only_b.contains("t.py::test_b"));
+    // A module-level edit (an import, a fixture, a new test's def line): both.
+    assert!(skip([("t.py".to_string(), key("M2", "A", "B"))].into()).is_empty());
+    // No key for the file: the whole-file rule, both run.
+    assert!(skip(HashMap::new()).is_empty());
+}
+
+#[test]
+fn carry_forward_unrun_moves_lines_of_unchanged_parts_of_a_changed_file() {
+    // mod.py changed: `a` grew by two lines, so `b` (same body) moved down two.
+    // test_a ran. test_b (skipped) ran only `b`: its lines move with `b`.
+    // test_m ran a module-level line (module level unchanged): it moves too.
+    // test_c ran a line of the changed `a`: dropped.
+    let mut old = index(&[(
+        "mod.py",
+        "H",
+        &[
+            (2, &["t.py::test_a", "t.py::test_c"]),
+            (6, &["t.py::test_b"]),
+            (7, &["t.py::test_b"]),
+            (9, &["t.py::test_m"]),
+        ],
+    )]);
+    old.files.get_mut("mod.py").unwrap().module = Some(key("M", "A", "B"));
+    let mut new = index(&[("mod.py", "H2", &[(2, &["t.py::test_a"])])]);
+    new.files.get_mut("mod.py").unwrap().module = Some(ModuleKey {
+        hash: "M".to_string(),
+        keep: Vec::new(),
+        defs: [
+            ("a".to_string(), (2, 5, "A2".to_string())),
+            ("b".to_string(), (8, 9, "B".to_string())),
+        ]
+        .into(),
+        code: vec![1, 2, 3, 4, 5, 7, 8, 9, 11],
+    });
+    let ran: HashSet<String> = ["t.py::test_a".to_string()].into_iter().collect();
+    carry_forward_unrun(&old, &mut new, &ran);
+    let f = &new.files["mod.py"];
+    assert_eq!(f.hash, "H2");
+    assert_eq!(f.lines[&8], vec!["t.py::test_b".to_string()]);
+    assert_eq!(f.lines[&9], vec!["t.py::test_b".to_string()]);
+    assert_eq!(f.lines[&11], vec!["t.py::test_m".to_string()]);
+    assert_eq!(f.lines[&2], vec!["t.py::test_a".to_string()]);
+    assert_eq!(f.lines.len(), 4, "{:?}", f.lines);
+}
+
+#[test]
+fn carry_forward_unrun_drops_a_test_with_any_unmovable_line() {
+    // test_b also covered plain.py, changed and without per-function keys:
+    // nothing to move its line by, so it is dropped from every file.
+    let mut old = index(&[
+        ("mod.py", "H", &[(6, &["t.py::test_b"])]),
+        ("plain.py", "P", &[(1, &["t.py::test_b"])]),
+    ]);
+    old.files.get_mut("mod.py").unwrap().module = Some(key("M", "A", "B"));
+    let mut new = index(&[
+        ("mod.py", "H", &[(2, &["t.py::test_a"])]),
+        ("plain.py", "P2", &[(1, &["t.py::test_a"])]),
+    ]);
+    new.files.get_mut("mod.py").unwrap().module = Some(key("M", "A", "B"));
+    carry_forward_unrun(&old, &mut new, &["t.py::test_a".to_string()].into());
+    let carried: Vec<_> = new
+        .files
+        .values()
+        .flat_map(|f| f.lines.values().flatten())
+        .filter(|id| *id == "t.py::test_b")
+        .collect();
+    assert!(carried.is_empty(), "{:?}", new.files);
+}
+
+#[test]
+fn carry_forward_unrun_moves_nothing_when_the_module_level_changed() {
+    // A subset run left test_b unrun while mod.py's module level changed: its
+    // last green predates that change, so moving it would mark it unchanged.
+    let mut old = index(&[("mod.py", "H", &[(6, &["t.py::test_b"])])]);
+    old.files.get_mut("mod.py").unwrap().module = Some(key("M", "A", "B"));
+    let mut new = index(&[("mod.py", "H2", &[(2, &["t.py::test_a"])])]);
+    new.files.get_mut("mod.py").unwrap().module = Some(key("M2", "A", "B"));
+    carry_forward_unrun(&old, &mut new, &["t.py::test_a".to_string()].into());
+    assert!(
+        !new.files["mod.py"].lines.contains_key(&6),
+        "{:?}",
+        new.files
+    );
+    assert_eq!(new.files["mod.py"].lines.len(), 1);
+}
+
+#[test]
+fn carry_forward_unrun_moves_lines_past_a_comment_added_inside_a_body() {
+    // A comment was added inside `b` (between its two lines): the body hash is
+    // the same, its second code line is one line further down, and the
+    // module-level line after it two... one further too.
+    let mut old = index(&[(
+        "mod.py",
+        "H",
+        &[(6, &["t.py::test_b"]), (7, &["t.py::test_b"])],
+    )]);
+    old.files.get_mut("mod.py").unwrap().module = Some(key("M", "A", "B"));
+    let mut new = index(&[("mod.py", "H2", &[(2, &["t.py::test_a"])])]);
+    let mut nkey = key("M", "A", "B");
+    nkey.defs.insert("b".to_string(), (6, 8, "B".to_string()));
+    nkey.code = vec![1, 2, 3, 5, 6, 8, 10];
+    new.files.get_mut("mod.py").unwrap().module = Some(nkey);
+    carry_forward_unrun(&old, &mut new, &["t.py::test_a".to_string()].into());
+    let f = &new.files["mod.py"];
+    assert_eq!(f.lines[&6], vec!["t.py::test_b".to_string()]);
+    assert_eq!(f.lines[&8], vec!["t.py::test_b".to_string()]);
+    assert_eq!(f.lines.len(), 3, "{:?}", f.lines);
+}
+
+#[test]
+fn carry_forward_unrun_moves_nothing_without_code_lines() {
+    // An index written before keys carried code lines: nothing to move by.
+    let mut old = index(&[("mod.py", "H", &[(6, &["t.py::test_b"])])]);
+    let mut okey = key("M", "A", "B");
+    okey.code.clear();
+    old.files.get_mut("mod.py").unwrap().module = Some(okey);
+    let mut new = index(&[("mod.py", "H2", &[(2, &["t.py::test_a"])])]);
+    new.files.get_mut("mod.py").unwrap().module = Some(key("M", "A", "B"));
+    carry_forward_unrun(&old, &mut new, &["t.py::test_a".to_string()].into());
+    assert_eq!(new.files["mod.py"].lines.len(), 1, "{:?}", new.files);
+}
+
+#[test]
+fn docs_and_repo_files_are_told_apart_from_test_inputs() {
+    for rel in [
+        "CHANGELOG.md",
+        "README.rst",
+        "docs/conf.yaml",
+        "docs/img/logo.png",
+        "changelog.d/123.bugfix",
+        ".github/workflows/ci.yml",
+        ".pre-commit-config.yaml",
+        ".gitignore",
+        "LICENSE.txt",
+    ] {
+        assert!(is_docs_or_meta(rel), "{rel}");
+    }
+    for rel in [
+        "tests/data/case.json",
+        "requirements-dev.txt",
+        "uv.lock",
+        "templates/page.html",
+        "docs",
+        "pyproject.toml",
+    ] {
+        assert!(!is_docs_or_meta(rel), "{rel}");
+    }
+}
+
+#[test]
+fn a_docs_file_is_unread_only_while_nothing_could_have_read_it() {
+    let mut seen = RecordedInputs::default();
+    assert!(seen.unread("docs/guide.md"));
+    seen.reads.insert("docs/guide.md".to_string());
+    assert!(!seen.unread("docs/guide.md"), "opened");
+    seen.dirs.insert("examples".to_string());
+    assert!(
+        seen.unread("examples/one.md"),
+        "a listing sees names, not edits"
+    );
+    assert!(!seen.unlisted("examples/new.md"), "listed parent");
+    assert!(!seen.unlisted("examples/sub/new.md"), "listed ancestor");
+    assert!(seen.unlisted("CHANGELOG.md"));
+    seen.dirs.insert(String::new());
+    assert!(!seen.unlisted("CHANGELOG.md"), "root listed");
+    assert!(seen.unread("CHANGELOG.md"), "root listed, edit unseen");
+    let outside = RecordedInputs {
+        spawned_outside: true,
+        ..Default::default()
+    };
+    assert!(!outside.unread("CHANGELOG.md"), "spawned outside a call");
+    assert!(!outside.unlisted("CHANGELOG.md"));
+}
+
+#[test]
+fn inputs_are_trusted_only_from_a_run_of_every_green_test() {
+    let ids = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+    let seen = crate::reporting::report::SeenInputs {
+        spawners: ["t.py::a".to_string()].into_iter().collect(),
+        ..Default::default()
+    };
+    // A cached test read nothing this run: no record yet means none now.
+    assert_eq!(
+        next_inputs(
+            None,
+            &seen,
+            &ids(&["t.py::a", "t.py::b"]),
+            &ids(&["t.py::a"])
+        ),
+        None
+    );
+    let all = next_inputs(None, &seen, &ids(&["t.py::a"]), &ids(&["t.py::a"])).unwrap();
+    assert!(all.spawners.contains("t.py::a"));
+    // Later runs add to it; a spawner that stopped being green is dropped.
+    let prev = RecordedInputs {
+        reads: ["docs/x.md".to_string()].into_iter().collect(),
+        spawners: ids(&["t.py::gone"]).into_iter().collect(),
+        ..Default::default()
+    };
+    let next = next_inputs(Some(&prev), &seen, &ids(&["t.py::a"]), &HashSet::new()).unwrap();
+    assert!(next.reads.contains("docs/x.md"));
+    assert_eq!(next.spawners, ids(&["t.py::a"]).into_iter().collect());
 }

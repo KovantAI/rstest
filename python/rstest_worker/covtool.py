@@ -162,10 +162,53 @@ def _index_base() -> str:
     return os.environ.get("RSTEST_ROOTDIR") or os.getcwd()
 
 
+def _previous_keep() -> dict[str, list[str]]:
+    """File -> the functions the index being replaced kept at module level.
+    A run that set up fewer fixtures than the last (most tests cached) sees
+    fewer shared lines; keeping the old names too keeps the module-level hash
+    comparable across runs, so the cached tests' lines can be carried forward."""
+    try:
+        with open(INDEX_PATH, encoding="utf-8") as fh:
+            old = json.load(fh)
+        return {
+            rel: f["module"]["keep"]
+            for rel, f in old.get("files", {}).items()
+            if isinstance(f.get("module"), dict)
+        }
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def _module_key(
+    path: str, shared_lines: list[int], keep: list[str] | None = None
+) -> dict[str, Any] | None:
+    """A covered file's per-function key for `--incremental`: its module-level
+    hash (bodies that ran outside a test's call phase kept, see `modhash`),
+    the kept names, each other body's span and hash, and its code lines
+    (`code`, to move coverage lines after an edit). A test that covered
+    lines in some bodies depends on those bodies and the module-level hash,
+    so an edit to another function in the file leaves it skippable. `None`
+    when the file can't be read or parsed (the whole-file hash still guards)."""
+    from rstest_worker.modhash import analyze, code_lines
+
+    try:
+        with open(path, encoding="utf-8") as fh:
+            src = fh.read()
+        digest, kept, defs = analyze(src, set(keep or ()), set(shared_lines))
+    except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
+        return None
+    return {
+        "hash": digest,
+        "keep": kept,
+        "defs": {k: list(v) for k, v in defs.items()},
+        "code": code_lines(src),
+    }
+
+
 def build_index(cov: Any) -> None:
     """Invert the combined per-test contexts into a line->test index:
     { "schema": 2, "files": { "<rel-path>": { "hash": "<sha256>",
-      "lines": { "<line>": ["<nodeid>", ...] } } },
+      "lines": { "<line>": ["<nodeid>", ...] }, "module": {...} } },
       "shared_lines": { "<rel-path>": [<line>, ...] } }.
 
     `shared_lines` are the lines that ran outside every test's own call phase:
@@ -192,6 +235,7 @@ def build_index(cov: Any) -> None:
     base = os.path.realpath(_index_base())
     files: dict[str, dict[str, Any]] = {}
     shared: dict[str, list[int]] = {}
+    was_kept = _previous_keep()
     for path in data.measured_files():
         try:
             rel = os.path.relpath(os.path.realpath(path), base)
@@ -224,6 +268,10 @@ def build_index(cov: Any) -> None:
         if digest is None:
             continue
         files[rel] = {"hash": digest, "lines": line_map}
+        if imported:
+            module = _module_key(path, shared_here, was_kept.get(rel))
+            if module is not None:
+                files[rel]["module"] = module
     if not files:
         return
     os.makedirs(CACHE_DIR, exist_ok=True)

@@ -83,6 +83,7 @@ pub(super) fn run_collect_discovery(
         leakcheck: false,
         warm: None,
         dead_master_scan: false,
+        track_inputs: false,
         send_ids: true,
         debug_port: None,
         stream_output: false,

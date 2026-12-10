@@ -35,7 +35,8 @@ may retry), `RSTEST_QUARANTINE` (the `--quarantine` file patterns, one anchored
 regex per line, exempt from `-x` / `--maxfail` the same way),
 `RSTEST_AUTO_QUARANTINE` (the auto-quarantined nodeids, one per line, exempt the
 same way) and `RSTEST_AUTO_QUARANTINE_MAX` (their cap, a percent of the session's
-tests), plus `RSTEST_NETWORK` (`record` under `--doctor`) and `RSTEST_NETWORK_ALLOW` (the `network-allow` entries, one per
+tests), `RSTEST_TRACK_INPUTS` (set to `1` under `--incremental`, so workers
+record the files the project opens), plus `RSTEST_NETWORK` (`record` under `--doctor`) and `RSTEST_NETWORK_ALLOW` (the `network-allow` entries, one per
 line) coordinate
 workers and may change between versions. Don't depend on them. rstest clears
 them before starting each worker and sets only the ones the run needs (for
