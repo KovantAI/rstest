@@ -8,6 +8,7 @@
 pub mod absorbed;
 pub mod ci;
 pub mod color;
+pub mod fixture_uses;
 pub mod flakes;
 pub mod history;
 pub mod html;

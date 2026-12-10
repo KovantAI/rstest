@@ -138,6 +138,72 @@ fn drifting(h: &History) -> Vec<(String, f64, f64, f64, usize)> {
     rows
 }
 
+/// A fixture row: (`baseid::argname`, scope, runs that set it up, then the
+/// medians over those runs of seconds per run, setup per setup and teardown
+/// per setup).
+type FixtureRow = (String, String, usize, f64, f64, f64);
+
+/// The fixtures costing the most time per run (setup and teardown), over
+/// fixtures set up in at least 3 recorded runs and costing at least 1ms.
+fn slowest_fixtures(h: &History) -> Vec<FixtureRow> {
+    let med = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        median(&v).unwrap_or(0.0)
+    };
+    let mut rows: Vec<FixtureRow> = h
+        .fixture_series()
+        .into_iter()
+        .filter(|(_, s)| s.len() >= 3)
+        .filter_map(|((id, scope), s)| {
+            let per_run = med(s
+                .iter()
+                .map(|(_, f)| f64::from(f.setup + f.teardown))
+                .collect());
+            let per = |pick: fn(&crate::reporting::history::FixtureTiming) -> f32| {
+                med(s
+                    .iter()
+                    .map(|(_, f)| f64::from(pick(f)) / f64::from(f.count.max(1)))
+                    .collect())
+            };
+            (per_run >= 0.001).then(|| {
+                (
+                    id.to_string(),
+                    scope.to_string(),
+                    s.len(),
+                    per_run,
+                    per(|f| f.setup),
+                    per(|f| f.teardown),
+                )
+            })
+        })
+        .collect();
+    rows.sort_by(|a, b| b.3.total_cmp(&a.3).then_with(|| a.0.cmp(&b.0)));
+    rows.truncate(TOP);
+    rows
+}
+
+/// `(fixture, scope, older, middle, newer, runs)` for fixtures whose time per
+/// setup (setup and teardown) the doctor's drift rule catches, largest rise
+/// first.
+fn drifting_fixtures(h: &History) -> Vec<(String, String, f64, f64, f64, usize)> {
+    let mut rows: Vec<(String, String, f64, f64, f64, usize)> = h
+        .fixture_series()
+        .into_iter()
+        .filter_map(|((id, scope), s)| {
+            let per_setup: Vec<f64> = s.iter().map(|(_, f)| f.per_setup()).collect();
+            let (a, b, c) = crate::doctor::drift_of(&per_setup)?;
+            Some((id.to_string(), scope.to_string(), a, b, c, per_setup.len()))
+        })
+        .collect();
+    rows.sort_by(|x, y| {
+        (y.4 - y.2)
+            .total_cmp(&(x.4 - x.2))
+            .then_with(|| x.0.cmp(&y.0))
+    });
+    rows.truncate(TOP);
+    rows
+}
+
 /// A tick step of 1, 2 or 5 x 10^k giving at most 4 steps up to `max`.
 fn nice_step(max: f64) -> f64 {
     if max <= 0.0 {
@@ -461,6 +527,53 @@ fn render(
         html.push_str("</tbody></table>\n</section>\n");
     }
 
+    // ---- Fixtures --------------------------------------------------------
+    let fixtures = slowest_fixtures(h);
+    if !fixtures.is_empty() {
+        html.push_str(
+            "<section>\n<h2>Slowest fixtures</h2>\n<p class=\"muted\">Median over the runs \
+             that set each fixture up: its time per run (setup and teardown of every setup), \
+             and its setup and teardown per setup. A fixture that fetches another with \
+             <code>request.getfixturevalue</code> includes that fixture's setup.</p>\n\
+             <table><thead><tr><th class=\"num\">per run</th><th class=\"num\">setup</th>\
+             <th class=\"num\">teardown</th><th class=\"num\">runs</th><th>scope</th>\
+             <th>fixture</th></tr></thead><tbody>\n",
+        );
+        for (id, scope, n, per_run, setup, teardown) in &fixtures {
+            let _ = write!(
+                html,
+                "<tr><td class=\"num\">{per_run:.3}s</td><td class=\"num\">{setup:.3}s</td>\
+                 <td class=\"num\">{teardown:.3}s</td><td class=\"num\">{n}</td>\
+                 <td>{}</td><td class=\"nid\">{}</td></tr>\n",
+                esc(scope),
+                esc(id)
+            );
+        }
+        html.push_str("</tbody></table>\n</section>\n");
+    }
+    let fixture_drift = drifting_fixtures(h);
+    if !fixture_drift.is_empty() {
+        html.push_str(
+            "<section>\n<h2>Fixture drift</h2>\n<p class=\"muted\">Median time per setup \
+             (setup and teardown) of the older, middle and newer third of the runs that set \
+             each fixture up, rising step by step.</p>\n\
+             <table><thead><tr><th class=\"num\">older</th><th class=\"num\">middle</th>\
+             <th class=\"num\">newer</th><th class=\"num\">runs</th><th>scope</th>\
+             <th>fixture</th></tr></thead><tbody>\n",
+        );
+        for (id, scope, a, b, c, n) in &fixture_drift {
+            let _ = write!(
+                html,
+                "<tr><td class=\"num\">{a:.3}s</td><td class=\"num\">{b:.3}s</td>\
+                 <td class=\"num\">{c:.3}s</td><td class=\"num\">{n}</td><td>{}</td>\
+                 <td class=\"nid\">{}</td></tr>\n",
+                esc(scope),
+                esc(id)
+            );
+        }
+        html.push_str("</tbody></table>\n</section>\n");
+    }
+
     // ---- Runs (the charts' table view) -----------------------------------
     html.push_str(
         "<section>\n<h2>Runs</h2>\n<table><thead><tr><th>when</th><th>commit</th>\
@@ -598,6 +711,7 @@ mod tests {
                 // One clean commit: flips only count within a commit.
                 commit: Some("caaaaaaaaaaa".into()),
                 env: String::new(),
+                fixtures: Vec::new(),
             });
         }
         for (id, strip, secs) in tests {
@@ -741,5 +855,38 @@ mod tests {
         let doc = render(&h, 50, 3, None, 2000);
         assert!(doc.contains("<h2>Duration drift</h2>"));
         assert!(doc.contains("t.py::creep"));
+    }
+
+    #[test]
+    fn render_lists_slowest_and_drifting_fixtures() {
+        use crate::reporting::history::FixtureTiming;
+        let mut h = history(&[("t.py::a", "pppppppppppp", 0.0)]);
+        assert!(!render(&h, 50, 3, None, 2000).contains("Slowest fixtures"));
+        for (i, r) in h.runs.iter_mut().enumerate() {
+            // 2 setups a run, each slower than the last run's.
+            let each = 0.4 + 0.05 * i as f32;
+            r.fixtures.push(FixtureTiming {
+                id: "tests::db".into(),
+                scope: "session".into(),
+                count: 2,
+                setup: 2.0 * each,
+                teardown: 0.2,
+            });
+            r.fixtures.push(FixtureTiming {
+                id: "tests::<flat>".into(),
+                scope: "function".into(),
+                count: 1,
+                setup: 0.01,
+                teardown: 0.0,
+            });
+        }
+        let doc = render(&h, 50, 3, None, 2000);
+        let slow = &doc[doc.find("<h2>Slowest fixtures</h2>").unwrap()..];
+        let db = slow.find("tests::db").unwrap();
+        let flat = slow.find("tests::&lt;flat&gt;").unwrap();
+        assert!(db < flat, "{slow}");
+        let drift = &doc[doc.find("<h2>Fixture drift</h2>").unwrap()..];
+        assert!(drift.contains("tests::db"), "{drift}");
+        assert!(!drift.contains("flat"), "{drift}");
     }
 }

@@ -10,6 +10,7 @@ The merged per-nodeid dossier. `null` fields are simply absent from every cache 
 |---|---|---|---|
 | `coverage` | Coverage or null | yes | Files this test covered, if a warm coverage index has it. |
 | `duration_seconds` | number or null | yes | Last recorded call-phase duration in seconds (see `history` for the spread). |
+| `fixtures` | array of FixtureBreakdown | yes | The fixtures this test declares (its fixture closure, autouse included, as of the last run it ran in), with their recorded times. Empty when no run recorded its fixtures. |
 | `flakes` | FlakeStats or null | yes | Cross-run flake/fail counts + last-event epoch, if the test has any. |
 | `found` | boolean | yes | Whether the node id appears in any cache. |
 | `history` | HistorySummary or null | yes | Recent runs, if the per-test history has any. |
@@ -48,6 +49,18 @@ The coverage footprint of one test: the source files it covered and the total nu
 | `file_count` | integer | yes | Number of source files the test covered. |
 | `files` | array of string | yes | Covered source files, sorted, rootdir-relative (the coverage-index keys). |
 | `line_count` | integer | yes | Covered lines, summed across those files. |
+
+### FixtureBreakdown
+
+One fixture a test declares, and its time over the recorded runs that set it up (for every test using it, not only this one).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `fixture` | string | yes | `baseid::argname`, or the bare argname for a plugin or root-conftest fixture. |
+| `runs` | integer | yes | Recorded runs that set it up. |
+| `scope` | string or null | yes | Its scope, as recorded; `null` when no recorded run set it up. |
+| `setup_median` | number or null | yes | Median setup seconds per setup over those runs. A fixture that fetches another with `request.getfixturevalue` includes its setup. |
+| `teardown_median` | number or null | yes | Median teardown seconds per setup over those runs. |
 
 ### FlakeStats (Explain)
 

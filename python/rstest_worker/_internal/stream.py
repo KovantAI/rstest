@@ -9,13 +9,14 @@ import io
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from _pytest.terminal import _folded_skips
 
-from rstest_worker._internal.leakcheck import XLEAK_HELP, LeakTracker
+from rstest_worker._internal.leakcheck import XLEAK_HELP, LeakTracker, _fixture_key
 from rstest_worker._internal.marks import closest_marker
 from rstest_worker._internal.plugincompat import (
     _is_dist_internal,
@@ -139,6 +140,21 @@ def _promotable_setup(fixturedef: Any, request: Any, finalizers_before: int | No
         if dep is None or dep.scope != "session":
             return False
     return True
+
+
+def _declared_fixtures(item: Any) -> list[str]:
+    """The fixtures `item` requests (its closure, autouse included), as
+    `baseid::argname` of the definition that wins the override chain. A
+    fixture fetched with `request.getfixturevalue` is not listed."""
+    info = getattr(item, "_fixtureinfo", None)
+    if info is None:
+        return []
+    out = []
+    for name in info.names_closure:
+        defs = info.name2fixturedefs.get(name)
+        if defs and name != "request":
+            out.append(_fixture_key(defs[-1])[0])
+    return out
 
 
 def _spy_dynamic_fetches(request: Any, frame: list[bool]) -> bool:
@@ -318,7 +334,7 @@ class StreamPlugin:
         # Setup/teardown CPU: _cpu_now() at the last phase boundary (None until
         # the first test starts, or when CPU is not measured).
         self._cpu_mark: float | None = None
-        # (argname, scope) -> [count, secs, all_constant, first_fingerprint].
+        # (baseid::argname, scope) -> [count, secs, all_constant, first_fingerprint].
         # all_constant/first_fingerprint track the scope-promotion advisor:
         # only function-scoped fixtures whose value fingerprints identically on
         # every call stay `all_constant`.
@@ -327,6 +343,13 @@ class StreamPlugin:
         # module- and class-scoped fixtures. The orchestrator keeps the tests
         # of a costly scope on one worker (fixture-cost-aware dispatch).
         self._scope_costs: dict[str, dict[str, list[Any]]] = {}
+        # Always on: (baseid::argname, scope) -> [setups, setup secs, teardown
+        # secs], sent at session finish for the run history (fixture_times).
+        self._fixture_times: dict[tuple[str, str], list[Any]] = {}
+        # id(fixturedef) -> perf_counter at the start of its teardown.
+        self._teardown_started: dict[int, float] = {}
+        # nodeid -> its declared fixtures (baseid::argname), for its setup report.
+        self._uses: dict[str, list[str]] = {}
         # Seconds of those setups since the current item's logstart, shipped
         # on its setup report so the orchestrator learns the test's own
         # (function fixture) setup apart from the wide fixtures it set up first.
@@ -787,6 +810,10 @@ class StreamPlugin:
 
     @pytest.hookimpl(wrapper=True)
     def pytest_runtest_protocol(self, item, nextitem):
+        self._uses[item.nodeid] = _declared_fixtures(item)
+        return (yield from self._runtest_protocol(item))
+
+    def _runtest_protocol(self, item):
         # Connections are checked only while a test runs (setup to teardown).
         if self._net is None:
             return (yield)
@@ -840,8 +867,33 @@ class StreamPlugin:
     def pytest_fixture_setup(self, fixturedef, request):
         if fixturedef.argname == "request":
             return (yield)
-        import time
+        t0 = time.perf_counter()
+        try:
+            return (yield from self._fixture_setup(fixturedef, request))
+        finally:
+            self._time_fixture(fixturedef, time.perf_counter() - t0)
 
+    def _time_fixture(self, fixturedef, secs: float) -> None:
+        # Every run, every scope: per fixture `baseid::argname` (so same-named
+        # fixtures from two conftests stay apart), setups, setup and teardown
+        # seconds. Setup is self time except for fixtures it fetched with
+        # request.getfixturevalue. Teardown starts with a finalizer added after
+        # the fixture's own (finalizers run last-added first) and ends at
+        # pytest_fixture_post_finalizer, which pytest runs after all of them.
+        key = _fixture_key(fixturedef)
+        entry = self._fixture_times.setdefault(key, [0, 0.0, 0.0])
+        entry[0] += 1
+        entry[1] += secs
+        started = self._teardown_started
+        fixturedef.addfinalizer(lambda: started.__setitem__(id(fixturedef), time.perf_counter()))
+
+    def pytest_fixture_post_finalizer(self, fixturedef, request):
+        t0 = self._teardown_started.pop(id(fixturedef), None)
+        entry = self._fixture_times.get(_fixture_key(fixturedef))
+        if t0 is not None and entry is not None:
+            entry[2] += time.perf_counter() - t0
+
+    def _fixture_setup(self, fixturedef, request):
         if not self._doctor:
             if fixturedef.scope not in _COSTED_SCOPES:
                 return (yield)
@@ -873,7 +925,8 @@ class StreamPlugin:
                 del request.getfixturevalue
             self._setup_stack.pop()
             self._add_scope_cost(fixturedef, request, time.perf_counter() - t0)
-            key = (fixturedef.argname, fixturedef.scope)
+            # Keyed like fixture_times, which the doctor joins this onto.
+            key = _fixture_key(fixturedef)
             entry = self._fixtures.setdefault(key, [0, 0.0, True, _UNSET])
             entry[0] += 1
             entry[1] += time.perf_counter() - t0
@@ -1009,6 +1062,18 @@ class StreamPlugin:
                 for (name, scope), (c, t, const, fp) in self._fixtures.items()
             ]
             self._conn.send("doctor_fixtures", {"fixtures": fixtures})
+        if self._fixture_times:
+            times: list[m.FixtureTime] = [
+                {
+                    "fixture": name,
+                    "scope": scope,
+                    "count": c,
+                    "setup": round(su, 6),
+                    "teardown": round(td, 6),
+                }
+                for (name, scope), (c, su, td) in self._fixture_times.items()
+            ]
+            self._conn.send("fixture_times", {"fixtures": times})
         self._send_fixture_leaks()
 
     def _send_fixture_leaks(self) -> None:
@@ -1060,6 +1125,10 @@ class StreamPlugin:
         if report.when == "setup" and self._wide_setup:
             payload["wide_setup"] = round(self._wide_setup, 4)
             self._wide_setup = 0.0
+        if report.when == "setup":
+            uses = self._uses.pop(report.nodeid, None)
+            if uses:
+                payload["fixtures"] = uses
         if report.when == "call" and report.nodeid in self._cpu:
             payload["cpu"] = round(self._cpu.pop(report.nodeid), 4)
         elif report.when in ("setup", "teardown") and self._cpu_mark is not None:

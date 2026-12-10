@@ -678,6 +678,7 @@ pub(super) fn fold_run_event(
         }
         e @ (proto::Event::DoctorFixtures { .. }
         | proto::Event::ScopeCosts { .. }
+        | proto::Event::FixtureTimes { .. }
         | proto::Event::FixtureLeaks { .. }
         | proto::Event::JunitCase { .. }
         | proto::Event::JunitSuite { .. }

@@ -19,6 +19,23 @@ between 0.x releases and are listed here.
   fixtures, so this adds no per-fixture timing to a run. See
   [Scheduling](docs/concepts/scheduling.md#dispatch-order).
 
+- **Fixture times are recorded on every run, per fixture.** Each run now
+  times every fixture's setup and teardown, keyed by where it is defined
+  (`tests::db` is `db` from `tests/conftest.py`, so two `db` fixtures stay
+  apart), and keeps them in the run history. `rstest report` lists the
+  slowest fixtures (median time per run, setup and teardown per setup) and
+  fixture drift, the doctor's DURATION DRIFT section lists fixtures whose time
+  per setup keeps rising (`drift.fixtures` in `--doctor-json`), and `rstest
+  explain` shows the times of each fixture the test declares (`fixtures` in
+  `--json`). Before, per-fixture time was measured only under `--doctor`, for
+  that run, and teardown not at all. The doctor's FIXTURE HOTSPOTS uses the
+  same times: fixtures are named `baseid::argname` there too and show their
+  teardown (`--doctor-json` `fixtures[].teardown_seconds`; the doctor JSON
+  moves to `schema: 4`, since `fixtures[].name` changed from the bare name).
+  The history file moves to schema 3:
+  share a cache only between machines on this release or later. See
+  [`rstest report`](docs/reference/cli-commands.md#report).
+
 - **`fail-on-leak` can be set in `pyproject.toml`.** `[tool.rstest]
   fail-on-leak = true` gates every run on resource leaks, the same as passing
   `--fail-on-leak`, so CI and local runs no longer need the flag. See

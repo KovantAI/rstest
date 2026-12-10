@@ -1075,6 +1075,7 @@ fn save_run_records(
     if let Some(slice) = &history_slice {
         history.record(slice.clone());
     }
+    crate::reporting::fixture_uses::record(&outcome.run);
     // --cache-push: publish THIS run's contribution as one immutable
     // segment (from the in-memory Run, not the merged local cache). A push
     // failure warns but never fails an otherwise-green run.
@@ -1611,6 +1612,7 @@ mod tests {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
+            fixtures: Vec::new(),
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,
@@ -1654,6 +1656,7 @@ mod tests {
             xfail_reason: None,
             skip_location: None,
             network: Vec::new(),
+            fixtures: Vec::new(),
             marker_timeout: None,
             no_rerun: false,
             subtest_desc: None,

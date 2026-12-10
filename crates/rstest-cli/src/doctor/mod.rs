@@ -25,7 +25,7 @@ use crate::scheduling::proto::FixtureStat;
 use crate::select::{CoverageFile, CoverageIndex};
 
 /// Bump when the JSON shape changes incompatibly.
-const SCHEMA_VERSION: u32 = 3;
+const SCHEMA_VERSION: u32 = 4;
 
 /// Only tests at least this slow are worth flagging as coverage waste: deleting
 /// a fast redundant test frees no meaningful time.
@@ -196,6 +196,31 @@ struct Drift {
     drifting_tests: usize,
     /// The largest rises, worst first (top 10).
     tests: Vec<DriftTest>,
+    /// Fixtures set up in this run that drift, per setup.
+    drifting_fixtures: usize,
+    /// The largest fixture rises, worst first (top 10).
+    fixtures: Vec<DriftFixture>,
+}
+
+/// A fixture whose time per setup (setup and teardown) rose across the runs
+/// that set it up, like [`DriftTest`].
+#[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+struct DriftFixture {
+    /// The fixture: `baseid::argname`, or the bare argname for a plugin or
+    /// root-conftest fixture.
+    fixture: String,
+    /// Its scope.
+    scope: String,
+    /// Median seconds per setup (setup and teardown) over the oldest third of
+    /// the runs that set it up.
+    older_median: f64,
+    /// Median over the middle third.
+    middle_median: f64,
+    /// Median over the newest third.
+    newer_median: f64,
+    /// Runs the medians come from.
+    runs: usize,
 }
 
 #[derive(Serialize)]
@@ -364,7 +389,28 @@ fn drift(run: &Run, history: &crate::reporting::history::History) -> Option<Drif
             })
         })
         .collect();
-    if tests.is_empty() {
+    let series = history.fixture_series();
+    let mut fixtures: Vec<DriftFixture> = run
+        .fixture_times
+        .keys()
+        .filter_map(|(id, scope)| {
+            let per_setup: Vec<f64> = series
+                .get(&(id.as_str(), scope.as_str()))?
+                .iter()
+                .map(|(_, f)| f.per_setup())
+                .collect();
+            let (a, b, c) = drift_of(&per_setup)?;
+            Some(DriftFixture {
+                fixture: id.clone(),
+                scope: scope.clone(),
+                older_median: round(a),
+                middle_median: round(b),
+                newer_median: round(c),
+                runs: per_setup.len(),
+            })
+        })
+        .collect();
+    if tests.is_empty() && fixtures.is_empty() {
         return None;
     }
     tests.sort_by(|x, y| {
@@ -372,11 +418,20 @@ fn drift(run: &Run, history: &crate::reporting::history::History) -> Option<Drif
             .total_cmp(&(x.newer_median - x.older_median))
             .then_with(|| x.nodeid.cmp(&y.nodeid))
     });
+    fixtures.sort_by(|x, y| {
+        (y.newer_median - y.older_median)
+            .total_cmp(&(x.newer_median - x.older_median))
+            .then_with(|| x.fixture.cmp(&y.fixture))
+    });
     let drifting_tests = tests.len();
+    let drifting_fixtures = fixtures.len();
     tests.truncate(DRIFT_SHOWN);
+    fixtures.truncate(DRIFT_SHOWN);
     Some(Drift {
         drifting_tests,
         tests,
+        drifting_fixtures,
+        fixtures,
     })
 }
 
@@ -599,14 +654,19 @@ struct WorkerLoad {
 #[derive(Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 struct FixtureEntry {
-    /// Fixture name.
+    /// The fixture: `baseid::argname` (`tests::db` is `db` from
+    /// `tests/conftest.py`), or the bare argname for a plugin or root-conftest
+    /// fixture, so same-named fixtures from two conftests stay apart.
     name: String,
     /// pytest scope: `function`, `class`, `module`, `package` or `session`.
     scope: String,
     /// Setups across all workers.
     count: u64,
-    /// Setup time summed across all workers, in seconds.
+    /// Setup time summed across all workers, in seconds. Includes fixtures it
+    /// fetched with `request.getfixturevalue`.
     total_seconds: f64,
+    /// Teardown time summed across all workers, in seconds.
+    teardown_seconds: f64,
     /// Scope-promotion advisor: a function-scoped fixture that produced the
     /// same immutable builtin value on every call in every worker, with no
     /// per-test teardown or narrower-scoped inputs (checked worker-side), a
@@ -675,7 +735,7 @@ pub fn analyze(
     let parallel_efficiency =
         parallel_efficiency(run, workers, test_time, wall, long_pole.unwrap_or(0.0));
 
-    let fx = fixture_entries(fixtures);
+    let fx = fixture_entries(&run.fixture_times, fixtures);
     let files = slowest_files(&durations, test_time);
     let coverage_waste = coverage_waste_of(run, &durations, coverage);
 
@@ -828,30 +888,50 @@ fn parallel_efficiency(
     })
 }
 
-/// The fixture rows: the 50 costliest fixtures, with their promotion saving.
-fn fixture_entries(fixtures: &[FixtureStat]) -> Vec<FixtureEntry> {
-    let mut fx: Vec<FixtureEntry> = fixtures
+/// The fixture rows: the 50 costliest fixtures (setup and teardown), timed on
+/// every run (`times`), with the promotion advisor's verdict from the
+/// doctor's own per-fixture stats (`advisor`, same keys) joined on.
+fn fixture_entries(
+    times: &BTreeMap<(String, String), crate::reporting::report::FixtureTotals>,
+    advisor: &[FixtureStat],
+) -> Vec<FixtureEntry> {
+    let verdict: HashMap<(&str, &str), &FixtureStat> = advisor
         .iter()
-        .map(|f| {
+        .map(|f| ((f.name.as_str(), f.scope.as_str()), f))
+        .collect();
+    let mut fx: Vec<FixtureEntry> = times
+        .iter()
+        .map(|((name, scope), t)| {
             // Workers report `constant` as "never varied here", including a
             // session that ran it only once; `repeated` says some session
             // actually compared two values. Promotion runs the fixture once
             // per worker session, so each session's redundant setup is every
             // call after its first; `redundant` is the largest of those, the
             // wall time saved on the worker that benefits most.
-            let constant = f.constant && f.repeated;
-            let saving = if constant { f.redundant } else { 0.0 };
+            let stat = verdict.get(&(name.as_str(), scope.as_str()));
+            let constant = stat.is_some_and(|f| f.constant && f.repeated);
+            let saving = if constant {
+                stat.map_or(0.0, |f| f.redundant)
+            } else {
+                0.0
+            };
             FixtureEntry {
-                name: f.name.clone(),
-                scope: f.scope.clone(),
-                count: f.count,
-                total_seconds: f.total,
+                name: name.clone(),
+                scope: scope.clone(),
+                count: t.count,
+                total_seconds: t.setup,
+                teardown_seconds: t.teardown,
                 constant,
                 projected_saving_seconds: saving,
             }
         })
         .collect();
-    fx.sort_by(|a, b| b.total_seconds.total_cmp(&a.total_seconds));
+    let cost = |f: &FixtureEntry| f.total_seconds + f.teardown_seconds;
+    fx.sort_by(|a, b| {
+        cost(b)
+            .total_cmp(&cost(a))
+            .then_with(|| a.name.cmp(&b.name))
+    });
     fx.truncate(50);
     fx
 }
