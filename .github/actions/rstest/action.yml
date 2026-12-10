@@ -1,10 +1,14 @@
-name: "rstest"
+name: "rstest test runner"
 description: >-
   Run the rstest test runner in CI: uv-aware install, persistent .rstest_cache,
   --changed base-ref handling, and an optional fail-ratio gate for
   nondeterministic (real-LLM) suites. Wraps the rstest CLI; native features
   (GitHub annotations via --output github, doctor job-summary, flaky
   --warning annotations) are used directly, not re-implemented.
+
+branding:
+  icon: "check-circle"
+  color: "green"
 
 inputs:
   args:

@@ -12,7 +12,7 @@ run one job (no shard matrix), you do not need this: the
 [quickstart](ci-quickstart.md) `actions/cache` recipe is enough.
 
 !!! tip "Turnkey via the composite action"
-    On GitHub, the [`rstest` action](https://github.com/KovantAI/rstest/tree/main/.github/actions/rstest#warm-cache-as-a-service)
+    On GitHub, the [`rstest` action](https://github.com/KovantAI/rstest-action#warm-cache-as-a-service)
     wires the whole flow below for you: `cache-backend: artifact` does the
     resolve-run, download-segments, run, upload-segment bookends natively, and
     `cache-remote: s3://…` drives the object-store path. For a shard matrix,

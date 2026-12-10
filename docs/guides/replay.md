@@ -22,7 +22,7 @@ download it next to a checkout of the failing commit, and replay it.
 With the bundled action, give it an `id` and add one step after it:
 
 ```yaml
-      - uses: KovantAI/rstest/.github/actions/rstest@v0.12.0
+      - uses: KovantAI/rstest-action@v0.12.0
         id: rstest
         with:
           python-version: "3.13"

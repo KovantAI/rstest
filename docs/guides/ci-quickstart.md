@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: KovantAI/rstest/.github/actions/rstest@v0.12.0
+      - uses: KovantAI/rstest-action@v0.12.0
         with:
           python-version: "3.13"
           args: "-n auto"
@@ -75,7 +75,7 @@ In a matrix, the action names its artifacts per leg (the `artifact-suffix`
 input, default `<os>-py<version>[-<working-directory>]`) so legs never share
 cache segments or JUnit names. See the [action README][action].
 
-[action]: https://github.com/KovantAI/rstest/tree/main/.github/actions/rstest
+[action]: https://github.com/KovantAI/rstest-action
 
 ### Under the hood
 
@@ -258,7 +258,7 @@ jobs:
         project: ${{ fromJSON(needs.discover.outputs.projects) }}
     steps:
       - uses: actions/checkout@v7
-      - uses: KovantAI/rstest/.github/actions/rstest@v0.12.0
+      - uses: KovantAI/rstest-action@v0.12.0
         with:
           python-version: "3.13"
           # Run inside the package, not `rstest libs/core` from the root:
