@@ -274,6 +274,42 @@ def test_noisy_failure_session_error_does_not_fail_the_suite(tmp_path):
     assert _status(d) == "session-error"
 
 
+def test_noisy_failure_explains_exit_diff_on_a_clean_baseline(tmp_path):
+    # aiohttp 2026-12-11: pytest exits 0; a leaked socket GC'd at a worker's
+    # session end (or inside a later test) made rstest exit 1 with every test
+    # agreeing. The noisy rule must cover the exit code it caused too.
+    t = {"t.py::a": {"call": "passed"}}
+    err = "<session: ExceptionGroup>"
+    cand = tmp_path / "c.json"
+    cand.write_text(
+        json.dumps(
+            {
+                "tests": t,
+                "collect_errors": [err],
+                "collect_error_reprs": {err: "PytestUnraisableExceptionWarning: <socket>"},
+                "meta": {"exitstatus": 1},
+            }
+        )
+    )
+    base = _snap_exit(tmp_path / "b.json", t, 0)
+    assert _status(diff(base, str(cand), noisy_failures=NOISY)) == "ok"
+    leak = "E   pytest.PytestUnraisableExceptionWarning: Exception ignored in: <socket>"
+    t2 = {**t, "t.py::b": {"call": "passed"}}
+    c = {"t.py::a": {"call": "failed", "longrepr": leak}, "t.py::b": {"call": "passed"}}
+    base2 = _snap_exit(tmp_path / "b2.json", t2, 0)
+    cand2 = _snap_exit(tmp_path / "c2.json", c, 1)
+    assert _status(diff(base2, cand2, noisy_failures=NOISY)) == "ok"
+    # Nothing noisy to explain it, or an exit code a test failure can't cause:
+    # still an exit-diff.
+    assert _status(diff(base, _snap_exit(tmp_path / "c3.json", t, 1), noisy_failures=NOISY)) == (
+        "exit-diff"
+    )
+    cand4 = json.loads(cand.read_text())
+    cand4["meta"]["exitstatus"] = 3
+    (tmp_path / "c4.json").write_text(json.dumps(cand4))
+    assert _status(diff(base, str(tmp_path / "c4.json"), noisy_failures=NOISY)) == "exit-diff"
+
+
 def test_recorder_keeps_failure_text(tmp_path):
     # diff() can only judge the pytest side's cause if the recorder kept it.
     import types

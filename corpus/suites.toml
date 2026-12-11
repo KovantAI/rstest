@@ -34,6 +34,12 @@ env = { AIOHTTP_NO_EXTENSIONS = "1" }
 # configure-time deprecation warning becomes an INTERNALERROR under both
 # runners; ignore just that warning so behavior matches the 9.1 runs.
 args = ["-W", 'ignore:The configuration option "asyncio_default_fixture_loop_scope" is unset.:pytest.PytestDeprecationWarning']
+# Some tests leave a server-side accepted socket open. Under warnings-as-errors
+# its GC fails whichever test runs next, or a worker's session end (exit 1
+# with every test agreeing). Any parallel runner hits it: 2026-12-11 at -n 14,
+# xdist failed 3/3 runs, rstest 0.12.0 4/4, 0.13.0 4/7. See
+# docs/reference/parity-divergences.md §10.
+noisy_failures = ["PytestUnraisableExceptionWarning"]
 
 [pandas]
 mode = "pyargs"

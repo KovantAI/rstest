@@ -711,14 +711,18 @@ def diff(baseline_path, candidate_path, noisy=(), noisy_failures=()):
 def _status(res):
     """`diff` (per-test outcomes differ) wins over `session-error` (rstest's
     session itself crashed) and `exit-diff` (same outcomes, different exit
-    code). A snapshot without an exit code can't be judged."""
+    code). A snapshot without an exit code can't be judged. An exit-code
+    difference between 0 and 1 is excused when a `noisy_failures` cause was
+    left out: that failure is what flipped the exit code."""
     if res["score"] != 100.0:
         return "diff"
     if res.get("session_errors"):
         return "session-error"
     pe, re_ = res.get("pytest_exit"), res.get("rstest_exit")
     if pe is not None and re_ is not None and pe != re_:
-        return "exit-diff"
+        noisy = res.get("noisy_session_errors") or res.get("noisy_failure_excluded")
+        if not (noisy and {pe, re_} == {0, 1}):
+            return "exit-diff"
     return "ok"
 
 
