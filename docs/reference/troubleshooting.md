@@ -254,7 +254,7 @@ case is covered next.
 ## `rstest: version mismatch: the rstest command is X, but the rstest installed in ... is Y`
 
 ```text
-rstest: version mismatch: the rstest command is 0.13.0, but the rstest installed in /path/to/.venv/bin/python's environment is 0.12.0. Install the same version in both (e.g. `pip install rstest==0.13.0` in that environment, or run that environment's own rstest).
+rstest: version mismatch: the rstest command is 0.14.0, but the rstest installed in /path/to/.venv/bin/python's environment is 0.13.0. Install the same version in both (e.g. `pip install rstest==0.14.0` in that environment, or run that environment's own rstest).
 ```
 
 The `rstest` command you ran and the rstest package installed in the

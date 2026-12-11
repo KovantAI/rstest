@@ -2,4 +2,4 @@
 in ``RSTEST_ORCHESTRATOR_VERSION`` and the worker refuses to run a different
 one. Kept equal to the Cargo workspace version (a Rust test checks)."""
 
-__version__ = "0.13.0"
+__version__ = "0.14.0"

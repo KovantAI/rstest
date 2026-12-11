@@ -118,7 +118,7 @@ On GitHub, prefer the bundled action over hand-written steps. It defaults
 history), and writes `junit.xml`:
 
 ```yaml
-- uses: KovantAI/rstest-action@v0.13.0
+- uses: KovantAI/rstest-action@v0.14.0
   id: rstest
   with:
     python-version: "3.13"
