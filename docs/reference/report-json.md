@@ -72,6 +72,8 @@ Per-test fields (absent when not applicable):
 | `crashed` | `true` | the failure was fabricated by the orchestrator: worker crash, `--worker-timeout` kill, or the test that was running when SIGINT/SIGTERM stopped the run; pytest never reported it. `longrepr` says which |
 | `worker` | `"gw2"` | worker that produced the final outcome (pool runs only) |
 | `cached` | `true` | not executed this run: skipped by [`--incremental`](cli.md#-incremental) because it passed last run and its covered source is unchanged. Counts as passed. A cached entry carries only `"call": "passed"`, `"cached": true` and, when the prior run recorded it, `lineno` (no `setup`, `teardown` or `duration`) |
+| `duration_regressed` | `{"baseline": 0.12, "new": 0.41}` | [`--durations-regress`](cli.md#-durations-regress-ratio) flagged this test: `baseline` is the call time it was compared against (its history median, or the last recorded time), `new` is this run's. Present only on a flagged test |
+| `leaked` | `{"threads": 1, "fds": 0}` | the leak check ([`--fail-on-leak`](cli.md#-fail-on-leak) / `--doctor`) found threads or fds this test left open after its teardown. `allowed` (`"xfail: ..."` / `"xleak: ..."`) is set when the leak is expected and not gated. Present only on a leaking test; fixture leaks stay in the doctor report
 
 `meta.schema` is the document version, currently `5`. History: `1` was
 the unversioned original (phases, `duration`, `wasxfail`,
@@ -90,7 +92,9 @@ conditional (present only on `--doctor` / live-stream runs), so a plain
 run's document shape is unchanged. Treat it as an added optional field.
 The per-test `cached` field is the same kind of addition: present only on
 `--incremental` runs, no bump. So is `subtests_failed`: present only on a
-test with a failed subtest.
+test with a failed subtest. `duration_regressed` and `leaked` are the same
+kind: present only on a test that `--durations-regress` flagged or that leaked
+under the leak check.
 
 Boolean fields (`wasxfail`, `flaky`, `quarantined`, `crashed`, `cached`) are
 **omitted when false**, never written as `false`. Read a missing key as
@@ -234,12 +238,13 @@ you want normal output on the terminal **and** the events on a separate
 stream at the same time (e.g. a VS Code extension showing a test terminal
 while updating the Test Explorer).
 
-Three event kinds, discriminated by `event`:
+Four event kinds, discriminated by `event`:
 
 ```json
 {"event": "testreport", "nodeid": "tests/test_api.py::test_get", "when": "call", "outcome": "passed", "duration": 0.0123, "wasxfail": false, "lineno": 41, "worker": "gw2"}
 {"event": "collecterror", "path": "tests/test_bad.py", "longrepr": "ImportError while importing test module ..."}
 {"event": "sessionfinish", "exitstatus": 1, "duration": 4.21, "counts": {"passed": 28, "failed": 1, "errors": 0, "skipped": 0, "xfailed": 0, "xpassed": 0, "flaky": 0, "quarantined": 0, "collect_errors": 0}}
+{"event": "rundone", "exitstatus": 1}
 ```
 
 One `testreport` is emitted **per phase** (`setup`, `call`, `teardown`), so
@@ -255,9 +260,11 @@ granularity. Fields:
 | `duration` | float | phase duration in seconds (rounded to 1e-4) |
 | `wasxfail` | bool | the outcome was an expected failure / unexpected pass |
 | `lineno` | int | 0-based source line; **omitted** when pytest reports none |
+| `start`, `stop` | float | wall-clock start and end of the phase in epoch seconds (pytest's `TestReport.start` / `.stop`, to the microsecond). With `worker`, they place each phase on a per-worker timeline. **Omitted** on a report rstest fabricated (`crashed`, a lost test) and on older binaries |
 | `cpu` | float | call-phase CPU seconds (`process_time` plus child processes the test waited for); on the `call` report only. `duration` ≫ `cpu` ⇒ wait-bound (sleep/IO). Present whenever a stream is active, including at `-n 0` |
 | `worker` | string | `gwN`: **pool runs only**; absent under `-n 0` |
 | `longrepr` | string | failure traceback; **present only on `failed`** |
+| `quarantined` | `true` | a `failed` report whose test matches the [`--quarantine`](cli.md#-quarantine-file) list or the [auto-quarantine](cli.md#-auto-quarantinen) set, so the run will report it as quarantined rather than failed. **Omitted** otherwise. Provisional: when more auto-quarantined tests fail than [`--auto-quarantine-max`](cli.md#-auto-quarantine-max-pct) allows, the run demotes none of them after all. The snapshot's per-test `quarantined` is authoritative |
 | `sections` | array | captured output: `[{name, text}]` (e.g. `Captured stdout call`), each tail-capped at 20 000 chars. Present on failures, and on **every** report when this stream is active (so passing-test output shows too); **omitted** when a report captured nothing |
 
 A `collecterror` is emitted when a module fails to import / collect during the
@@ -290,6 +297,19 @@ The stream closes with exactly one `sessionfinish`:
 streamed, so they cannot change it: a green session that fails a gate still
 reports `"exitstatus": 0` here while the **process** exits non-zero. Key CI
 success off the process exit code, not this field.
+
+The last line is one `rundone`, written once the run is completely over:
+after `sessionfinish` and after the post-run gates and every report file
+(`--report-json`, `--doctor-json`, `--junitxml`, `--html`) are written. Read
+those files when it arrives, not at `sessionfinish`. It is written on every
+run, including one that selected nothing and so has no `sessionfinish`, and
+under a passthrough-IO flag. Under [`--watch`](cli.md#-watch) it closes each
+cycle.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `event` | string | always `"rundone"` |
+| `exitstatus` | int | the process exit code for this run, gates included |
 
 Unlike the snapshot and discovery documents, the stream is **not versioned**
 (no `schema` field) and should be treated as experimental: consume by

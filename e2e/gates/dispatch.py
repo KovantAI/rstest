@@ -942,8 +942,17 @@ def gate_duration_regression_gate(g, args, binary):
         r.returncode == 0 and "no regressions" in r.stderr,
         f"rc={r.returncode} " + r.stderr[-200:],
     )
+    dreg_rj = g.tmp / "dreg.json"
     r = g.run(
-        ".", "-n", "2", "--durations-regress", "2.0", cwd=ddir, env_extra={"DREG_SLEEP": "1.2"}
+        ".",
+        "-n",
+        "2",
+        "--durations-regress",
+        "2.0",
+        "--report-json",
+        str(dreg_rj),
+        cwd=ddir,
+        env_extra={"DREG_SLEEP": "1.2"},
     )
     check(
         "durations-regress: regression flagged, exit 1, stable test quiet",
@@ -953,6 +962,14 @@ def gate_duration_regression_gate(g, args, binary):
         and "test_stable" not in r.stdout.split("duration regressions")[1]
         and "1 duration regression" in r.stderr,
         f"rc={r.returncode} " + r.stdout[-300:] + r.stderr[-150:],
+    )
+    by = {k.split("::")[-1]: v for k, v in json.loads(dreg_rj.read_text())["tests"].items()}
+    reg = by["test_variable"].get("duration_regressed", {})
+    check(
+        "durations-regress: report-json records baseline and new time",
+        0 < reg.get("baseline", 0) < 0.5 <= reg.get("new", 0)
+        and "duration_regressed" not in by["test_stable"],
+        json.dumps(by)[:500],
     )
     # Editing the test file stales its scheduling timings, but the gate still
     # compares against them, so --require-baseline must accept that baseline.

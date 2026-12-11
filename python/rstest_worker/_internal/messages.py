@@ -72,6 +72,8 @@ class _ReportRequired(TypedDict):
 class ReportPayload(_ReportRequired, total=False):
     lineno: int  # 0-based source line
     cpu: float  # doctor/stream mode: phase CPU time (self + reaped children)
+    start: float  # live stream: phase wall-clock start (epoch seconds)
+    stop: float  # live stream: phase wall-clock stop (epoch seconds)
     wide_setup: float  # setup: seconds of session/package/module/class fixture setup in it
     fixtures: list[str]  # setup: the test's declared fixtures (baseid::argname), [] for none
     thread_delta: int  # leak-check: threads the test created, alive after teardown

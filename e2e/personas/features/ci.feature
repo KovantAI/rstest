@@ -894,7 +894,7 @@ Feature: CI / platform engineer
 
   Rule: --stream-json is a live side channel (docs/guides/ci-output.md)
 
-    Scenario: CI-15 --stream-json writes live per-phase events and one closing sessionfinish
+    Scenario: CI-15 --stream-json writes live per-phase events, one sessionfinish, closed by rundone
       Given a file "tests/test_api.py" containing:
         """
         def test_get():
@@ -909,7 +909,7 @@ Feature: CI / platform engineer
       And stdout contains "1 failed, 1 passed"
       And the event stream "out/events.ndjson" has 6 "testreport" lines
       And the event stream "out/events.ndjson" reports "tests/test_api.py::test_post" call as "failed"
-      And the last line of the event stream "out/events.ndjson" is a sessionfinish with exitstatus 1
+      And the event stream "out/events.ndjson" ends with a sessionfinish then a rundone, both with exitstatus 1
 
     Scenario: CI-14 the warm-run lookup runs under bash on every runner OS
       # Windows runners default to PowerShell, where this bash step fails and

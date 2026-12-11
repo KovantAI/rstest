@@ -3,6 +3,40 @@
 All notable changes to rstest. Pre-1.0: minor behavior changes may occur
 between 0.x releases and are listed here.
 
+## Unreleased
+
+### Features
+
+- **`--report-json` records duration regressions and leaks per test.** A
+  test that `--durations-regress` flags now carries
+  `"duration_regressed": {"baseline": ..., "new": ...}`, and a test the leak
+  check (`--fail-on-leak` / `--doctor`) caught leaking carries
+  `"leaked": {"threads": ..., "fds": ...}`, with `allowed` when the leak is
+  expected (xfail or `xleak`). Both used to reach only the terminal output
+  and the doctor report. Optional fields, so `meta.schema` stays `5`. See
+  [Run report](docs/reference/report-json.md).
+
+- **A `rundone` event marks the end of every run.** `--output json` and
+  `--stream-json` now end with `{"event": "rundone", "exitstatus": N}`,
+  written after the post-run gates and every report file, so a client knows
+  when `--report-json` / `--doctor-json` are ready. `sessionfinish` comes
+  before those files are written. Under `--watch` it closes each cycle, and
+  later cycles now append to the `--stream-json` file instead of truncating
+  it. See [Streaming JSON](docs/reference/report-json.md#streaming-json).
+
+- **Live `testreport` events flag quarantined failures.** A failed report
+  whose test is on the `--quarantine` list or in the auto-quarantine set now
+  streams with `"quarantined": true`, so an editor can show it as
+  quarantined while the run is still going instead of red. The flag is
+  provisional (the auto set's cap is applied after the run); `--report-json`
+  stays authoritative.
+
+- **Live `testreport` events carry `start` and `stop`.** Each phase's
+  wall-clock start and end (epoch seconds, from pytest's own report) now
+  ride the `--output json` / `--stream-json` events, so an editor can draw a
+  per-worker timeline of the run. Sent only when a live stream is on, so a
+  plain run does no extra work.
+
 ## 0.13.0 (2026-12-10)
 
 ### Features

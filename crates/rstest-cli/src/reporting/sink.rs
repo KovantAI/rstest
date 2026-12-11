@@ -39,6 +39,11 @@ pub struct Sink {
     /// object per test-phase report as the run progresses, independent of the
     /// human stdout/stderr. `None` unless `--stream-json` was given.
     stream: Option<Box<dyn Write + Send>>,
+    /// The run's quarantine (`--quarantine` file plus the auto set), known
+    /// before dispatch: a failed `testreport` it matches is streamed with
+    /// `"quarantined": true`. Provisional: the auto set's cap is applied only
+    /// after the run (see [`Sink::set_quarantine`]).
+    quarantine: Option<regex::RegexSet>,
 }
 
 impl Sink {
@@ -53,6 +58,7 @@ impl Sink {
             very_verbose: false,
             columns: super::status::terminal_width(),
             stream: None,
+            quarantine: None,
         }
     }
 
@@ -76,6 +82,7 @@ impl Sink {
             very_verbose: false,
             columns: 80,
             stream: None,
+            quarantine: None,
         };
         (sink, captured)
     }
@@ -167,9 +174,39 @@ impl Sink {
     /// hung up must not abort the run.
     pub fn emit_report(&mut self, worker: Option<usize>, r: &crate::scheduling::proto::Report) {
         if self.stream.is_some() {
-            let line = crate::reporting::progress::testreport_json(worker, r);
+            let line = self.testreport(worker, r);
             self.emit_event(line);
         }
+    }
+
+    /// The run's quarantine matcher, for [`Sink::testreport`]. The flag it
+    /// puts on a streamed failure is provisional: when more auto-quarantined
+    /// tests fail than `--auto-quarantine-max` allows, the post-run demotion
+    /// keeps them failed. `--report-json` is authoritative.
+    pub fn set_quarantine(&mut self, matcher: Option<regex::RegexSet>) {
+        self.quarantine = matcher;
+    }
+
+    /// The streaming-JSON `testreport` object for `r` (shared by
+    /// `--output json` and `--stream-json`): [`testreport_json`] plus
+    /// `"quarantined": true` on a failure the run's quarantine matches.
+    ///
+    /// [`testreport_json`]: crate::reporting::progress::testreport_json
+    pub fn testreport(
+        &self,
+        worker: Option<usize>,
+        r: &crate::scheduling::proto::Report,
+    ) -> serde_json::Value {
+        let mut obj = crate::reporting::progress::testreport_json(worker, r);
+        if r.outcome == "failed"
+            && self
+                .quarantine
+                .as_ref()
+                .is_some_and(|q| q.is_match(&r.nodeid))
+        {
+            obj["quarantined"] = true.into();
+        }
+        obj
     }
 
     /// Emit one NDJSON `collecterror` object to the stream sink (no-op unless
@@ -275,6 +312,8 @@ mod tests {
 
     fn report(nodeid: &str, when: &str, outcome: &str) -> crate::scheduling::proto::Report {
         crate::scheduling::proto::Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: when.into(),
             outcome: outcome.into(),
@@ -341,6 +380,30 @@ mod tests {
         assert_eq!(obj["event"], "collecterror");
         assert_eq!(obj["path"], "tests/test_x.py");
         assert_eq!(obj["longrepr"], "ImportError: boom");
+    }
+
+    #[test]
+    fn testreport_marks_only_failures_the_quarantine_matches() {
+        let (mut sink, _cap) = Sink::captured();
+        let flagged = |sink: &Sink, nodeid, when, outcome| {
+            sink.testreport(None, &report(nodeid, when, outcome))
+                .get("quarantined")
+                .cloned()
+        };
+        // No quarantine: never flagged.
+        assert_eq!(flagged(&sink, "t.py::flaky", "call", "failed"), None);
+        sink.set_quarantine(Some(regex::RegexSet::new(["^t\\.py::flaky$"]).unwrap()));
+        assert_eq!(
+            flagged(&sink, "t.py::flaky", "call", "failed"),
+            Some(true.into())
+        );
+        // Any phase, as the post-run demotion counts it.
+        assert_eq!(
+            flagged(&sink, "t.py::flaky", "setup", "failed"),
+            Some(true.into())
+        );
+        assert_eq!(flagged(&sink, "t.py::flaky", "call", "passed"), None);
+        assert_eq!(flagged(&sink, "t.py::other", "call", "failed"), None);
     }
 
     #[test]

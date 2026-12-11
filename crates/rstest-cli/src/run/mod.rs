@@ -556,14 +556,17 @@ fn format_uuid4(bits: u128) -> String {
     format!("{bits:032x}")
 }
 
-fn attach_stream_json(sink: &mut Sink, path: &std::path::Path) {
+/// `append`: keep what earlier `--watch` cycles wrote (each ends at its
+/// `rundone` event) instead of truncating.
+fn attach_stream_json(sink: &mut Sink, path: &std::path::Path, append: bool) {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         let _ = std::fs::create_dir_all(parent);
     }
     match std::fs::OpenOptions::new()
         .create(true)
         .write(true)
-        .truncate(true)
+        .append(append)
+        .truncate(!append)
         .open(path)
     {
         Ok(f) => sink.attach_stream(Box::new(f)),
@@ -617,20 +620,20 @@ fn output_opts(args: &[String]) -> (report::TbStyle, String, usize) {
     )
 }
 
-/// The run pipeline. `pinned` is `Some` only under `rstest replay`, carrying the
+/// The run pipeline, closed by a `rundone` event once every artifact is
+/// written. `pinned` is `Some` only under `rstest replay`, carrying the
 /// recorded per-worker schedule to re-pin; a normal run passes `None`.
 pub(crate) fn execute_inner(
     cli: &Cli,
     args: &[String],
     pinned: Option<&crate::replay::PinnedSchedule>,
 ) -> Result<i32> {
-    let args = args.to_vec();
     // The single output sink for this run: owns stdout/stderr and the resolved
-    // palette. Built up front so every diagnostic below (cache maintenance,
+    // palette. Built up front so every diagnostic (cache maintenance,
     // selection, banner) flows through it. `--color` resolution matches
     // `resolve_run_config`'s (both call `Palette::detect`).
-    let mut sink = Sink::stdio(color::Palette::detect(&args));
-    let (tb, report_chars, verbosity) = output_opts(&args);
+    let mut sink = Sink::stdio(color::Palette::detect(args));
+    let (tb, report_chars, verbosity) = output_opts(args);
     sink.set_tb_style(tb);
     sink.set_report_chars(report_chars);
     sink.set_very_verbose(verbosity >= 2);
@@ -638,8 +641,38 @@ pub(crate) fn execute_inner(
     // may be a regular file or a named pipe the editor already opened for
     // reading (opening a fifo for write blocks until that reader is present).
     if let Some(path) = &cli.stream_json {
-        attach_stream_json(&mut sink, path);
+        attach_stream_json(&mut sink, path, cli.stream_json_append);
     }
+    let code = run_pipeline(cli, args, pinned, &mut sink)?;
+    emit_rundone(cli, code, &mut sink);
+    Ok(code)
+}
+
+/// Close the run with `{"event": "rundone", "exitstatus": N}`, after
+/// `sessionfinish` and after the post-run gates wrote `--report-json` /
+/// `--doctor-json`, on every return path (an empty selection or a monorepo
+/// run included): a client reads those files once it sees this. Under
+/// `--watch` it marks each cycle's end. Written to the `--stream-json` side
+/// channel and, under `--output json`, to stdout.
+fn emit_rundone(cli: &Cli, code: i32, sink: &mut Sink) {
+    let event = serde_json::json!({"event": "rundone", "exitstatus": code});
+    sink.emit_event(event.clone());
+    let output = cli.output.clone().or_else(|| {
+        let cwd = std::env::current_dir().ok()?;
+        config::rstest_settings(&cwd, &mut std::io::sink()).output
+    });
+    if output.as_deref() == Some("json") {
+        sink.out_line(&event.to_string());
+    }
+}
+
+fn run_pipeline(
+    cli: &Cli,
+    args: &[String],
+    pinned: Option<&crate::replay::PinnedSchedule>,
+    sink: &mut Sink,
+) -> Result<i32> {
+    let args = args.to_vec();
     let start = Instant::now();
     let started_epoch = crate::time::now_epoch_secs();
     // One uid per test run, shared by every worker (xdist's testrun_uid
@@ -654,7 +687,7 @@ pub(crate) fn execute_inner(
         .clone()
         .or_else(|| std::env::var("RSTEST_CACHE_REMOTE").ok())
         .filter(|s| !s.is_empty());
-    preflight_cache(cli, &cache_remote, &mut sink)?;
+    preflight_cache(cli, &cache_remote, sink)?;
     reject_looponfail(&args)?;
 
     // CLI > [tool.rstest] > built-in defaults.
@@ -663,7 +696,7 @@ pub(crate) fn execute_inner(
     // Monorepo: cwd has no pytest config of its own but subdirectories do —
     // dispatch to the per-project driver and return its exit code.
     if let ControlFlow::Break(code) =
-        maybe_dispatch_monorepo(cli, &args, &settings, &run_uid, &mut sink)?
+        maybe_dispatch_monorepo(cli, &args, &settings, &run_uid, sink)?
     {
         return Ok(code);
     }
@@ -671,8 +704,8 @@ pub(crate) fn execute_inner(
     // it (scheduling, selection, the regression baseline). Placed after the
     // monorepo guard so a monorepo run is rejected rather than pulling into the
     // wrong (root) cache and printing a misleading success line first.
-    pull_shared_cache(cli, &cache_remote, &mut sink)?;
-    let mut cfg = resolve_run_config(cli, &settings, &args, &run_uid, &mut sink)?;
+    pull_shared_cache(cli, &cache_remote, sink)?;
+    let mut cfg = resolve_run_config(cli, &settings, &args, &run_uid, sink)?;
     // Lift the resolved config into the local names the rest of the pipeline
     // reads. Copy fields copy; the few owned fields clone once (cheap) so their
     // types match the original locals exactly, leaving `cfg` intact to hand to
@@ -699,7 +732,7 @@ pub(crate) fn execute_inner(
         }
     }
     check_require_baseline(cli, passthrough)?;
-    print_run_banner(mode, passthrough, single_worker_reruns, n, &mut sink);
+    print_run_banner(mode, passthrough, single_worker_reruns, n, sink);
     // Incremental testing: --since-green feeds --changed's selection from the
     // last green run's commit. An explicit --changed always wins. `head` is
     // captured up front (it can't change mid-run) so a green run can record it.
@@ -724,7 +757,7 @@ pub(crate) fn execute_inner(
     // the sentinel exit code, returned up so main owns the single process::exit.
     // Resolved once: selection and the post-run diff-coverage gate share it, so
     // a base that fails to resolve aborts here, before any test runs.
-    let changed_base = resolve_changed_base(cli, &mut sink)?;
+    let changed_base = resolve_changed_base(cli, sink)?;
     // Judged on the user's args, before selection swaps in the affected paths.
     // A --budget run leaves tests out too.
     let since_green_narrowed = since_green
@@ -737,7 +770,7 @@ pub(crate) fn execute_inner(
         // Read only under --since-green, which joined the stamp above.
         early_stamp.as_ref().map_or(&None, |s| &s.head),
         early_stamp.as_ref().map_or("", |s| &s.env_fp),
-        &mut sink,
+        sink,
     )? {
         ControlFlow::Continue(args) => args,
         ControlFlow::Break(code) => return Ok(code),
@@ -747,7 +780,7 @@ pub(crate) fn execute_inner(
         passthrough,
         single_worker_reruns,
         &cfg.numprocesses,
-        &mut sink,
+        sink,
     );
     // An explicit -n that passthrough silently collapses to one process: say
     // so, or `rstest -n 4 -s` looks like a parallel run that isn't.
@@ -770,7 +803,7 @@ pub(crate) fn execute_inner(
         &args,
         since_green,
         &duration_cache,
-        &mut sink,
+        sink,
     )?;
     // Load the --quarantine list once, before dispatch: fail-fast ordering needs
     // it (a quarantined test must not lead the queue and trip -x), and the
@@ -794,9 +827,11 @@ pub(crate) fn execute_inner(
                 .or(settings.auto_quarantine_max)
                 .unwrap_or(crate::cli::AUTO_QUARANTINE_MAX),
             &mut history,
-            &mut sink,
+            sink,
         )?
     };
+    // Streamed failures it matches carry `"quarantined": true` (provisional).
+    sink.set_quarantine(quarantine.as_ref().map(|q| q.all.clone()));
     // Sessions keep quarantined failures out of their own -x / --maxfail count
     // (the pool's count skips them too), so a quarantined test can't stop the
     // run; auto-quarantined ones count again past the cap, as post-run.
@@ -846,7 +881,7 @@ pub(crate) fn execute_inner(
                 env_fp: env_fp.clone(),
                 rootdir: scope.display().to_string(),
             };
-            warm::prepare(key, &args, &mut sink)
+            warm::prepare(key, &args, sink)
         })
         .flatten();
     cfg.worker_env.warm = warm_run.as_ref().map(|w| w.env.clone());
@@ -867,7 +902,7 @@ pub(crate) fn execute_inner(
         &inc.skip_ids,
         selection,
         pinned,
-        &mut sink,
+        sink,
     )?;
     // `--fork-pool=app`: every worker forked from the warm template died
     // before any test reported (agent-platform-backend on macOS: a library's
@@ -893,17 +928,11 @@ pub(crate) fn execute_inner(
             &inc.skip_ids,
             selection,
             pinned,
-            &mut sink,
+            sink,
         )?;
     }
 
-    quarantine::apply_quarantine(
-        cli,
-        quarantine.as_ref(),
-        &mut outcome,
-        passthrough,
-        &mut sink,
-    )?;
+    quarantine::apply_quarantine(cli, quarantine.as_ref(), &mut outcome, passthrough, sink)?;
     gates::finalize_output(
         &mut outcome,
         passthrough,
@@ -911,11 +940,11 @@ pub(crate) fn execute_inner(
         durations,
         very_verbose,
         start,
-        &mut sink,
+        sink,
     );
     if let Some(w) = warm_run {
         let record = std::mem::take(&mut outcome.warm_record);
-        outcome.warm = warm::finish(w, record, &mut sink);
+        outcome.warm = warm::finish(w, record, sink);
     }
     if !passthrough && cli.python.is_none() {
         if let Some(hint) = interpreter_hint(&outcome.run, &python, &scope) {
@@ -941,8 +970,7 @@ pub(crate) fn execute_inner(
         baseline: &inc.baseline,
         replay: pinned.is_some(),
     };
-    let exitstatus =
-        gates::run_post_gates(&cfg, cli, &mut outcome, &args, &post, history, &mut sink);
+    let exitstatus = gates::run_post_gates(&cfg, cli, &mut outcome, &args, &post, history, sink);
     // Never return before the workers do: a caller (or the next --watch run)
     // may read what they write on exit.
     outcome.reap_workers();
@@ -1452,7 +1480,7 @@ mod tests {
         cap_workers_by_files, cap_workers_by_time, names_existing_path, parse_numprocesses,
     };
     use super::{
-        attach_stream_json, check_require_baseline, dispatch_command, head_to_none,
+        attach_stream_json, check_require_baseline, dispatch_command, emit_rundone, head_to_none,
         names_a_selection, print_run_banner, reject_looponfail, resolve_changed_base,
         silent_master_plugin_warnings, warn_windows_timeout,
     };
@@ -2798,6 +2826,8 @@ mod tests {
 
     fn report(nodeid: &str, outcome: &str) -> proto::Report {
         proto::Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: "call".into(),
             outcome: outcome.into(),
@@ -3049,7 +3079,7 @@ mod tests {
         std::fs::write(&path, b"stale contents that must be truncated\n").unwrap();
 
         let (mut sink, captured) = Sink::captured();
-        attach_stream_json(&mut sink, &path);
+        attach_stream_json(&mut sink, &path, false);
         // Open failure would warn to stderr; success must not.
         assert_eq!(captured.err(), "");
         sink.emit_event(serde_json::json!({"event": "sessionfinish"}));
@@ -3057,6 +3087,58 @@ mod tests {
         let written = std::fs::read_to_string(&path).unwrap();
         assert_eq!(written, "{\"event\":\"sessionfinish\"}\n");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn attach_stream_json_appends_for_later_watch_cycles() {
+        let path = std::env::temp_dir().join(format!(
+            "rstest-streamjson-append-{}.ndjson",
+            std::process::id()
+        ));
+        std::fs::write(&path, b"{\"event\":\"rundone\",\"exitstatus\":0}\n").unwrap();
+        let (mut sink, _captured) = Sink::captured();
+        attach_stream_json(&mut sink, &path, true);
+        sink.emit_event(serde_json::json!({"event": "sessionfinish"}));
+        let written = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            written,
+            "{\"event\":\"rundone\",\"exitstatus\":0}\n{\"event\":\"sessionfinish\"}\n"
+        );
+    }
+
+    #[test]
+    fn rundone_goes_to_the_stream_and_to_stdout_only_under_output_json() {
+        let rundone = "{\"event\":\"rundone\",\"exitstatus\":3}";
+        let (mut sink, captured) = Sink::captured();
+        let stream = sink.attach_captured_stream();
+        emit_rundone(
+            &Cli::parse_from(["rstest", "--output", "json"]),
+            3,
+            &mut sink,
+        );
+        assert_eq!(captured.out().trim(), rundone);
+        assert_eq!(
+            String::from_utf8(stream.lock().unwrap().clone())
+                .unwrap()
+                .trim(),
+            rundone
+        );
+
+        let (mut sink, captured) = Sink::captured();
+        let stream = sink.attach_captured_stream();
+        emit_rundone(
+            &Cli::parse_from(["rstest", "--output", "dots"]),
+            3,
+            &mut sink,
+        );
+        assert_eq!(captured.out(), "", "human stdout stays free of NDJSON");
+        assert_eq!(
+            String::from_utf8(stream.lock().unwrap().clone())
+                .unwrap()
+                .trim(),
+            rundone
+        );
     }
 
     #[test]
@@ -3068,7 +3150,7 @@ mod tests {
         let path = blocker.join("out.ndjson");
 
         let (mut sink, captured) = Sink::captured();
-        attach_stream_json(&mut sink, &path);
+        attach_stream_json(&mut sink, &path, false);
 
         let err = captured.err();
         assert!(err.contains("rstest: --stream-json"), "got: {err}");

@@ -540,6 +540,11 @@ pub(super) fn run_post_gates(
     if gate_leaks(cfg, outcome, sink) && exitstatus == 0 {
         exitstatus = 1;
     }
+    // Per-test leaks onto the report entries (report-json, HTML). Empty
+    // unless leak-check instrumentation ran (`--fail-on-leak` / `--doctor`).
+    let mut leaks = doctor::detect_leaks(&outcome.run);
+    doctor::apply_xleak_patterns(&mut leaks, &cfg.xleak);
+    outcome.run.mark_leaks(&leaks);
     // Restore cached (--incremental, not-run) entries' def line from the
     // baseline before any artifact is written: report-json and the HTML report
     // read it, and coverage_skip::record below carries it to the next run.
@@ -986,7 +991,7 @@ fn gate_durations_regress(
                     "  {:7.2}s -> {:7.2}s  {}{basis}",
                     r.baseline, r.new, r.nodeid
                 ));
-                run.mark_duration_regressed(&r.nodeid);
+                run.mark_duration_regressed(&r.nodeid, r.baseline, r.new);
             }
             return rows.len();
         }
@@ -1594,6 +1599,8 @@ mod tests {
     fn merged_lastfailed_strips_worker_suffix_and_dedups() {
         use crate::scheduling::proto::Report;
         let fail = |nodeid: &str| Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: "call".into(),
             outcome: "failed".into(),
@@ -1639,6 +1646,8 @@ mod tests {
     fn merged_lastfailed_updates_the_previous_file_like_pytest() {
         use crate::scheduling::proto::Report;
         let rep = |nodeid: &str, when: &str, outcome: &str| Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: when.into(),
             outcome: outcome.into(),

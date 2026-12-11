@@ -14,6 +14,15 @@ The `--report-json` document (schema 5). Fields are declared alphabetically to m
 | `meta` | SnapshotMeta | yes | Run metadata: argv, counts, exit status, schema version, shard. |
 | `tests` | object of TestEntry | yes | Per-test outcomes, keyed by node id. |
 
+### DurationRegression
+
+A `--durations-regress` hit on one test: call seconds before and now.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `baseline` | number | yes | What the test was compared against: its history median, or the last recorded time when the history is short. |
+| `new` | number | yes | This run's call seconds. |
+
 ### FailureGroup
 
 Failures with one cause: the same exception type, message (numbers and addresses masked) and deepest project frame.
@@ -66,7 +75,9 @@ Per-test phase outcomes, mirroring the compat-harness recorder schema (rstest-re
 | `cpu` | number | no | Call-phase CPU time (process_time plus reaped child processes), present only when measured (`--doctor` or a live-stream run). Serialized when present so a report-json consumer can spot wait-bound tests (wall ≫ cpu); omitted on a plain run so the snapshot stays byte-comparable to the pytest baseline. |
 | `crashed` | boolean | no | The outcome was fabricated because the worker died on this test (crash or --worker-timeout kill), or the test was running when SIGINT/SIGTERM stopped the run; not produced by pytest. |
 | `duration` | number | no | Call-phase wall time in seconds, 4 decimal places. |
+| `duration_regressed` | DurationRegression or null | no | `--durations-regress` flagged this test: the baseline it was compared against and this run's time. Its duration is kept out of the duration cache so the baseline stays in place (the gate keeps firing until the test is back under the threshold). Absent unless flagged. |
 | `flaky` | boolean | no | Passed only after one or more reruns (--reruns or @pytest.mark.flaky). |
+| `leaked` | TestLeak or null | no | Leak check (`--fail-on-leak` / `--doctor`): threads / fds the test left open after its teardown, the same record as the doctor report's `leaks` entry. Absent unless the check ran and the test leaked. |
 | `lineno` | integer | no | Source line of the test (0-based, from pytest's report.location), for editor mapping. Absent when pytest reports no location. |
 | `longrepr` | string | no | Failure text (assertion repr / traceback), failures only. |
 | `quarantined` | boolean | no | Failed, but matched the --quarantine list or the --auto-quarantine set: reported distinctly, never fatal to the run. |
@@ -76,6 +87,16 @@ Per-test phase outcomes, mirroring the compat-harness recorder schema (rstest-re
 | `teardown` | string | no | Teardown-phase outcome: `"passed"`, `"failed"` or `"skipped"`. |
 | `wasxfail` | boolean | no | `true` when the test was an expected failure (xfail or xpass); absent otherwise. |
 | `worker` | string | no | Worker that produced the final outcome (pool runs only). |
+
+### TestLeak
+
+A test's leaked resources, as `--report-json` records them.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `allowed` | string | no | Why the leak is expected (`xfail: ...` / `xleak: ...`), so `--fail-on-leak` does not gate on it; absent for an unexpected leak. |
+| `fds` | integer | yes | Fds the test opened that are still open after its teardown. |
+| `threads` | integer | yes | Threads the test created that outlived its teardown. |
 
 ### WarmTemplateJson
 

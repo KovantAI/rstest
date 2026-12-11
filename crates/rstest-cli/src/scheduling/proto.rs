@@ -103,6 +103,14 @@ pub struct Report {
     /// computing.
     #[serde(default)]
     pub cpu: Option<f64>,
+    /// Wall-clock start / stop of this phase (epoch seconds, pytest's
+    /// `TestReport.start` / `.stop`), sent only when a live stream is on, for
+    /// a per-worker timeline. `None` on a report rstest made up (a crash, a
+    /// lost test).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<f64>,
     /// Setup report: seconds of this phase spent setting up session, package,
     /// module and class fixtures. The rest of `duration` is the test's own
     /// (function fixture) setup, which the duration cache learns.
@@ -748,7 +756,7 @@ mod property {
             sections in prop::collection::vec((small_str(), small_str()), 0..4),
             lineno in prop::option::of(any::<u64>()),
         ) -> Report {
-            Report {
+            Report { start: None, stop: None,
                 nodeid, when, outcome, duration, longrepr, wasxfail,
                 skip_reason, cpu, wide_setup, thread_delta, fd_delta, sections, lineno,
                 fixtures: None,

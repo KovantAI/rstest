@@ -428,6 +428,8 @@ mod tests {
 
     fn rep(nodeid: &str, when: &str, outcome: &str, longrepr: Option<&str>) -> proto::Report {
         proto::Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: when.into(),
             outcome: outcome.into(),

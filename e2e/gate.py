@@ -179,6 +179,7 @@ from gates.serve_watch import (
     gate_migrate_check,
     gate_try,
     gate_watch_mode,
+    gate_watch_rundone,
 )
 
 # CI runs each shard as its own job. A section's shard is its gates module, so
@@ -368,6 +369,7 @@ def main():
         gate_migrate_check,
         gate_bisect,
         gate_watch_mode,
+        gate_watch_rundone,
     )
     assert len(set(sections)) == len(sections), "a section is listed twice"
     shard_of = {s: SHARD_OF_MODULE[s.__module__] for s in sections}

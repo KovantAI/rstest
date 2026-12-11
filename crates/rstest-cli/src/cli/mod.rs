@@ -568,6 +568,11 @@ pub struct Cli {
     /// (fifo). Works in every run mode; human output is unaffected.
     #[arg(long = "stream-json", value_name = "FILE")]
     pub(crate) stream_json: Option<PathBuf>,
+
+    /// Not a flag: set by `--watch` after its first cycle, so each later cycle
+    /// appends to the `--stream-json` FILE instead of truncating it.
+    #[arg(skip)]
+    pub(crate) stream_json_append: bool,
 }
 
 impl Cli {

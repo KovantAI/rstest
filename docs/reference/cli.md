@@ -1129,7 +1129,10 @@ reading first (opening a fifo for write blocks until a reader is present).
 Lines are flushed as produced. Works in every pooled and single-worker mode;
 under a passthrough-IO flag (`--pdb`, `-s`, `--co`, ...) there is no merged
 run, so the `testreport` lines are still written but no closing
-`sessionfinish` envelope is.
+`sessionfinish` envelope is. Every run ends with a `rundone` event once its
+report files are written. Under [`--watch`](#-watch) the first cycle
+truncates `FILE` and later cycles append to it, so a reader tailing the file
+sees each cycle end at its `rundone`.
 
 ## Interpreter, watch mode and debugging
 

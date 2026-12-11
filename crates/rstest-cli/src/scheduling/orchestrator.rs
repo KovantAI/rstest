@@ -191,6 +191,8 @@ pub(crate) fn fabricate_crash_report(
     error: &anyhow::Error,
 ) -> proto::Report {
     proto::Report {
+        start: None,
+        stop: None,
         nodeid,
         when: "call".into(),
         outcome: "failed".into(),
@@ -236,6 +238,8 @@ pub(crate) fn fabricate_crash_report(
 /// it could not run. Without it the test would vanish from every artifact.
 pub(crate) fn fabricate_lost_report(nodeid: String, reason: &str) -> proto::Report {
     proto::Report {
+        start: None,
+        stop: None,
         nodeid,
         when: "setup".into(),
         outcome: "failed".into(),
@@ -620,6 +624,8 @@ mod tests {
 
     fn rep(outcome: &str, longrepr: Option<&str>) -> proto::Report {
         proto::Report {
+            start: None,
+            stop: None,
             nodeid: "t.py::x".into(),
             when: "call".into(),
             outcome: outcome.into(),

@@ -105,11 +105,12 @@ pub struct TestEntry {
     /// serialized: report-json shows it as `crashed`.
     #[serde(skip)]
     pub interrupted: bool,
-    /// `--durations-regress` flagged this test: its duration is kept out of
-    /// the duration cache so the baseline it regressed from stays in place
-    /// (the gate keeps firing until the test is back under the threshold).
-    #[serde(skip)]
-    pub duration_regressed: bool,
+    /// `--durations-regress` flagged this test: the baseline it was compared
+    /// against and this run's time. Its duration is kept out of the duration
+    /// cache so the baseline stays in place (the gate keeps firing until the
+    /// test is back under the threshold). Absent unless flagged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_regressed: Option<DurationRegression>,
     /// Set when the test ran right after a known absorbed-wait culprit on its
     /// worker and its call carried that wait (see
     /// [`crate::reporting::absorbed`]): the culprit, and the test's fastest
@@ -143,6 +144,37 @@ pub struct TestEntry {
     pub(crate) xfail_reason: Option<String>,
     #[serde(skip)]
     pub(crate) skip_location: Option<(String, Option<u64>)>,
+    /// Leak check (`--fail-on-leak` / `--doctor`): threads / fds the test
+    /// left open after its teardown, the same record as the doctor report's
+    /// `leaks` entry. Absent unless the check ran and the test leaked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leaked: Option<TestLeak>,
+}
+
+/// A `--durations-regress` hit on one test: call seconds before and now.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct DurationRegression {
+    /// What the test was compared against: its history median, or the last
+    /// recorded time when the history is short.
+    pub baseline: f64,
+    /// This run's call seconds.
+    pub new: f64,
+}
+
+/// A test's leaked resources, as `--report-json` records them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct TestLeak {
+    /// Threads the test created that outlived its teardown.
+    pub threads: i64,
+    /// Fds the test opened that are still open after its teardown.
+    pub fds: i64,
+    /// Why the leak is expected (`xfail: ...` / `xleak: ...`), so
+    /// `--fail-on-leak` does not gate on it; absent for an unexpected leak.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(with = "String"))]
+    pub allowed: Option<String>,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -882,7 +914,7 @@ impl Run {
     pub fn learned_timings(&self) -> impl Iterator<Item = (&String, f64, f64)> {
         self.durations().filter_map(|(id, d)| {
             let e = self.tests.get(id)?;
-            (!e.any_phase_failed() && !e.duration_regressed).then(|| {
+            (!e.any_phase_failed() && e.duration_regressed.is_none()).then(|| {
                 let call = e.absorbed.as_ref().map_or(d, |(_, fast)| *fast);
                 (id, call, e.own_setup_seconds())
             })
@@ -906,9 +938,23 @@ impl Run {
 
     /// Flag a test `--durations-regress` reported (see
     /// [`TestEntry::duration_regressed`]).
-    pub fn mark_duration_regressed(&mut self, nodeid: &str) {
+    pub fn mark_duration_regressed(&mut self, nodeid: &str, baseline: f64, new: f64) {
         if let Some(e) = self.tests.get_mut(nodeid) {
-            e.duration_regressed = true;
+            e.duration_regressed = Some(DurationRegression { baseline, new });
+        }
+    }
+
+    /// Record each test's leak (see [`TestEntry::leaked`]). Fixture leaks
+    /// (`scope` set) stay in the doctor report: they belong to no one test.
+    pub fn mark_leaks(&mut self, leaks: &[crate::doctor::Leak]) {
+        for l in leaks.iter().filter(|l| l.scope.is_none()) {
+            if let Some(e) = self.tests.get_mut(&l.nodeid) {
+                e.leaked = Some(TestLeak {
+                    threads: l.threads,
+                    fds: l.fds,
+                    allowed: l.allowed.clone(),
+                });
+            }
         }
     }
 
@@ -917,7 +963,7 @@ impl Run {
     pub fn duration_regressed_nodeids(&self) -> impl Iterator<Item = &String> {
         self.tests
             .iter()
-            .filter_map(|(id, e)| e.duration_regressed.then_some(id))
+            .filter_map(|(id, e)| e.duration_regressed.is_some().then_some(id))
     }
 
     /// [`Run::failed_nodeids`] minus the tests an interrupt stopped mid-run:
@@ -1294,6 +1340,8 @@ mod tests {
 
     fn report(nodeid: &str, when: &str, outcome: &str) -> proto::Report {
         proto::Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: when.into(),
             outcome: outcome.into(),
@@ -1780,6 +1828,54 @@ mod tests {
     }
 
     #[test]
+    fn duration_regression_and_leaks_serialized_only_when_flagged() {
+        let meta = RunMeta {
+            exitstatus: 1,
+            duration_seconds: 0.0,
+            started_at_epoch: 0,
+            workers: 1,
+            argv: vec![],
+            warm: None,
+            shard: None,
+        };
+        let leak = |nodeid: &str, scope: Option<&str>, allowed: Option<&str>| crate::doctor::Leak {
+            nodeid: nodeid.into(),
+            scope: scope.map(Into::into),
+            threads: 1,
+            fds: 2,
+            allowed: allowed.map(Into::into),
+        };
+        let mut run = Run::default();
+        for id in ["t.py::slow", "t.py::leaker", "t.py::xleaker", "t.py::plain"] {
+            full(&mut run, id, "passed");
+        }
+        run.mark_duration_regressed("t.py::slow", 0.12, 0.41);
+        run.mark_leaks(&[
+            leak("t.py::leaker", None, None),
+            leak("t.py::xleaker", None, Some("xleak: tqdm")),
+            // A fixture leak belongs to no test entry, even one of the same name.
+            leak("t.py::plain", Some("module"), None),
+        ]);
+        let doc = run.snapshot_value(&meta);
+        let t = &doc["tests"];
+        assert_eq!(
+            t["t.py::slow"]["duration_regressed"],
+            serde_json::json!({"baseline": 0.12, "new": 0.41})
+        );
+        assert_eq!(
+            t["t.py::leaker"]["leaked"],
+            serde_json::json!({"threads": 1, "fds": 2})
+        );
+        assert_eq!(t["t.py::xleaker"]["leaked"]["allowed"], "xleak: tqdm");
+        for absent in ["duration_regressed", "leaked"] {
+            assert!(
+                t["t.py::plain"].get(absent).is_none(),
+                "{absent} on an unflagged test"
+            );
+        }
+    }
+
+    #[test]
     fn subtests_failed_serialized_only_when_nonzero() {
         let meta = RunMeta {
             exitstatus: 1,
@@ -1976,6 +2072,8 @@ mod tests {
         run.record(
             None,
             proto::Report {
+                start: None,
+                stop: None,
                 nodeid: "a.py::t".into(),
                 when: "call".into(),
                 outcome: "passed".into(),
@@ -2009,6 +2107,8 @@ mod tests {
         run.record(
             None,
             proto::Report {
+                start: None,
+                stop: None,
                 nodeid: "a.py::t2".into(),
                 when: "setup".into(),
                 outcome: "passed".into(),

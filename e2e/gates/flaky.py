@@ -360,7 +360,10 @@ def gate_quarantine(g, args, binary):
     )
     qdir = g.tmp / "quar"
     g.write("quar/quarantine.txt", "# known flakes\ntest_q.py::test_known_flake\n")
-    r = g.run(".", "-n", "2", "--quarantine", "quarantine.txt", cwd=qdir)
+    qstream = qdir / "events.ndjson"
+    r = g.run(
+        ".", "-n", "2", "--quarantine", "quarantine.txt", "--stream-json", str(qstream), cwd=qdir
+    )
     check(
         "quarantine: listed failure demoted, unlisted still fails",
         r.returncode == 1
@@ -370,6 +373,22 @@ def gate_quarantine(g, args, binary):
         and "QUARANTINED test_q.py::test_real_bug" not in r.stdout,
         f"rc={r.returncode} " + r.stdout[-400:],
     )
+
+    def streamed_failures(text):
+        # nodeid -> the live `quarantined` flag of its failed call report.
+        evs = [json.loads(ln) for ln in text.splitlines() if ln.startswith("{")]
+        return {
+            e["nodeid"]: e.get("quarantined", False)
+            for e in evs
+            if e["event"] == "testreport" and e["when"] == "call" and e["outcome"] == "failed"
+        }
+
+    expected = {"test_q.py::test_known_flake": True, "test_q.py::test_real_bug": False}
+    got = streamed_failures(qstream.read_text(encoding="utf-8"))
+    check("quarantine: --stream-json flags the listed failure live", got == expected, str(got))
+    r = g.run(".", "-n", "0", "--quarantine", "quarantine.txt", "--output", "json", cwd=qdir)
+    got = streamed_failures(r.stdout)
+    check("quarantine: --output json -n 0 flags it too", got == expected, str(got))
     r = g.run(".", "-n", "2", "--quarantine", "missing.txt", cwd=qdir)
     check(
         "quarantine: unreadable file is an error, not an empty list",

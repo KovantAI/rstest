@@ -93,6 +93,95 @@ def gate_watch_mode(g, args, binary):
             proc.kill()
 
 
+def gate_watch_rundone(g, args, binary):
+    """`rundone` closes each run after its report files are written; under
+    --watch later cycles append to --stream-json instead of truncating it."""
+    print("== rundone event ==")
+    wd = g.tmp / "rundone"
+    wd.mkdir(exist_ok=True)
+    (wd / "test_r.py").write_text("def test_one(): assert True\n")
+    rj, sj = wd / "report.json", wd / "stream.ndjson"
+    # A plain run ends its stdout NDJSON with rundone, after sessionfinish.
+    r = g.run("test_r.py", "-n", "1", "--output", "json", cwd=wd)
+    events = [json.loads(ln)["event"] for ln in r.stdout.splitlines() if ln.startswith("{")]
+    check(
+        "rundone: closes a --output json run, after sessionfinish",
+        events[-2:] == ["sessionfinish", "rundone"],
+        str(events[-4:]),
+    )
+    env = dict(os.environ, VIRTUAL_ENV=str(g.venv), RSTEST_WORKER_PATH=str(REPO / "python"))
+    proc = subprocess.Popen(
+        [
+            str(binary),
+            "--watch",
+            "-n",
+            "1",
+            "--output",
+            "json",
+            "--report-json",
+            str(rj),
+            "--stream-json",
+            str(sj),
+        ],
+        cwd=str(wd),
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+
+    import queue
+    import threading
+
+    lines: queue.Queue[str] = queue.Queue()
+
+    def _pump():
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            lines.put(line)
+
+    threading.Thread(target=_pump, daemon=True).start()
+
+    def report_at_rundone(timeout=30):
+        # The report as it is on disk the moment rundone arrives.
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                line = lines.get(timeout=0.25)
+            except queue.Empty:
+                continue
+            if '"rundone"' in line:
+                return sorted(json.loads(rj.read_text())["tests"])
+        return None
+
+    try:
+        first = report_at_rundone()
+        time.sleep(0.5)
+        with open(wd / "test_r.py", "a") as f:
+            f.write("\ndef test_two(): assert True\n")
+        second = report_at_rundone()
+        check(
+            "rundone: each watch cycle's report is on disk when it arrives",
+            first == ["test_r.py::test_one"]
+            and second == ["test_r.py::test_one", "test_r.py::test_two"],
+            f"first={first} second={second}",
+        )
+        assert proc.stdin is not None
+        proc.stdin.write("q\n")
+        proc.stdin.flush()
+        proc.wait(timeout=15)
+        events = [json.loads(ln)["event"] for ln in sj.read_text().splitlines()]
+        check(
+            "rundone: --stream-json keeps both watch cycles",
+            events.count("sessionfinish") == 2 and events.count("rundone") == 2,
+            str(events),
+        )
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
 def gate_try(g, args, binary):
     print("== try (pytest-vs-rstest parity proof) ==")
     # A clean all-pass suite: pytest and rstest -n auto agree, so `try` reports

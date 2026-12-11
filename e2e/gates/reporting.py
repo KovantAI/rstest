@@ -1,5 +1,6 @@
 """e2e gate sections: reporting."""
 
+import itertools
 import json
 import os
 import re
@@ -97,6 +98,31 @@ def gate_output_styles(g, args, binary):
         and finishes[0]["exitstatus"] == 1
     )
     check("output json: pure NDJSON + sessionfinish envelope", json_ok, r.stdout[-400:])
+
+    def timeline_ok(reports):
+        # Every phase carries start <= stop, and on each worker the phases
+        # never overlap (one test at a time) and run setup, call, teardown.
+        lanes = {}
+        for o in reports:
+            if not ("start" in o and o["start"] <= o["stop"]):
+                return False, o
+            lanes.setdefault(o.get("worker"), []).append(o)
+        order = {"setup": 0, "call": 1, "teardown": 2}
+        for lane in lanes.values():
+            lane.sort(key=lambda o: (o["start"], order[o["when"]]))
+            for a, b in itertools.pairwise(lane):
+                if b["start"] < a["stop"] - 1e-6:
+                    return False, (a, b)
+                if a["nodeid"] == b["nodeid"] and order[a["when"]] > order[b["when"]]:
+                    return False, (a, b)
+        return True, sorted(lanes, key=str)
+
+    ok, why = timeline_ok(reports)
+    check("output json: per-worker timeline from start/stop (-n 2)", ok, str(why)[:400])
+    r = g.run("basic/test_basic.py", "-n", "0", "--output", "json")
+    _, objs = parse_ndjson(r.stdout)
+    ok, why = timeline_ok([o for o in objs if o.get("event") == "testreport"])
+    check("output json: one-lane timeline from start/stop (-n 0)", ok, str(why)[:400])
 
     # json + --doctor: the doctor's human report must NOT corrupt the stream.
     r = g.run("basic/test_basic.py", "-n", "2", "--output", "json", "--doctor")
@@ -693,13 +719,30 @@ def gate_resource_leak_detection(g, args, binary):
         and ("test_d_fd_leak" in r.stdout) == fds,
         r.stdout[-400:],
     )
+    leak_rj = lp / "leaks.json"
     r = g.run(
-        "test_leaks.py", "-n", "1", "--fail-on-leak", cwd=lp, env_extra={"PYTHONPATH": str(lp)}
+        "test_leaks.py",
+        "-n",
+        "1",
+        "--fail-on-leak",
+        "--report-json",
+        str(leak_rj),
+        cwd=lp,
+        env_extra={"PYTHONPATH": str(lp)},
     )
     check(
         "leak: --fail-on-leak fails the run (exit 1)",
         r.returncode == 1 and "leaked threads/fds" in r.stderr,
         f"rc={r.returncode} " + r.stderr[-300:],
+    )
+    tests = json.loads(leak_rj.read_text())["tests"]
+    by = {k.split("::")[-1]: v for k, v in tests.items()}
+    check(
+        "leak: report-json puts `leaked` on the leakers only",
+        by["test_c_thread_leak"].get("leaked", {}).get("threads", 0) >= 1
+        and ("leaked" in by["test_d_fd_leak"]) == fds
+        and "leaked" not in by["test_b_clean"],
+        json.dumps(tests)[:600],
     )
     # A clean suite: no leaks, exit 0.
     g.write(
@@ -743,7 +786,14 @@ def gate_resource_leak_detection(g, args, binary):
         "    assert False\n",
     )
     r = g.run(
-        "test_xfail_leak.py", "-n", "1", "--fail-on-leak", cwd=lp, env_extra={"PYTHONPATH": str(lp)}
+        "test_xfail_leak.py",
+        "-n",
+        "1",
+        "--fail-on-leak",
+        "--report-json",
+        str(leak_rj),
+        cwd=lp,
+        env_extra={"PYTHONPATH": str(lp)},
     )
     check(
         "leak: an xfailed test's leak is xleaked, not gated (exit 0)",
@@ -752,6 +802,12 @@ def gate_resource_leak_detection(g, args, binary):
         and "test_b_xfail_leaks  (xleaked, xfail: bug 12)" in r.stderr
         and "no unexpected thread/fd leaks" in r.stderr,
         f"rc={r.returncode} " + r.stderr[-400:],
+    )
+    entry = json.loads(leak_rj.read_text())["tests"]["test_xfail_leak.py::test_b_xfail_leaks"]
+    check(
+        "leak: report-json marks an expected leak `allowed`",
+        entry.get("leaked", {}).get("allowed") == "xfail: bug 12",
+        json.dumps(entry)[:300],
     )
     g.write(
         "leakproj/test_xpass_leak.py",
