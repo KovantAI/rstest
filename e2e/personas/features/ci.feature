@@ -869,6 +869,9 @@ Feature: CI / platform engineer
       And no fenced block in ".github/actions/rstest/README.md" contains "KovantAI/rstest/.github/actions/rstest"
       And no fenced block in "plugins/**/*.md" contains "KovantAI/rstest/.github/actions/rstest"
 
+    Scenario: CI-14 the action can be listed on the Marketplace
+      Then the action's metadata passes the Marketplace listing checks
+
     Scenario: CI-14 an artifact uploaded from .rstest_cache is not silently empty
       # upload-artifact v4.4+ drops hidden files and directories unless told
       # otherwise, and `if-no-files-found: ignore` hides the empty artifact, so
