@@ -192,7 +192,7 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
-      - uses: KovantAI/rstest-action@v0.13.0
+      - uses: KovantAI/rstest-action@v0.14.0
         with:
           python-version: "3.13"
           cache-backend: artifact

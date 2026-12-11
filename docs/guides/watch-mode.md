@@ -9,7 +9,7 @@ $ rstest --watch
 ```
 
 ```text
-rstest 0.13.0 — 2 workers (parallel by default; -n 0 for single-worker mode)
+rstest 0.14.0 — 2 workers (parallel by default; -n 0 for single-worker mode)
 ...                                                                      [100%]
 
 3 passed in 0.16s
