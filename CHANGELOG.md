@@ -31,6 +31,12 @@ between 0.x releases and are listed here.
   provisional (the auto set's cap is applied after the run); `--report-json`
   stays authoritative.
 
+- **Live `testreport` events carry `start` and `stop`.** Each phase's
+  wall-clock start and end (epoch seconds, from pytest's own report) now
+  ride the `--output json` / `--stream-json` events, so an editor can draw a
+  per-worker timeline of the run. Sent only when a live stream is on, so a
+  plain run does no extra work.
+
 ## 0.13.0 (2026-12-10)
 
 ### Features

@@ -2826,6 +2826,8 @@ mod tests {
 
     fn report(nodeid: &str, outcome: &str) -> proto::Report {
         proto::Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: "call".into(),
             outcome: outcome.into(),

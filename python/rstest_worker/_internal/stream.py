@@ -1160,6 +1160,14 @@ class StreamPlugin:
         location = getattr(report, "location", None)
         if location is not None and location[1] is not None:
             payload["lineno"] = location[1]
+        if self._stream_output:
+            # Phase wall-clock bounds for an editor's per-worker timeline. Live
+            # streams only: this hook runs three times per test. pytest's
+            # default 0 (a plugin-made report) means unknown.
+            start, stop = getattr(report, "start", 0), getattr(report, "stop", 0)
+            if start and stop:
+                payload["start"] = round(start, 6)
+                payload["stop"] = round(stop, 6)
         if report.when == "setup" and self._wide_setup:
             payload["wide_setup"] = round(self._wide_setup, 4)
             self._wide_setup = 0.0

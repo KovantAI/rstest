@@ -1599,6 +1599,8 @@ mod tests {
     fn merged_lastfailed_strips_worker_suffix_and_dedups() {
         use crate::scheduling::proto::Report;
         let fail = |nodeid: &str| Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: "call".into(),
             outcome: "failed".into(),
@@ -1644,6 +1646,8 @@ mod tests {
     fn merged_lastfailed_updates_the_previous_file_like_pytest() {
         use crate::scheduling::proto::Report;
         let rep = |nodeid: &str, when: &str, outcome: &str| Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: when.into(),
             outcome: outcome.into(),

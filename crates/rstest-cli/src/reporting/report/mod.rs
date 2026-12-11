@@ -1340,6 +1340,8 @@ mod tests {
 
     fn report(nodeid: &str, when: &str, outcome: &str) -> proto::Report {
         proto::Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: when.into(),
             outcome: outcome.into(),
@@ -2070,6 +2072,8 @@ mod tests {
         run.record(
             None,
             proto::Report {
+                start: None,
+                stop: None,
                 nodeid: "a.py::t".into(),
                 when: "call".into(),
                 outcome: "passed".into(),
@@ -2103,6 +2107,8 @@ mod tests {
         run.record(
             None,
             proto::Report {
+                start: None,
+                stop: None,
                 nodeid: "a.py::t2".into(),
                 when: "setup".into(),
                 outcome: "passed".into(),

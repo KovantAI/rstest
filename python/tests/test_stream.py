@@ -1931,3 +1931,49 @@ def test_session_ships_each_tests_inputs_on_teardown(tmp_path, monkeypatch):
     assert "inputs" not in teardown["test_plain"]
     assert plugin._conn.sent and not tracker.in_call
     assert tracker.current is None
+
+
+class _Conn:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, kind, payload):
+        self.sent.append((kind, payload))
+
+
+def _timed_report(start, stop):
+    return SimpleNamespace(
+        nodeid="t.py::t",
+        when="call",
+        outcome="passed",
+        duration=0.019,
+        longrepr=None,
+        location=("t.py", 1, "t"),
+        failed=False,
+        skipped=False,
+        sections=[],
+        start=start,
+        stop=stop,
+    )
+
+
+@pytest.mark.parametrize(
+    ("stream", "start", "sent"),
+    [
+        ("1", 1797001344.5123456, True),  # a live stream gets the phase bounds
+        ("", 1797001344.5123456, False),  # a plain run doesn't pay for them
+        ("1", 0, False),  # pytest's default 0: unknown, not epoch
+    ],
+)
+def test_report_payload_carries_phase_bounds_only_on_a_live_stream(
+    monkeypatch, stream, start, sent
+):
+    monkeypatch.setenv("RSTEST_STREAM_OUTPUT", stream)
+    p = StreamPlugin(_Conn())
+    p.pytest_runtest_logreport(_timed_report(start, start + 0.019 if start else 0))
+    _, payload = p._conn.sent[-1]
+    if sent:
+        assert payload["start"] == 1797001344.512346  # rounded to microseconds
+        assert payload["stop"] == pytest.approx(payload["start"] + 0.019, abs=1e-6)
+    else:
+        assert "start" not in payload and "stop" not in payload

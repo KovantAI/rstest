@@ -312,6 +312,8 @@ mod tests {
 
     fn report(nodeid: &str, when: &str, outcome: &str) -> crate::scheduling::proto::Report {
         crate::scheduling::proto::Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: when.into(),
             outcome: outcome.into(),

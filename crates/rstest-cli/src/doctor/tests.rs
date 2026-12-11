@@ -30,6 +30,8 @@ fn record_leak(
     fds: Option<i64>,
 ) {
     let rep = |when: &str, td: Option<i64>, fd: Option<i64>| crate::scheduling::proto::Report {
+        start: None,
+        stop: None,
         nodeid: nodeid.into(),
         when: when.into(),
         outcome: if when == "call" { call } else { "passed" }.into(),
@@ -310,6 +312,8 @@ fn record_phases(run: &mut Run, nodeid: &str, worker: usize, phases: [(f64, f64)
         run.record(
             Some(worker),
             crate::scheduling::proto::Report {
+                start: None,
+                stop: None,
                 nodeid: nodeid.into(),
                 when: when.into(),
                 outcome: "passed".into(),
@@ -689,6 +693,8 @@ fn a_skipped_test_is_not_a_coverer() {
         run.record(
             Some(0),
             crate::scheduling::proto::Report {
+                start: None,
+                stop: None,
                 nodeid: "tests/test_a.py::test_skip".into(),
                 when: when.into(),
                 outcome: if when == "call" { "skipped" } else { "passed" }.into(),
@@ -1055,6 +1061,8 @@ pub(crate) mod testutil {
     /// given call duration, mirroring what the pool feeds `Run::record`.
     pub fn record_test(run: &mut Run, nodeid: &str, worker: usize, dur: f64) {
         let r = |when: &str, duration: f64| crate::scheduling::proto::Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: when.into(),
             outcome: "passed".into(),
@@ -1309,6 +1317,8 @@ mod timeout_tests {
         run.record(
             Some(0),
             crate::scheduling::proto::Report {
+                start: None,
+                stop: None,
                 nodeid: nodeid.into(),
                 when: "call".into(),
                 outcome: "passed".into(),

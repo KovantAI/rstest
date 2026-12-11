@@ -1564,6 +1564,8 @@ mod tests {
             run.record(
                 None,
                 crate::scheduling::proto::Report {
+                    start: None,
+                    stop: None,
                     nodeid: (*nodeid).into(),
                     when: "call".into(),
                     outcome: (*outcome).into(),

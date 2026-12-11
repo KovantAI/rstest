@@ -260,6 +260,7 @@ granularity. Fields:
 | `duration` | float | phase duration in seconds (rounded to 1e-4) |
 | `wasxfail` | bool | the outcome was an expected failure / unexpected pass |
 | `lineno` | int | 0-based source line; **omitted** when pytest reports none |
+| `start`, `stop` | float | wall-clock start and end of the phase in epoch seconds (pytest's `TestReport.start` / `.stop`, to the microsecond). With `worker`, they place each phase on a per-worker timeline. **Omitted** on a report rstest fabricated (`crashed`, a lost test) and on older binaries |
 | `cpu` | float | call-phase CPU seconds (`process_time` plus child processes the test waited for); on the `call` report only. `duration` ≫ `cpu` ⇒ wait-bound (sleep/IO). Present whenever a stream is active, including at `-n 0` |
 | `worker` | string | `gwN`: **pool runs only**; absent under `-n 0` |
 | `longrepr` | string | failure traceback; **present only on `failed`** |

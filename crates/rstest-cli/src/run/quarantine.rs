@@ -318,6 +318,8 @@ mod tests {
         use crate::reporting::report::Run;
         use crate::scheduling::proto::Report;
         let rep = |nodeid: &str, when: &str, outcome: &str| Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: when.into(),
             outcome: outcome.into(),
@@ -407,6 +409,8 @@ mod tests {
         use crate::reporting::report::Run;
         use crate::scheduling::proto::Report;
         let rep = |nodeid: String, outcome: &str| Report {
+            start: None,
+            stop: None,
             nodeid,
             when: "call".into(),
             outcome: outcome.into(),

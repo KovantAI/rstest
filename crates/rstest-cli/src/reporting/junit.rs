@@ -522,6 +522,8 @@ mod tests {
             run.record(
                 None,
                 crate::scheduling::proto::Report {
+                    start: None,
+                    stop: None,
                     nodeid: nodeid.into(),
                     when: "call".into(),
                     outcome: outcome.into(),
@@ -573,6 +575,8 @@ mod tests {
         skip_reason: Option<&str>,
     ) -> crate::scheduling::proto::Report {
         crate::scheduling::proto::Report {
+            start: None,
+            stop: None,
             nodeid: nodeid.into(),
             when: when.into(),
             outcome: outcome.into(),

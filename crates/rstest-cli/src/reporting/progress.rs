@@ -512,6 +512,11 @@ pub(crate) fn testreport_json(worker: Option<usize>, r: &Report) -> serde_json::
     if let Some(l) = r.lineno {
         obj["lineno"] = l.into();
     }
+    // Phase wall-clock bounds (epoch seconds), for a per-worker timeline.
+    if let (Some(start), Some(stop)) = (r.start, r.stop) {
+        obj["start"] = start.into();
+        obj["stop"] = stop.into();
+    }
     // Call-phase CPU time (process_time), present when measured (`--doctor` or a
     // stream consumer). wall (`duration`) ≫ `cpu` ⇒ the test waited (sleep/IO)
     // rather than computed — the inline wait-bound signal for editors. Setup /
@@ -707,6 +712,8 @@ mod tests {
 
     fn report(when: &str, outcome: &str) -> Report {
         Report {
+            start: None,
+            stop: None,
             nodeid: "tests/test_a.py::test_x".into(),
             when: when.into(),
             outcome: outcome.into(),
@@ -863,6 +870,20 @@ mod tests {
         for bad in [" [101%]", " [102%]", " [150%]", " [7200%]"] {
             assert!(!out.contains(bad), "leaked {bad}: {out}");
         }
+    }
+
+    #[test]
+    fn testreport_json_carries_phase_start_and_stop_only_when_sent() {
+        let plain = testreport_json(None, &report("call", "passed"));
+        assert!(plain.get("start").is_none() && plain.get("stop").is_none());
+        let timed = Report {
+            start: Some(1797001344.512),
+            stop: Some(1797001344.531),
+            ..report("call", "passed")
+        };
+        let obj = testreport_json(Some(1), &timed);
+        assert_eq!(obj["start"], 1797001344.512);
+        assert_eq!(obj["stop"], 1797001344.531);
     }
 
     #[test]

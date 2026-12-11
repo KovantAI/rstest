@@ -1219,6 +1219,8 @@ mod tests {
             run.record(
                 None,
                 crate::scheduling::proto::Report {
+                    start: None,
+                    stop: None,
                     nodeid: id.into(),
                     when: "call".into(),
                     outcome: "passed".into(),
@@ -1261,6 +1263,8 @@ mod tests {
 
     fn call_report(id: &str, outcome: &str, d: f64) -> crate::scheduling::proto::Report {
         crate::scheduling::proto::Report {
+            start: None,
+            stop: None,
             nodeid: id.into(),
             when: "call".into(),
             outcome: outcome.into(),

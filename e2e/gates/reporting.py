@@ -1,5 +1,6 @@
 """e2e gate sections: reporting."""
 
+import itertools
 import json
 import os
 import re
@@ -97,6 +98,31 @@ def gate_output_styles(g, args, binary):
         and finishes[0]["exitstatus"] == 1
     )
     check("output json: pure NDJSON + sessionfinish envelope", json_ok, r.stdout[-400:])
+
+    def timeline_ok(reports):
+        # Every phase carries start <= stop, and on each worker the phases
+        # never overlap (one test at a time) and run setup, call, teardown.
+        lanes = {}
+        for o in reports:
+            if not ("start" in o and o["start"] <= o["stop"]):
+                return False, o
+            lanes.setdefault(o.get("worker"), []).append(o)
+        order = {"setup": 0, "call": 1, "teardown": 2}
+        for lane in lanes.values():
+            lane.sort(key=lambda o: (o["start"], order[o["when"]]))
+            for a, b in itertools.pairwise(lane):
+                if b["start"] < a["stop"] - 1e-6:
+                    return False, (a, b)
+                if a["nodeid"] == b["nodeid"] and order[a["when"]] > order[b["when"]]:
+                    return False, (a, b)
+        return True, sorted(lanes, key=str)
+
+    ok, why = timeline_ok(reports)
+    check("output json: per-worker timeline from start/stop (-n 2)", ok, str(why)[:400])
+    r = g.run("basic/test_basic.py", "-n", "0", "--output", "json")
+    _, objs = parse_ndjson(r.stdout)
+    ok, why = timeline_ok([o for o in objs if o.get("event") == "testreport"])
+    check("output json: one-lane timeline from start/stop (-n 0)", ok, str(why)[:400])
 
     # json + --doctor: the doctor's human report must NOT corrupt the stream.
     r = g.run("basic/test_basic.py", "-n", "2", "--output", "json", "--doctor")
