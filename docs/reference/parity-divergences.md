@@ -31,7 +31,7 @@ The classes, by what actually differs:
 | Real OS resource | the outcome | werkzeug, httpx | bind ephemeral / mark serial |
 | Plugin controller-hook gating | (was a crash) | pytest-retry, pytest-rerunfailures | (rstest-side, fixed) |
 | Order-dependent serial baseline | the outcome (baseline side) | sqlalchemy | isolate the order-dependent tests |
-| Leaked-resource warning attribution | the outcome | aiohttp | close sockets in the test that opens them |
+| Leaked-resource warning attribution | the outcome, or the exit code | aiohttp | close sockets in the test that opens them |
 
 ---
 
@@ -315,6 +315,19 @@ and `test_formdata.py::test_formdata_field_name_is_quoted` with
 the same `-n` failed two other tests, one of them a pure cookie-parsing unit
 test (`test_cookie_helpers.py::test_unquote_basic`) with no I/O of its own.
 The failing test is the victim, not the cause.
+
+The leaked object is a server-side connection: a test's local server
+accepted it and never closed its transport after the client went away. When
+the garbage collector reaches it after a worker's last test, no test is
+running to take the failure. pytest's own end-of-session collection then
+reports it as a session error (`<session: ExceptionGroup>`, "multiple
+unraisable exception warnings"), so the run exits 1 with every test's
+outcome matching. On 2026-12-11, at `-n 14` on the
+[benchmark machine](benchmarks.md#environment), pytest-xdist failed one or
+two tests in each of 3 runs, rstest 0.12.0 failed 4 of 4 runs and rstest
+0.13.0 failed 4 of 7, as a session error or a failed test. Serial pytest
+stayed clean. The corpus leaves this cause out of aiohttp's score and exit
+code (`noisy_failures` in `corpus/suites.toml`).
 
 **Upstream fix:** close every socket, session and transport in the test (or
 fixture) that opens it, so nothing is left for the garbage collector.
