@@ -830,6 +830,8 @@ fn run_pipeline(
             sink,
         )?
     };
+    // Streamed failures it matches carry `"quarantined": true` (provisional).
+    sink.set_quarantine(quarantine.as_ref().map(|q| q.all.clone()));
     // Sessions keep quarantined failures out of their own -x / --maxfail count
     // (the pool's count skips them too), so a quarantined test can't stop the
     // run; auto-quarantined ones count again past the cap, as post-run.

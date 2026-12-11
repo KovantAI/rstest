@@ -263,6 +263,7 @@ granularity. Fields:
 | `cpu` | float | call-phase CPU seconds (`process_time` plus child processes the test waited for); on the `call` report only. `duration` ≫ `cpu` ⇒ wait-bound (sleep/IO). Present whenever a stream is active, including at `-n 0` |
 | `worker` | string | `gwN`: **pool runs only**; absent under `-n 0` |
 | `longrepr` | string | failure traceback; **present only on `failed`** |
+| `quarantined` | `true` | a `failed` report whose test matches the [`--quarantine`](cli.md#-quarantine-file) list or the [auto-quarantine](cli.md#-auto-quarantinen) set, so the run will report it as quarantined rather than failed. **Omitted** otherwise. Provisional: when more auto-quarantined tests fail than [`--auto-quarantine-max`](cli.md#-auto-quarantine-max-pct) allows, the run demotes none of them after all. The snapshot's per-test `quarantined` is authoritative |
 | `sections` | array | captured output: `[{name, text}]` (e.g. `Captured stdout call`), each tail-capped at 20 000 chars. Present on failures, and on **every** report when this stream is active (so passing-test output shows too); **omitted** when a report captured nothing |
 
 A `collecterror` is emitted when a module fails to import / collect during the

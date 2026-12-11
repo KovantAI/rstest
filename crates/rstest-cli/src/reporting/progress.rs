@@ -458,7 +458,8 @@ impl Progress {
     /// Json mode). `longrepr` rides only on failures (it's large); `worker`
     /// only in pool runs.
     fn on_report_json(sink: &mut Sink, worker: Option<usize>, r: &Report) {
-        sink.out_line(&testreport_json(worker, r).to_string());
+        let line = sink.testreport(worker, r).to_string();
+        sink.out_line(&line);
     }
 
     /// Stream a `collecterror` line to stdout, but only under `--output json`

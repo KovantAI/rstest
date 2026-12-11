@@ -24,6 +24,13 @@ between 0.x releases and are listed here.
   later cycles now append to the `--stream-json` file instead of truncating
   it. See [Streaming JSON](docs/reference/report-json.md#streaming-json).
 
+- **Live `testreport` events flag quarantined failures.** A failed report
+  whose test is on the `--quarantine` list or in the auto-quarantine set now
+  streams with `"quarantined": true`, so an editor can show it as
+  quarantined while the run is still going instead of red. The flag is
+  provisional (the auto set's cap is applied after the run); `--report-json`
+  stays authoritative.
+
 ## 0.13.0 (2026-12-10)
 
 ### Features
