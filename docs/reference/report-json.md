@@ -72,6 +72,8 @@ Per-test fields (absent when not applicable):
 | `crashed` | `true` | the failure was fabricated by the orchestrator: worker crash, `--worker-timeout` kill, or the test that was running when SIGINT/SIGTERM stopped the run; pytest never reported it. `longrepr` says which |
 | `worker` | `"gw2"` | worker that produced the final outcome (pool runs only) |
 | `cached` | `true` | not executed this run: skipped by [`--incremental`](cli.md#-incremental) because it passed last run and its covered source is unchanged. Counts as passed. A cached entry carries only `"call": "passed"`, `"cached": true` and, when the prior run recorded it, `lineno` (no `setup`, `teardown` or `duration`) |
+| `duration_regressed` | `{"baseline": 0.12, "new": 0.41}` | [`--durations-regress`](cli.md#-durations-regress-ratio) flagged this test: `baseline` is the call time it was compared against (its history median, or the last recorded time), `new` is this run's. Present only on a flagged test |
+| `leaked` | `{"threads": 1, "fds": 0}` | the leak check ([`--fail-on-leak`](cli.md#-fail-on-leak) / `--doctor`) found threads or fds this test left open after its teardown. `allowed` (`"xfail: ..."` / `"xleak: ..."`) is set when the leak is expected and not gated. Present only on a leaking test; fixture leaks stay in the doctor report
 
 `meta.schema` is the document version, currently `5`. History: `1` was
 the unversioned original (phases, `duration`, `wasxfail`,
@@ -90,7 +92,9 @@ conditional (present only on `--doctor` / live-stream runs), so a plain
 run's document shape is unchanged. Treat it as an added optional field.
 The per-test `cached` field is the same kind of addition: present only on
 `--incremental` runs, no bump. So is `subtests_failed`: present only on a
-test with a failed subtest.
+test with a failed subtest. `duration_regressed` and `leaked` are the same
+kind: present only on a test that `--durations-regress` flagged or that leaked
+under the leak check.
 
 Boolean fields (`wasxfail`, `flaky`, `quarantined`, `crashed`, `cached`) are
 **omitted when false**, never written as `false`. Read a missing key as

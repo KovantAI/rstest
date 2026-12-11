@@ -3,6 +3,19 @@
 All notable changes to rstest. Pre-1.0: minor behavior changes may occur
 between 0.x releases and are listed here.
 
+## Unreleased
+
+### Features
+
+- **`--report-json` records duration regressions and leaks per test.** A
+  test that `--durations-regress` flags now carries
+  `"duration_regressed": {"baseline": ..., "new": ...}`, and a test the leak
+  check (`--fail-on-leak` / `--doctor`) caught leaking carries
+  `"leaked": {"threads": ..., "fds": ...}`, with `allowed` when the leak is
+  expected (xfail or `xleak`). Both used to reach only the terminal output
+  and the doctor report. Optional fields, so `meta.schema` stays `5`. See
+  [Run report](docs/reference/report-json.md).
+
 ## 0.13.0 (2026-12-10)
 
 ### Features

@@ -1415,7 +1415,7 @@ mod tests {
         let rows = regressions(&run, &base, &History::default(), 2.0);
         assert_eq!(rows.len(), 1);
         for r in &rows {
-            run.mark_duration_regressed(&r.nodeid);
+            run.mark_duration_regressed(&r.nodeid, r.baseline, r.new);
         }
         // ...but only the passing, non-regressed one is learned.
         let learned: Vec<(&String, f64)> =
@@ -2271,7 +2271,7 @@ mod tests {
 
         let mut run = Run::default();
         run.record(None, call_report("test_a.py::slow", "passed", 1.2));
-        run.mark_duration_regressed("test_a.py::slow");
+        run.mark_duration_regressed("test_a.py::slow", 0.1, 1.2);
         let ids = ["test_a.py::slow".to_string()];
         let collected = collected_at(&root, &ids.iter().collect::<Vec<_>>());
         let carried = regressed_baselines(&load_raw_from(&path), &run);

@@ -464,7 +464,7 @@ fn entry_for(e: &TestEntry) -> Option<Entry> {
         // drift toward the regression and silence it.
         call: e
             .duration
-            .filter(|_| !e.duration_regressed)
+            .filter(|_| e.duration_regressed.is_none())
             .map(|d| d as f32),
         setup: e.setup_seconds as f32,
     })
@@ -1209,7 +1209,10 @@ mod tests {
         assert_eq!(f.outcome_name(), "flaky");
         // A --durations-regress flagged run keeps its time out.
         let r = entry_for(&TestEntry {
-            duration_regressed: true,
+            duration_regressed: Some(crate::reporting::report::DurationRegression {
+                baseline: 0.1,
+                new: 1.0,
+            }),
             ..base()
         })
         .unwrap();

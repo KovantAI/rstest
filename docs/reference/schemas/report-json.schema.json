@@ -47,6 +47,26 @@
     "tests"
   ],
   "definitions": {
+    "DurationRegression": {
+      "description": "A `--durations-regress` hit on one test: call seconds before and now.",
+      "type": "object",
+      "properties": {
+        "baseline": {
+          "description": "What the test was compared against: its history median, or the last\nrecorded time when the history is short.",
+          "type": "number",
+          "format": "double"
+        },
+        "new": {
+          "description": "This run's call seconds.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "baseline",
+        "new"
+      ]
+    },
     "FailureGroup": {
       "description": "Failures with one cause: the same exception type, message (numbers and\naddresses masked) and deepest project frame.",
       "type": "object",
@@ -238,9 +258,31 @@
           "type": "number",
           "format": "double"
         },
+        "duration_regressed": {
+          "description": "`--durations-regress` flagged this test: the baseline it was compared\nagainst and this run's time. Its duration is kept out of the duration\ncache so the baseline stays in place (the gate keeps firing until the\ntest is back under the threshold). Absent unless flagged.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/DurationRegression"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "flaky": {
           "description": "Passed only after one or more reruns (--reruns or @pytest.mark.flaky).",
           "type": "boolean"
+        },
+        "leaked": {
+          "description": "Leak check (`--fail-on-leak` / `--doctor`): threads / fds the test\nleft open after its teardown, the same record as the doctor report's\n`leaks` entry. Absent unless the check ran and the test leaked.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TestLeak"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "lineno": {
           "description": "Source line of the test (0-based, from pytest's report.location),\nfor editor mapping. Absent when pytest reports no location.",
@@ -283,6 +325,30 @@
           "type": "string"
         }
       }
+    },
+    "TestLeak": {
+      "description": "A test's leaked resources, as `--report-json` records them.",
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "description": "Why the leak is expected (`xfail: ...` / `xleak: ...`), so\n`--fail-on-leak` does not gate on it; absent for an unexpected leak.",
+          "type": "string"
+        },
+        "fds": {
+          "description": "Fds the test opened that are still open after its teardown.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "threads": {
+          "description": "Threads the test created that outlived its teardown.",
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "threads",
+        "fds"
+      ]
     },
     "WarmTemplateJson": {
       "description": "`meta.warm_template`: what the `--fork-pool=app` template imported.",

@@ -693,13 +693,30 @@ def gate_resource_leak_detection(g, args, binary):
         and ("test_d_fd_leak" in r.stdout) == fds,
         r.stdout[-400:],
     )
+    leak_rj = lp / "leaks.json"
     r = g.run(
-        "test_leaks.py", "-n", "1", "--fail-on-leak", cwd=lp, env_extra={"PYTHONPATH": str(lp)}
+        "test_leaks.py",
+        "-n",
+        "1",
+        "--fail-on-leak",
+        "--report-json",
+        str(leak_rj),
+        cwd=lp,
+        env_extra={"PYTHONPATH": str(lp)},
     )
     check(
         "leak: --fail-on-leak fails the run (exit 1)",
         r.returncode == 1 and "leaked threads/fds" in r.stderr,
         f"rc={r.returncode} " + r.stderr[-300:],
+    )
+    tests = json.loads(leak_rj.read_text())["tests"]
+    by = {k.split("::")[-1]: v for k, v in tests.items()}
+    check(
+        "leak: report-json puts `leaked` on the leakers only",
+        by["test_c_thread_leak"].get("leaked", {}).get("threads", 0) >= 1
+        and ("leaked" in by["test_d_fd_leak"]) == fds
+        and "leaked" not in by["test_b_clean"],
+        json.dumps(tests)[:600],
     )
     # A clean suite: no leaks, exit 0.
     g.write(
@@ -743,7 +760,14 @@ def gate_resource_leak_detection(g, args, binary):
         "    assert False\n",
     )
     r = g.run(
-        "test_xfail_leak.py", "-n", "1", "--fail-on-leak", cwd=lp, env_extra={"PYTHONPATH": str(lp)}
+        "test_xfail_leak.py",
+        "-n",
+        "1",
+        "--fail-on-leak",
+        "--report-json",
+        str(leak_rj),
+        cwd=lp,
+        env_extra={"PYTHONPATH": str(lp)},
     )
     check(
         "leak: an xfailed test's leak is xleaked, not gated (exit 0)",
@@ -752,6 +776,12 @@ def gate_resource_leak_detection(g, args, binary):
         and "test_b_xfail_leaks  (xleaked, xfail: bug 12)" in r.stderr
         and "no unexpected thread/fd leaks" in r.stderr,
         f"rc={r.returncode} " + r.stderr[-400:],
+    )
+    entry = json.loads(leak_rj.read_text())["tests"]["test_xfail_leak.py::test_b_xfail_leaks"]
+    check(
+        "leak: report-json marks an expected leak `allowed`",
+        entry.get("leaked", {}).get("allowed") == "xfail: bug 12",
+        json.dumps(entry)[:300],
     )
     g.write(
         "leakproj/test_xpass_leak.py",
