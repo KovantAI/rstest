@@ -1,11 +1,11 @@
 {
  "environment": {
-  "date": "2026-11-18",
+  "date": "2026-12-11",
   "platform": "macOS-26.6.1-arm64-arm-64bit-Mach-O",
   "logical_cpus": 14,
-  "load_1m_at_start": 2.29,
-  "rstest": "rstest 0.12.0",
-  "rstest_commit": "4d6e2dd",
+  "load_1m_at_start": 4.34,
+  "rstest": "rstest 0.13.0",
+  "rstest_commit": "314a157",
   "suite_commits": {
    "aiohttp": "12ea5a580ac02f5062b927ac3fa278000d7abb04",
    "anyio": "b7ea84c275fde6420ea242844bc7fb0fee6132f7",
@@ -52,18 +52,18 @@
     "python_implementation": "CPython",
     "pytest": "9.2.0",
     "pytest_xdist": "3.8.0",
-    "rstest_worker": "0.12.0"
+    "rstest_worker": "0.13.0"
    }
   }
  },
  "spectrum": [
   {
    "suite": "scikit-learn",
-   "pytest_wall": 32.0,
-   "pytest_band": "32.0 (31.8-32.5)",
-   "rstest_wall": 6.6,
-   "rstest_band": "6.6 (6.2-7.9)",
-   "speedup": 4.86,
+   "pytest_wall": 35.1,
+   "pytest_band": "35.1 (34.9-35.6)",
+   "rstest_wall": 6.9,
+   "rstest_band": "6.9 (6.8-7.4)",
+   "speedup": 5.05,
    "parity": 100.0,
    "parity_missing": 0,
    "parity_mismatch": 0,
@@ -81,66 +81,66 @@
     "points": [
      {
       "workers": 1,
-      "max_proc_rss_mib": 267.0,
-      "peak_tree_rss_mib": 810.0,
-      "wall": 32.1
+      "max_proc_rss_mib": 263.7,
+      "peak_tree_rss_mib": 826.0,
+      "wall": 35.8
      },
      {
       "workers": 4,
-      "max_proc_rss_mib": 248.1,
-      "peak_tree_rss_mib": 1669.2,
-      "wall": 10.5
+      "max_proc_rss_mib": 252.1,
+      "peak_tree_rss_mib": 1675.3,
+      "wall": 10.9
      },
      {
       "workers": 8,
-      "max_proc_rss_mib": 249.9,
-      "peak_tree_rss_mib": 2710.2,
+      "max_proc_rss_mib": 248.9,
+      "peak_tree_rss_mib": 2433.9,
       "wall": 8.0
      },
      {
       "workers": 14,
-      "max_proc_rss_mib": 261.5,
-      "peak_tree_rss_mib": 3835.6,
-      "wall": 6.6
+      "max_proc_rss_mib": 245.2,
+      "peak_tree_rss_mib": 3826.2,
+      "wall": 7.5
      }
     ],
     "fit": {
-     "fixed_mib": 692.7,
-     "per_worker_mib": 231.6,
-     "r2": 0.99
+     "fixed_mib": 664.0,
+     "per_worker_mib": 226.1,
+     "r2": 0.996
     }
    },
    "xdist": {
     "points": [
      {
       "workers": 1,
-      "max_proc_rss_mib": 266.7,
-      "peak_tree_rss_mib": 920.2,
-      "wall": 33.2
+      "max_proc_rss_mib": 266.4,
+      "peak_tree_rss_mib": 921.3,
+      "wall": 33.7
      },
      {
       "workers": 4,
-      "max_proc_rss_mib": 258.7,
-      "peak_tree_rss_mib": 1823.3,
-      "wall": 10.7
+      "max_proc_rss_mib": 253.8,
+      "peak_tree_rss_mib": 1821.5,
+      "wall": 10.8
      },
      {
       "workers": 8,
-      "max_proc_rss_mib": 264.5,
-      "peak_tree_rss_mib": 2831.6,
-      "wall": 6.7
+      "max_proc_rss_mib": 259.5,
+      "peak_tree_rss_mib": 2779.4,
+      "wall": 6.9
      },
      {
       "workers": 14,
-      "max_proc_rss_mib": 243.4,
-      "peak_tree_rss_mib": 3902.8,
-      "wall": 6.4
+      "max_proc_rss_mib": 252.2,
+      "peak_tree_rss_mib": 3887.4,
+      "wall": 6.3
      }
     ],
     "fit": {
-     "fixed_mib": 835.7,
-     "per_worker_mib": 227.2,
-     "r2": 0.986
+     "fixed_mib": 831.3,
+     "per_worker_mib": 225.3,
+     "r2": 0.988
     }
    }
   }
