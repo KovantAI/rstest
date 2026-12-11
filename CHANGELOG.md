@@ -16,6 +16,14 @@ between 0.x releases and are listed here.
   and the doctor report. Optional fields, so `meta.schema` stays `5`. See
   [Run report](docs/reference/report-json.md).
 
+- **A `rundone` event marks the end of every run.** `--output json` and
+  `--stream-json` now end with `{"event": "rundone", "exitstatus": N}`,
+  written after the post-run gates and every report file, so a client knows
+  when `--report-json` / `--doctor-json` are ready. `sessionfinish` comes
+  before those files are written. Under `--watch` it closes each cycle, and
+  later cycles now append to the `--stream-json` file instead of truncating
+  it. See [Streaming JSON](docs/reference/report-json.md#streaming-json).
+
 ## 0.13.0 (2026-12-10)
 
 ### Features

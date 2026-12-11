@@ -1081,14 +1081,15 @@ def _stream_reports(world, path, nodeid, when, outcome):
 
 @then(
     parsers.re(
-        rf"the last line of the event stream {q('path')} is a sessionfinish "
-        r"with exitstatus (?P<code>\d+)"
+        rf"the event stream {q('path')} ends with a sessionfinish then a rundone, "
+        r"both with exitstatus (?P<code>\d+)"
     )
 )
 def _stream_finish(world, path, code):
     evs = _events(world, path)
     assert [e["event"] for e in evs].count("sessionfinish") == 1, evs
-    assert evs[-1]["event"] == "sessionfinish" and evs[-1]["exitstatus"] == int(code), evs[-1]
+    tail = [(e["event"], e["exitstatus"]) for e in evs[-2:]]
+    assert tail == [("sessionfinish", int(code)), ("rundone", int(code))], evs[-2:]
 
 
 @then(parsers.re(rf"every step in {q('snippet')} that runs a script sets {q('setting')}"))

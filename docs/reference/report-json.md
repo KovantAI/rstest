@@ -238,12 +238,13 @@ you want normal output on the terminal **and** the events on a separate
 stream at the same time (e.g. a VS Code extension showing a test terminal
 while updating the Test Explorer).
 
-Three event kinds, discriminated by `event`:
+Four event kinds, discriminated by `event`:
 
 ```json
 {"event": "testreport", "nodeid": "tests/test_api.py::test_get", "when": "call", "outcome": "passed", "duration": 0.0123, "wasxfail": false, "lineno": 41, "worker": "gw2"}
 {"event": "collecterror", "path": "tests/test_bad.py", "longrepr": "ImportError while importing test module ..."}
 {"event": "sessionfinish", "exitstatus": 1, "duration": 4.21, "counts": {"passed": 28, "failed": 1, "errors": 0, "skipped": 0, "xfailed": 0, "xpassed": 0, "flaky": 0, "quarantined": 0, "collect_errors": 0}}
+{"event": "rundone", "exitstatus": 1}
 ```
 
 One `testreport` is emitted **per phase** (`setup`, `call`, `teardown`), so
@@ -294,6 +295,19 @@ The stream closes with exactly one `sessionfinish`:
 streamed, so they cannot change it: a green session that fails a gate still
 reports `"exitstatus": 0` here while the **process** exits non-zero. Key CI
 success off the process exit code, not this field.
+
+The last line is one `rundone`, written once the run is completely over:
+after `sessionfinish` and after the post-run gates and every report file
+(`--report-json`, `--doctor-json`, `--junitxml`, `--html`) are written. Read
+those files when it arrives, not at `sessionfinish`. It is written on every
+run, including one that selected nothing and so has no `sessionfinish`, and
+under a passthrough-IO flag. Under [`--watch`](cli.md#-watch) it closes each
+cycle.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `event` | string | always `"rundone"` |
+| `exitstatus` | int | the process exit code for this run, gates included |
 
 Unlike the snapshot and discovery documents, the stream is **not versioned**
 (no `schema` field) and should be treated as experimental: consume by

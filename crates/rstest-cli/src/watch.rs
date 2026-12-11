@@ -64,6 +64,13 @@ pub fn watch_loop(cli: &Cli, base_args: &[String]) -> Result<()> {
         crate::scheduling::worker::enable_template();
     }
     let mut status = execute(cli, base_args)?;
+    // Later cycles append to `--stream-json`: a reader tailing the file sees
+    // each cycle end at its `rundone` event instead of the file restarting.
+    let appending = Cli {
+        stream_json_append: true,
+        ..cli.clone()
+    };
+    let cli = &appending;
     loop {
         let waiting = || sink.warn(&waiting_message(quit_by_q, status));
         // Paths that don't join the change set (edits that landed mid-run,
