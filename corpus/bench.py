@@ -168,8 +168,13 @@ def _repeat_rstest(suite, repeat, workers=None, warmup=0):
     return _repeat(run, repeat, warmup)
 
 
-def _parity_row(base_snap, cand_snap):
+def _parity_row(base_snap, cand_snap, cfg=None):
     """One per-test diff -> the row fields the gate classifies on.
+
+    `cfg` is the suite's suites.toml entry: its `noisy` / `noisy_failures`
+    rules apply here exactly as in the parity corpus (corpus/run.py), so a
+    known-noisy session error (aiohttp's leaked-socket warning) is not read as
+    rstest breaking collection.
 
     A non-zero collect-error count means the runner hit collection failures
     (pytest rc=2 / rstest equivalent) — usually upstream drift on a HEAD-cloned
@@ -184,7 +189,8 @@ def _parity_row(base_snap, cand_snap):
     investigate) from one that actually lost, diverged, or over-collected
     (-> regression).
     """
-    d = diff(base_snap, cand_snap)
+    cfg = cfg or {}
+    d = diff(base_snap, cand_snap, cfg.get("noisy", ()), cfg.get("noisy_failures", ()))
     return {
         "parity": d["score"],
         "parity_missing": d["missing_count"],
@@ -202,7 +208,7 @@ def bench_suite(suite, repeat, warmup=0):
     rs_walls, rs_snap = _repeat_rstest(suite, repeat, warmup=warmup)  # None -> suite policy
     py_med, py_band = _spread(py_walls)
     rs_med, rs_band = _spread(rs_walls)
-    health = _parity_row(py_snap, rs_snap)
+    health = _parity_row(py_snap, rs_snap, suite.cfg)
     speedup = py_med / rs_med if rs_med else 0.0
     tag = (
         " [INVESTIGATE: baseline collection broken]"
@@ -239,7 +245,7 @@ def _sweep_point(suite, n, kind, repeat, warmup, py_med, py_snap):
     else:
         walls, snap = _repeat_rstest(suite, repeat, workers=n, warmup=warmup)
     med, band = _spread(walls)
-    health = _parity_row(py_snap, snap)  # shared baseline, re-diffed per point
+    health = _parity_row(py_snap, snap, suite.cfg)  # shared baseline, re-diffed per point
     speedup = py_med / med if med else 0.0
     tag = (
         " [INVESTIGATE: baseline collection broken]"

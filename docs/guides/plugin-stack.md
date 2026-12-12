@@ -88,13 +88,13 @@ The declared range is the plugin's own `Requires-Dist` on pytest.
 
 | Plugin | Verified with | Declared pytest range | Exercised by |
 |---|---|---|---|
-| pytest-django | 4.14.0 | `>=7.0.0` | django-allauth |
-| pytest-asyncio | 1.4.0 | `>=8.4,<10` | aiohttp, django-allauth, langchain, langgraph, structlog |
+| pytest-django | 4.14.0 | `>=7.0.0` | django-allauth, pretix |
+| pytest-asyncio | 1.4.0 / 1.4.1.post1 | `>=8.4` / `>=8.4,<10` | aiohttp, django-allauth, langchain, langgraph, pretix, structlog |
 | hypothesis | 6.165.10 / 6.167.1 / 6.168.1 | `>=4.6` (`[pytest]` extra) | anyio, attrs, packaging, pandas, pydantic, python-dateutil, sympy |
-| pytest-cov | 7.1.0 (coverage 7.16.0) | `>=7` | aiohttp, arrow, fastapi, langchain, python-dateutil, requests |
-| pytest-mock | 3.15.1 | `>=6.2.5` | aiohttp, anyio, arrow, langchain, langgraph, pydantic |
-| pytest-sugar | 1.1.1 | `>=6.2.0` | fastapi |
-| freezegun | 1.5.5 | none (no pytest dependency) | aiohttp, freezegun, itsdangerous, langchain, python-dateutil |
+| pytest-cov | 7.1.0 (coverage 7.16.0 / 7.17.2) | `>=7` | aiohttp, arrow, fastapi, langchain, pretix, pydantic, python-dateutil, requests |
+| pytest-mock | 3.15.1 / 3.17.0 | `>=6.2.5` | aiohttp, anyio, arrow, langchain, langgraph, pretix, pydantic |
+| pytest-sugar | 1.1.1 | `>=6.2.0` | fastapi, pretix |
+| freezegun | 1.5.5 | none (no pytest dependency) | aiohttp, freezegun, itsdangerous, langchain, pretix, python-dateutil |
 | pytest-html | 4.2.0 | `>=7` | e2e gate (`gate_pytest_html_real_plugin`), not a corpus suite |
 
 If you are on an older release than the one listed, `rstest -n 0` is the
