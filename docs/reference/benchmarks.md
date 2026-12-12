@@ -12,8 +12,8 @@ measured under the [methodology](#methodology) below.
 | Machine | Apple M4 Max, 10 performance + 4 efficiency cores, 14 logical CPUs |
 | OS | macOS 26.6.1 (arm64) |
 | Python | CPython 3.13.13 (langgraph: CPython 3.12.12) |
-| Runners | rstest 0.12.0, pytest 9.2.0, pytest-xdist 3.8.0 |
-| Date | 2026-11-18 |
+| Runners | rstest 0.14.0, pytest 9.2.0, pytest-xdist 3.8.0 |
+| Date | 2026-12-12 (result files are named `2026-12-11-*`, the day the run queue started) |
 
 Suite versions: pandas 3.0.5 (wheel), aiohttp `12ea5a58`, django-allauth
 `d7d5d39a`, rich `46cebbb0`, sympy `d701e594`, scikit-learn 1.9.1 (wheel),
@@ -27,49 +27,38 @@ warm-up counts, warm or cold cache, the Python version running the bench, the
 xdist `--dist` mode, and, per suite venv, the Python, pytest, pytest-xdist and
 rstest worker versions (`suite_runtimes`). Per point it stores the median and
 min-max of the timed walls and the parity counts. Recorded load at the start:
-3.54 (suite table), 3.89 (aiohttp worksteal), 2.38 (aiohttp cold), 1.56
-(sympy and scikit-learn sweep), 17.09 (scikit-learn BLAS grid), 13.28
-(langgraph), 2.29 (scikit-learn memory). The grid and langgraph runs each
-started right after the previous run's 14-worker points, so their start load
-is mostly that run winding down. rstest commit: `4d6e2dd` (the 0.12.0
-release commit, clean tree) for every file. The Python running the bench is
-3.14.6, except 3.13.13 for the memory run (it needs psutil); the suites
-themselves run in their own venvs (CPython 3.13.13, langgraph 3.12.12). The
-suites are pinned to the same versions, and pytest and pytest-xdist are the
-same, as in the 2026-11-10 run (rstest 0.11.0, raw files in the same
-folder), so the change between the two is rstest's.
+2.19 (suite table), 2.35 (aiohttp worksteal), 1.71 (aiohttp cold), 1.02
+(sympy and scikit-learn sweep), 2.17 (scikit-learn BLAS grid), 2.46
+(langgraph), 1.67 (scikit-learn memory), 2.89 (cpu-bench). rstest commit:
+`4730283` (the 0.14.0 release commit) for every file, plus the worker
+event-stream change committed next in `1d2f91e`
+(`python/rstest_worker/_internal/stream.py`). The Python running
+the bench is 3.14.6, except 3.13.13 for the memory run (it needs psutil);
+the suites themselves run in their own venvs (CPython 3.13.13, langgraph
+3.12.12). The suites are pinned to the same versions, and pytest and
+pytest-xdist are the same, as in the 2026-11-18 run (rstest 0.12.0, raw
+files in the same folder), so the change between the two is rstest's.
 
 **Not recorded in those files:** the CPU model (taken from the
 [`examples/cpu-bench`](https://github.com/KovantAI/rstest/tree/main/examples/cpu-bench)
-run of 2026-11-10, which records it), memory size, power state (AC for these
+run, which records it), memory size, power state (AC for these
 runs, see below), whether the machine was kept awake by `caffeinate` (it was;
 the tooling only detects and re-runs a slept-through run), other load on the
 machine beyond the start load above, and the individual timed walls behind
 each median.
 
-During the sympy and scikit-learn sweep the machine was unplugged and its
-lid closed, and it slept for about 30 minutes. The tooling discarded the two
-runs the sleep interrupted and ran them again; the first 34 seconds of one
-re-run (a sympy xdist `-n 2` run) were on battery before AC returned. Every
-other run was on AC.
-
-**Carried over from rstest 0.11.0 (2026-11-10), not re-measured for 0.12.0:**
-the [cpu-bench](#cpu-bound-suites) row, the pandas CPU sample under
-[Reading the numbers](#reading-the-numbers)
-([`2026-11-10-pandas-cpu.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results)),
-and the watch-mode cycle cost under [What's not claimed](#whats-not-claimed)
-([`2026-11-10-watch-cycle.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results)).
-Each is labeled where it appears.
+Every run was on AC. The machine's power log shows it slept only between
+runs, never during one.
 
 ## Results
 
 <!-- --8<-- [start:suite-table] -->
 | Suite | Tests | pytest serial | xdist `-n 8` | rstest `-n 8` | Outcome parity |
 |---|---|---|---|---|---|
-| pandas | 193,843 | 197s | 113s | **33s** | 100% |
-| aiohttp | 4,469 | 193s | 160s (73s with `--dist worksteal`) | **67s** warm (150s cold) | 100% warm, 99.98% cold (socket-leak flake) |
-| django-allauth | 2,050 | 25s | 11.4s | **5.4s** (8.5s at its recommended `-n 4`) | 100% |
-| rich | 981 | 3.6s | 2.7s | **2.5s** | 100% |
+| pandas | 193,843 | 194s | 114s | **34s** | 100% |
+| aiohttp | 4,469 | 193s | 160s (73s with `--dist worksteal`) | **67s** warm (150s cold) | 100% warm, 99.96% cold (socket-leak flake) |
+| django-allauth | 2,050 | 25s | 8.6s | **5.1s** (8.2s at its recommended `-n 4`) | 100% |
+| rich | 981 | 3.7s | 2.7s | **2.4s** | 100% |
 <!-- --8<-- [end:suite-table] -->
 
 Median of 5 timed runs after one warm-up, same `-n` for both runners. Bold:
@@ -81,9 +70,9 @@ deleted before every run.
 aiohttp's parity gap: some of its tests leak sockets, which are
 garbage-collected inside whichever test runs next, and that test fails under
 the suite's warnings-as-errors config. Any parallel runner moves that point:
-rstest measured 100% in the table run and 99.98% (one test) in the worksteal
-and cold runs; xdist at `-n 8` measured 99.96% in an earlier run and 100% in
-both of this one's; see
+rstest measured 100% in the table and worksteal runs and 99.96% (two
+tests) in the cold run; xdist at `-n 8` measured 99.98% (one test) in the
+table run and 100% in the worksteal run; see
 [Parity divergences §10](parity-divergences.md#10-leaked-resource-warning-attribution).
 
 !!! note "Numbers single-sourced"
@@ -102,34 +91,33 @@ performance + 4 efficiency cores).
 <!-- --8<-- [start:cpu-table] -->
 | Suite | What it is | pytest serial | `-n 4` | `-n 10` | `-n 14` | rstest vs xdist |
 |---|---|---|---|---|---|---|
-| [cpu-bench](https://github.com/KovantAI/rstest/tree/main/examples/cpu-bench) | 64 synthetic pure-Python tests | 15.2s | 3.7x | 7.4x | 8.4x | rstest ahead at `-n 2`, `10` and `14` (1-9%), parity at `-n 1`, `4` and `8` |
-| sympy (`polys`, `solvers`) | 3,061 tests, pure-Python symbolic math | 80.3s | 3.3x | 6.4x | 6.9x | xdist ahead at `-n 8` (8%), parity elsewhere |
-| scikit-learn (`linear_model`) | 3,941 tests, numpy, 1 BLAS thread | 31.5s | 2.9x | 4.2x | 4.4x | rstest ahead at `-n 1` (3%), xdist ahead at `-n 10` and `-n 14` (11%), parity elsewhere |
+| [cpu-bench](https://github.com/KovantAI/rstest/tree/main/examples/cpu-bench) | 64 synthetic pure-Python tests | 15.1s | 3.7x | 7.5x | 8.5x | rstest ahead at every `-n` from 2 (2-18%), parity at `-n 1` |
+| sympy (`polys`, `solvers`) | 3,061 tests, pure-Python symbolic math | 80.6s | 3.3x | 6.3x | 7.1x | parity at every `-n` |
+| scikit-learn (`linear_model`) | 3,941 tests, numpy, 1 BLAS thread | 31.5s | 3.0x | 4.5x | 4.7x | rstest ahead at `-n 1` and `-n 2` (3%), xdist ahead at `-n 8` (9%) and `-n 14` (7%), parity elsewhere |
 <!-- --8<-- [end:cpu-table] -->
 
-Speedups are rstest's, vs serial pytest. The cpu-bench row is from
-2026-11-10 (rstest 0.11.0); sympy and scikit-learn are re-measured for
-0.12.0. rstest kept 100% per-test outcome parity at every point of all three
-suites, and so did xdist on sympy and scikit-learn.
+Speedups are rstest's, vs serial pytest. rstest kept 100% per-test outcome
+parity at every point of all three suites, and so did xdist.
 
 **What the data says:**
 
 - **CPU-bound suites gain up to the performance-core count, then flatten.**
-  Efficiency is 82-92% at `-n 4` on the two pure-Python suites and falls past
+  Efficiency is 83-92% at `-n 4` on the two pure-Python suites and falls past
   `-n 10`: the last four workers land on efficiency cores. sympy went from
-  12.6s at `-n 10` to 11.7s at `-n 14` under rstest, with the spreads
-  overlapping. On a machine with uniform cores, expect the bend at the
+  12.9s at `-n 10` to 11.4s at `-n 14` under rstest: 40% more workers for
+  12% less wall. On a machine with uniform cores, expect the bend at the
   physical core count.
-- **Against xdist it is parity or a small xdist lead**, once the suite is long
-  enough for per-run overhead to vanish. On sympy and scikit-learn xdist was
-  ahead at some `-n` with no spread overlap, by up to 11% (scikit-learn at
-  `-n 10` and `-n 14`), and the spreads overlapped elsewhere. Against the
-  2026-11-10 run (rstest 0.11.0, same pytest and xdist), both runners' walls
-  are unchanged within the spreads (rstest at `-n 8`: sympy 16.0s to 15.5s,
-  scikit-learn 7.7s to 8.4s). The synthetic suite still shows rstest ahead
-  at high `-n` because it is short (15 s serial, 1.8 s at `-n 14`), where
-  start-up and dispatch cost is a visible share of the wall.
-- **numpy-heavy suites scale less.** scikit-learn stops at about 4.4x: each
+- **Against xdist it is parity or a small lead either way**, once the suite
+  is long enough for per-run overhead to vanish. On sympy the spreads
+  overlap at every `-n`. On scikit-learn rstest is ahead at `-n 1` and `-n 2`
+  (3%) and xdist at `-n 8` and `-n 14` (up to 9%), with no spread overlap.
+  Against the 2026-11-18 run (rstest 0.12.0, same pytest and xdist), sympy's
+  walls are unchanged within the spreads (rstest at `-n 8`: 15.5s to 15.4s),
+  and scikit-learn's rstest wall at `-n 8` went from 8.4s to 7.5s (xdist:
+  7.1s to 6.8s). The synthetic suite shows rstest ahead at every `-n` from 2,
+  by up to 18% at `-n 14`, because it is short (15 s serial, 1.8 s at
+  `-n 14`), where start-up and dispatch cost is a visible share of the wall.
+- **numpy-heavy suites scale less.** scikit-learn stops at about 4.7x: each
   worker pays the same imports and collection before it runs a test, and
   that fixed cost doesn't parallelize.
 
@@ -139,35 +127,35 @@ Wall seconds, median of 5 (min-max). **Bold**: faster, with no overlap in the
 spreads; otherwise the runners are at parity.
 
 **sympy** (`sympy/polys sympy/solvers`, commit `d701e594`), pytest serial
-80.3 (79.5-83.0):
+80.6 (78.7-82.2):
 
 | -n | rstest | speedup | xdist | speedup |
 |---|---|---|---|---|
-| 1 | 83.3 (82.0-85.2) | 0.96x | 83.1 (83.1-89.7) | 0.97x |
-| 2 | 45.5 (44.6-48.6) | 1.77x | 44.0 (43.0-45.8) | 1.82x |
-| 4 | 24.6 (24.3-25.2) | 3.27x | 24.3 (24.0-24.6) | 3.30x |
-| 8 | 15.5 (15.0-17.2) | 5.19x | **14.2** (13.7-14.6) | 5.64x |
-| 10 | 12.6 (12.3-22.2) | 6.38x | 12.0 (11.6-24.4) | 6.69x |
-| 14 | 11.7 (11.3-12.6) | 6.89x | 11.5 (11.1-12.0) | 7.01x |
+| 1 | 83.4 (81.6-85.7) | 0.97x | 84.6 (82.1-97.8) | 0.95x |
+| 2 | 45.3 (44.2-45.8) | 1.78x | 44.8 (44.5-49.7) | 1.80x |
+| 4 | 24.3 (23.9-26.6) | 3.32x | 24.2 (24.0-24.5) | 3.33x |
+| 8 | 15.4 (14.6-15.7) | 5.22x | 14.6 (13.6-19.2) | 5.53x |
+| 10 | 12.9 (11.7-15.0) | 6.26x | 12.1 (11.8-13.2) | 6.65x |
+| 14 | 11.4 (10.8-11.6) | 7.06x | 11.5 (11.3-12.8) | 6.99x |
 
-At `-n 10` each runner had one slow run (22.2s and 24.4s); the medians are
-unaffected.
+xdist had one slow run at `-n 1` (97.8s) and one at `-n 8` (19.2s); the
+medians are unaffected.
 
 **scikit-learn** (`--pyargs sklearn.linear_model`, scikit-learn 1.9.1, numpy
-2.5.3, `OMP_NUM_THREADS` and friends set to 1), pytest serial 31.5 (31.3-32.8):
+2.5.3, `OMP_NUM_THREADS` and friends set to 1), pytest serial 31.5 (31.4-31.5):
 
 | -n | rstest | speedup | xdist | speedup |
 |---|---|---|---|---|
-| 1 | **32.1** (31.8-32.2) | 0.98x | 33.0 (32.5-33.5) | 0.95x |
-| 2 | 18.5 (18.2-18.6) | 1.70x | 18.7 (18.4-18.8) | 1.68x |
-| 4 | 11.0 (10.6-11.2) | 2.86x | 10.6 (10.5-10.9) | 2.98x |
-| 8 | 8.4 (7.9-9.0) | 3.75x | 7.1 (6.8-8.1) | 4.40x |
-| 10 | 7.4 (6.9-8.1) | 4.23x | **6.6** (6.6-6.7) | 4.74x |
-| 14 | 7.1 (7.0-7.3) | 4.43x | **6.3** (6.3-6.6) | 4.96x |
+| 1 | **31.4** (31.4-31.5) | 1.00x | 32.3 (32.2-32.6) | 0.97x |
+| 2 | **17.6** (17.2-17.7) | 1.78x | 18.1 (18.1-18.5) | 1.73x |
+| 4 | 10.6 (10.0-10.7) | 2.97x | 10.5 (10.5-10.9) | 2.98x |
+| 8 | 7.5 (7.5-7.5) | 4.18x | **6.8** (6.7-6.9) | 4.63x |
+| 10 | 7.0 (6.6-7.4) | 4.52x | 6.5 (6.5-6.6) | 4.82x |
+| 14 | 6.7 (6.6-6.7) | 4.73x | **6.2** (5.6-6.3) | 5.07x |
 
-The `-n 1` rows sit 2-4% above the serial baseline under rstest, with the
-spreads overlapping; a single worker costs about what one pytest process
-does.
+At `-n 1` rstest matches the serial baseline on scikit-learn and sits 3%
+above it on sympy, with the spreads overlapping; a single worker costs about
+what one pytest process does.
 
 The synthetic sweep, memory and BLAS-thread tables are in
 [`examples/cpu-bench`](https://github.com/KovantAI/rstest/tree/main/examples/cpu-bench#measured-result).
@@ -192,21 +180,22 @@ scikit-learn `linear_model`, peak memory of the whole process tree (median of 3)
 
 | -n | rstest | xdist |
 |---|---|---|
-| 1 | 810 MiB | 920 MiB |
-| 4 | 1,669 MiB | 1,823 MiB |
-| 8 | 2,710 MiB | 2,832 MiB |
-| 14 | 3,836 MiB | 3,903 MiB |
+| 1 | 814 MiB | 921 MiB |
+| 4 | 1,681 MiB | 1,822 MiB |
+| 8 | 2,699 MiB | 2,779 MiB |
+| 14 | 3,824 MiB | 3,887 MiB |
 
-Both grow linearly with `-n` (rstest ≈ 693 MiB + N x 232 MiB, R² 0.990;
-xdist ≈ 836 MiB + N x 227 MiB, R² 0.986). Every point is within 2% of the
-2026-11-10 run (rstest 0.11.0) except xdist at `-n 4` (2,092 MiB then). The
+Both grow linearly with `-n` (rstest ≈ 702 MiB + N x 230 MiB, R² 0.990;
+xdist ≈ 831 MiB + N x 225 MiB, R² 0.988). The xdist column is from the
+2026-12-11 run under rstest 0.13.0
+([`2026-12-11-scikit-learn-memory.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results)),
+which used the same pytest and pytest-xdist; the 0.14.0 run measured rstest
+only. Every point is within 2% of the 2026-11-18 run (rstest 0.12.0). The
 intercept is large because some scikit-learn tests start their own joblib
 worker pools. Setting the BLAS thread cap to 1, 2, 4 or leaving it unset made
-no measurable difference at `-n` 1, 2, 4 and 14 on this suite: those rows'
-cells overlap (`-n 1`: 32.4-33.1s, `-n 14`: 6.9-7.1s). At `-n 10`, caps of 1
-and 2 (7.3s) ran ahead of 4 (8.0s) and unset (7.9s) with no overlap; that
-run started at a load of 17, right after the sweep's 14-worker points. No
-test changed outcome in any cell. The memory model and thread guidance are in
+no measurable difference at any `-n` (1, 2, 4, 10 and 14) on this suite:
+every row's cells overlap (`-n 1`: 31.4-32.1s, `-n 14`: 6.2-7.0s). No test
+changed outcome in any cell. The memory model and thread guidance are in
 Parallel safety: [memory per worker](../guides/parallel-safety.md#memory-per-worker)
 and [BLAS threads and speed](../guides/parallel-safety.md#blas-threads-and-speed).
 
@@ -229,14 +218,14 @@ python3 corpus/bench.py --only langgraph --sweep '' --repeat 5
 
 | | tests | wall | outcome parity |
 |---|---|---|---|
-| pytest, 5 serial invocations | 838 | 192.0s (186.3-200.1) | (baseline) |
-| rstest at the root, `-n auto` | 838 | **26.1s** (25.2-26.6), 7.4x | 100% |
+| pytest, 5 serial invocations | 838 | 180.8s (174.9-186.4) | (baseline) |
+| rstest at the root, `-n auto` | 838 | **24.9s** (23.4-26.6), 7.3x | 100% |
 
 Median of 5 timed runs after one warm-up, min-max in parentheses, rstest warm
 (the [methodology](#methodology) below). The pytest wall is the sum of the
 five invocations, what a developer waits through running them one after
 another. The packages' venv runs CPython 3.12.12. Raw result:
-[`2026-11-18-langgraph.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results).
+[`2026-12-11-langgraph.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results).
 
 `libs/sdk-py` contributes no tests to either side: its 10 test modules fail
 to import in the prepared venv (`starlette` is not installed by its test
@@ -272,45 +261,39 @@ package runs unmodified at the full worker count (see
   Worksteal lets an idle worker take queued tests from a busy one, so the
   slow file spreads out without any duration history. Measured the same day,
   same method, at `-n 8` (median of 5, min-max): xdist `--dist load` 160.0s
-  (160.0-160.0), xdist `--dist worksteal` 73.0s (73.0-73.0), rstest warm
-  67.0s (67.0-67.0). rstest is still ahead with no spread overlap, but by 6s
-  (8%), not by 2.4x. If a suite like this already runs xdist with worksteal,
-  expect a small win from switching, not the headline one. Parity in those
-  runs: 100% for xdist worksteal and xdist load, 100% for rstest in the table
-  run and 99.98% in the worksteal run (one socket-leak test)
-  ([`2026-11-18-aiohttp-worksteal.json`, `2026-11-18-pandas-aiohttp-allauth-rich.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results)).
+  (160.0-160.0), xdist `--dist worksteal` 72.9s (62.0-73.0), rstest warm
+  67.0s (67.0-67.0). rstest's median is 6s (8%) ahead, not 2.4x, and one
+  worksteal run (62.0s) beat it, so the spreads overlap. If a suite like this
+  already runs xdist with worksteal, expect at most a small win from
+  switching, not the headline one. Parity in those runs: 100% for xdist
+  worksteal, 99.98% for xdist load (one socket-leak test), 100% for rstest in
+  both
+  ([`2026-12-11-aiohttp-worksteal.json`, `2026-12-11-pandas-aiohttp-allauth-rich.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results)).
   Reproduce: `python3 corpus/bench.py --only aiohttp --sweep aiohttp
   --sweep-workers 8 --xdist --xdist-dist worksteal --repeat 5`.
 - **pandas is controller-bound under xdist.** With 193,843 tests, xdist's
   controller (one Python process that receives every test report) is the
-  busiest process in the run. A CPU-sampled run (rstest 0.11.0, 2026-11-10,
-  not re-measured for 0.12.0; 3 runs per runner at `-n 8`
-  after one untimed warm-up, psutil every 0.5s, recorded in
-  [`2026-11-10-pandas-cpu.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results))
-  shows it directly. Under xdist the 8 workers ran at 94-97% of a core and
-  all exited 52-54s into the run, about rstest's whole wall. The controller
-  then ran alone at 100% of one core until 110-112s, working through the
-  reports the workers had already sent: it used 86-87 CPU-seconds in total.
-  Under rstest the workers did about the same work (366-368 CPU-seconds
-  against xdist's 341-345), were on a core for 86-87% of the wall, and the
-  run ended at 53s; the Rust driver used 12 CPU-seconds. The rstest figures
-  are 0.11.0's (0.12.0 runs pandas in 33s, below); the xdist side has not
-  changed (same pytest and pytest-xdist, 113s in the table).
-- **pandas got faster under rstest 0.12.0.** At `-n 8` it went from 60s to
-  33s against the 2026-11-10 run (rstest 0.11.0), with the same pandas
-  3.0.5, pytest and pytest-xdist; at `-n auto` (14 workers) it runs in 27.5s
-  (26.7-27.9). The corpus runs pandas as `--pyargs pandas`, and 0.12.0
-  extends lazy collection to `--pyargs` targets and has the automatic choice
-  weigh the time full collection costs, so each worker no longer collects
-  all 193,843 tests (see
-  [Lazy collection](../concepts/lazy-collection.md#auto-default)). The serial
-  and xdist walls moved less (220s to 197s, 123s to 113s) with nothing
-  changed on their side; that is the run-to-run difference between the two
-  days. rstest's lead over xdist is now about 3.5x. (The 197s serial
-  baseline is real, not estimated.[^pandas])
-- **django-allauth at matched `-n`**: 5.4s against 11.4s. Its corpus policy
+  busiest process in the run. A CPU-sampled run (3 runs per runner at
+  `-n 8` after one untimed warm-up, psutil every 0.5s, recorded in
+  [`2026-12-11-pandas-cpu.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results))
+  shows it directly. Under xdist the 8 workers ran at 94-96% of a core and
+  all exited 55-56s into the run. The controller then ran alone at 100% of
+  one core until 111-112s, working through the reports the workers had
+  already sent: it used 86-87 CPU-seconds in total. Under rstest the workers
+  used 218-220 CPU-seconds (xdist's: 338-340), were on a core for 80-81% of
+  the wall, and the run ended at 34s; the Rust driver used 12 CPU-seconds.
+- **pandas under rstest.** At `-n 8` it runs in 34s, against 60s on rstest
+  0.11.0 (2026-11-10) with the same pandas 3.0.5, pytest and pytest-xdist;
+  at `-n auto` (14 workers) it runs in 28.3s (27.5-29.1). The corpus runs
+  pandas as `--pyargs pandas`, and since 0.12.0 lazy collection covers
+  `--pyargs` targets and the automatic choice weighs the time full
+  collection costs, so each worker no longer collects all 193,843 tests (see
+  [Lazy collection](../concepts/lazy-collection.md#auto-default)); on 0.11.0
+  the workers used 366-368 CPU-seconds. rstest's lead over xdist is about
+  3.4x. (The 194s serial baseline is real, not estimated.[^pandas])
+- **django-allauth at matched `-n`**: 5.1s against 8.6s. Its corpus policy
   is `-n 4` for wall-clock rate-limit tests that can flake at high worker
-  counts; that run is 8.5s.
+  counts; that run is 8.2s.
 - **Small suites don't change much.** rich saves about a second. As a
   rule of thumb: under ~10 seconds of serial runtime, expect no
   meaningful wall-time win (worker startup amortizes poorly, and `-n
@@ -358,13 +341,11 @@ raw JSON next to themselves, so the tables can be re-rendered.
 - No cross-machine generality: one machine, comparative conditions.
 - No cold-start microbenchmarks against other runners. The one fixed cost
   measured on its own: on a one-test project, a
-  [watch-mode](../guides/watch-mode.md#per-cycle-cost) rerun takes 139 ms at
-  `-n 0` and 163 ms at `-n 2` from the detected save to the result (median of
-  10), on top of the 300 ms save debounce. Measured with rstest 0.11.0 on
-  2026-11-10
-  ([`2026-11-10-watch-cycle.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results))
-  and not re-measured for 0.12.0, whose `--watch` forks workers from a warm
-  template by default. Suite runtime is dominated by tests, not runners.
+  [watch-mode](../guides/watch-mode.md#per-cycle-cost) rerun takes 145 ms at
+  `-n 0` and 91 ms at `-n 2` from the detected save to the result (median of
+  10), on top of the 300 ms save debounce
+  ([`2026-12-11-watch-cycle.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results)).
+  Suite runtime is dominated by tests, not runners.
 - Parallel speedups depend on suite shape: wait-bound suites gain most;
   CPU-bound suites gain up to the performance-core count
   ([measured](#cpu-bound-suites)); suites gated by one long test gain nothing

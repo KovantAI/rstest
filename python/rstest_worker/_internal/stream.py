@@ -150,7 +150,9 @@ def _is_param_arg(fixturedef: Any) -> bool:
 
 def _declared_fixtures(item: Any) -> list[str]:
     """The fixtures `item` requests (its closure, autouse included), as
-    `baseid::argname` of the definition that wins the override chain. A
+    `baseid::argname`: the definition that wins the override chain, plus each
+    overridden one it reaches by requesting its own name (`def db(db)`), so
+    an overridden autouse fixture still counts the tests it serves. A
     fixture fetched with `request.getfixturevalue` is not listed, nor are
     parametrize args."""
     info = getattr(item, "_fixtureinfo", None)
@@ -159,8 +161,13 @@ def _declared_fixtures(item: Any) -> list[str]:
     out = []
     for name in info.names_closure:
         defs = info.name2fixturedefs.get(name)
-        if defs and name != "request" and not _is_param_arg(defs[-1]):
-            out.append(_fixture_key(defs[-1])[0])
+        if not defs or name == "request" or _is_param_arg(defs[-1]):
+            continue
+        i = len(defs) - 1
+        out.append(_fixture_key(defs[i])[0])
+        while i > 0 and name in defs[i].argnames:
+            i -= 1
+            out.append(_fixture_key(defs[i])[0])
     return out
 
 

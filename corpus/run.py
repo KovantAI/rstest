@@ -702,7 +702,8 @@ def diff(baseline_path, candidate_path, noisy=(), noisy_failures=()):
         "pytest_exit": da.get("meta", {}).get("exitstatus"),
         "rstest_exit": db.get("meta", {}).get("exitstatus"),
         "baseline_collect_errors": len(da.get("collect_errors", [])),
-        "candidate_collect_errors": len(db.get("collect_errors", [])),
+        # A noisy session error (counted above) is not a collection failure.
+        "candidate_collect_errors": len(db.get("collect_errors", [])) - len(noisy_session),
         "extra_unexplained_count": extra_unexplained,
         "score": round(100.0 * agree / denom, 2),
     }

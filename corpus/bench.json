@@ -1,11 +1,11 @@
 {
  "environment": {
-  "date": "2026-12-11",
+  "date": "2026-12-12",
   "platform": "macOS-26.6.1-arm64-arm-64bit-Mach-O",
   "logical_cpus": 14,
-  "load_1m_at_start": 4.34,
-  "rstest": "rstest 0.13.0",
-  "rstest_commit": "314a157",
+  "load_1m_at_start": 1.71,
+  "rstest": "rstest 0.14.0",
+  "rstest_commit": "4730283",
   "suite_commits": {
    "aiohttp": "12ea5a580ac02f5062b927ac3fa278000d7abb04",
    "anyio": "b7ea84c275fde6420ea242844bc7fb0fee6132f7",
@@ -44,106 +44,75 @@
   "repeat": 5,
   "warmup": 1,
   "rstest_cache": "warm",
-  "xdist_dist": "load (xdist default)",
-  "bench_python": "3.13.13",
+  "xdist_dist": "worksteal",
+  "bench_python": "3.14.6",
   "suite_runtimes": {
-   "scikit-learn": {
+   "aiohttp": {
     "python": "3.13.13",
     "python_implementation": "CPython",
     "pytest": "9.2.0",
     "pytest_xdist": "3.8.0",
-    "rstest_worker": "0.13.0"
+    "rstest_worker": "0.14.0"
    }
   }
  },
  "spectrum": [
   {
-   "suite": "scikit-learn",
-   "pytest_wall": 35.1,
-   "pytest_band": "35.1 (34.9-35.6)",
-   "rstest_wall": 6.9,
-   "rstest_band": "6.9 (6.8-7.4)",
-   "speedup": 5.05,
+   "suite": "aiohttp",
+   "pytest_wall": 193.0,
+   "pytest_band": "193.0 (192.9-193.1)",
+   "rstest_wall": 57.0,
+   "rstest_band": "57.0 (57.0-57.0)",
+   "speedup": 3.39,
    "parity": 100.0,
    "parity_missing": 0,
    "parity_mismatch": 0,
    "parity_unexplained": 0,
    "baseline_collect_errors": 0,
-   "baseline_tests": 3941,
+   "baseline_tests": 4469,
    "candidate_collect_errors": 0
   }
  ],
- "sweeps": [],
- "memory": [
+ "sweeps": [
   {
-   "suite": "scikit-learn",
-   "rstest": {
-    "points": [
-     {
-      "workers": 1,
-      "max_proc_rss_mib": 263.7,
-      "peak_tree_rss_mib": 826.0,
-      "wall": 35.8
-     },
-     {
-      "workers": 4,
-      "max_proc_rss_mib": 252.1,
-      "peak_tree_rss_mib": 1675.3,
-      "wall": 10.9
-     },
-     {
-      "workers": 8,
-      "max_proc_rss_mib": 248.9,
-      "peak_tree_rss_mib": 2433.9,
-      "wall": 8.0
-     },
-     {
-      "workers": 14,
-      "max_proc_rss_mib": 245.2,
-      "peak_tree_rss_mib": 3826.2,
-      "wall": 7.5
+   "suite": "aiohttp",
+   "pytest_wall": 193.0,
+   "pytest_band": "193.0 (192.9-193.1)",
+   "points": [
+    {
+     "workers": 8,
+     "rstest_wall": 67.0,
+     "rstest_band": "67.0 (67.0-67.0)",
+     "min": 66.98,
+     "max": 67.02,
+     "speedup": 2.88,
+     "efficiency": 0.36,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 4469,
+     "candidate_collect_errors": 0,
+     "xdist": {
+      "wall": 73.0,
+      "band": "73.0 (62.0-73.0)",
+      "min": 62.0,
+      "max": 73.0,
+      "speedup": 2.64,
+      "efficiency": 0.33,
+      "parity": 100.0,
+      "parity_missing": 0,
+      "parity_mismatch": 0,
+      "parity_unexplained": 0,
+      "baseline_collect_errors": 0,
+      "baseline_tests": 4469,
+      "candidate_collect_errors": 0
      }
-    ],
-    "fit": {
-     "fixed_mib": 664.0,
-     "per_worker_mib": 226.1,
-     "r2": 0.996
     }
-   },
-   "xdist": {
-    "points": [
-     {
-      "workers": 1,
-      "max_proc_rss_mib": 266.4,
-      "peak_tree_rss_mib": 921.3,
-      "wall": 33.7
-     },
-     {
-      "workers": 4,
-      "max_proc_rss_mib": 253.8,
-      "peak_tree_rss_mib": 1821.5,
-      "wall": 10.8
-     },
-     {
-      "workers": 8,
-      "max_proc_rss_mib": 259.5,
-      "peak_tree_rss_mib": 2779.4,
-      "wall": 6.9
-     },
-     {
-      "workers": 14,
-      "max_proc_rss_mib": 252.2,
-      "peak_tree_rss_mib": 3887.4,
-      "wall": 6.3
-     }
-    ],
-    "fit": {
-     "fixed_mib": 831.3,
-     "per_worker_mib": 225.3,
-     "r2": 0.988
-    }
-   }
+   ]
   }
  ],
+ "memory": [],
  "grid": null
 }
