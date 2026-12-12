@@ -86,18 +86,18 @@ against an edited module's old code. On macOS and Linux those workers are forked
 warm template that already imported your app
 ([below](#warm-template)); on Windows each worker imports it again. Either
 way the price is a small fixed cost on top of your tests' own time. Measured from save to result on a one-test
-project (Apple M4 Max, rstest 0.11.0, CPython 3.13; median of 10 saves, min-max
+project (Apple M4 Max, rstest 0.14.0, CPython 3.13; median of 10 saves, min-max
 in parentheses):
 
 | Worker count | Save to rerun start | Rerun (spawn, collect, test, report) | Save to result |
 |---|---|---|---|
-| `-n 0` | 319ms (314-323) | 139ms (136-148) | 460ms (450-470) |
-| `-n 2` | 319ms (315-323) | 163ms (161-167) | 483ms (478-487) |
+| `-n 0` | 321ms (314-323) | 145ms (130-148) | 464ms (446-469) |
+| `-n 2` | 318ms (312-323) | 91ms (74-201) | 411ms (386-518) |
 
 The first column is the 300ms debounce plus file-event delivery; the rerun
-itself costs 140-165ms here, growing with `-n`. Reproduce with
+itself costs about 90-145ms here. Reproduce with
 `python3 corpus/watch_cycle.py --out <file>`; the measured run is
-[`corpus/bench-results/2026-11-10-watch-cycle.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results).
+[`corpus/bench-results/2026-12-11-watch-cycle.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results).
 
 ### Warm template { #warm-template }
 
