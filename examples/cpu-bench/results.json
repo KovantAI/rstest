@@ -1,7 +1,7 @@
 {
  "sweep": {
   "environment": {
-   "date": "2026-11-10",
+   "date": "2026-12-12",
    "platform": "macOS-26.6.1-arm64-arm-64bit-Mach-O",
    "machine": "arm64",
    "cpu": "Apple M4 Max (10 performance + 4 efficiency cores)",
@@ -9,54 +9,54 @@
    "python": "3.13.13",
    "pytest": "9.2.0",
    "pytest_xdist": "3.8.0",
-   "rstest": "rstest 0.11.0",
-   "rstest_commit": "6a8c9e4",
-   "load_1m_at_start": 5.18
+   "rstest": "rstest 0.14.0",
+   "rstest_commit": "4730283",
+   "load_1m_at_start": 2.89
   },
   "repeat": 5,
   "marker": null,
   "baseline": {
-   "median": 15.2,
-   "min": 15.06,
-   "max": 15.23,
+   "median": 15.12,
+   "min": 15.05,
+   "max": 15.14,
    "walls": [
-    15.228,
-    15.214,
-    15.175,
-    15.2,
-    15.06
+    15.126,
+    15.054,
+    15.121,
+    15.142,
+    15.085
    ]
   },
   "points": [
    {
     "workers": 1,
     "rstest": {
-     "median": 15.3,
-     "min": 15.16,
-     "max": 15.32,
+     "median": 15.16,
+     "min": 15.12,
+     "max": 15.2,
      "walls": [
-      15.32,
-      15.3,
-      15.157,
-      15.314,
-      15.187
+      15.204,
+      15.159,
+      15.15,
+      15.162,
+      15.123
      ],
-     "speedup": 0.99,
-     "efficiency": 0.99,
+     "speedup": 1.0,
+     "efficiency": 1.0,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
     },
     "xdist": {
-     "median": 15.42,
-     "min": 15.13,
-     "max": 17.12,
+     "median": 15.25,
+     "min": 15.19,
+     "max": 15.46,
      "walls": [
-      15.521,
-      15.416,
-      15.221,
-      17.115,
-      15.128
+      15.459,
+      15.252,
+      15.191,
+      15.216,
+      15.293
      ],
      "speedup": 0.99,
      "efficiency": 0.99,
@@ -68,35 +68,35 @@
    {
     "workers": 2,
     "rstest": {
-     "median": 7.88,
-     "min": 7.84,
-     "max": 7.89,
+     "median": 7.89,
+     "min": 7.86,
+     "max": 7.91,
      "walls": [
-      7.878,
+      7.859,
+      7.906,
+      7.911,
       7.893,
-      7.874,
-      7.843,
-      7.876
+      7.886
      ],
-     "speedup": 1.93,
+     "speedup": 1.92,
      "efficiency": 0.96,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
     },
     "xdist": {
-     "median": 7.94,
-     "min": 7.93,
-     "max": 7.98,
+     "median": 8.05,
+     "min": 8.01,
+     "max": 8.08,
      "walls": [
-      7.942,
-      7.933,
-      7.976,
-      7.951,
-      7.944
+      8.048,
+      8.025,
+      8.079,
+      8.065,
+      8.008
      ],
-     "speedup": 1.91,
-     "efficiency": 0.96,
+     "speedup": 1.88,
+     "efficiency": 0.94,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
@@ -105,35 +105,35 @@
    {
     "workers": 4,
     "rstest": {
-     "median": 4.14,
-     "min": 4.12,
-     "max": 4.18,
+     "median": 4.1,
+     "min": 4.09,
+     "max": 4.12,
      "walls": [
-      4.136,
+      4.105,
       4.121,
-      4.176,
-      4.154,
-      4.124
+      4.087,
+      4.115,
+      4.098
      ],
-     "speedup": 3.67,
+     "speedup": 3.69,
      "efficiency": 0.92,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
     },
     "xdist": {
-     "median": 4.19,
-     "min": 4.17,
-     "max": 4.21,
+     "median": 4.31,
+     "min": 4.29,
+     "max": 4.34,
      "walls": [
-      4.168,
-      4.194,
-      4.206,
-      4.191,
-      4.168
+      4.311,
+      4.3,
+      4.319,
+      4.294,
+      4.337
      ],
-     "speedup": 3.63,
-     "efficiency": 0.91,
+     "speedup": 3.51,
+     "efficiency": 0.88,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
@@ -142,35 +142,35 @@
    {
     "workers": 8,
     "rstest": {
-     "median": 2.27,
-     "min": 2.24,
-     "max": 2.47,
+     "median": 2.22,
+     "min": 2.2,
+     "max": 2.23,
      "walls": [
-      2.259,
-      2.242,
-      2.29,
-      2.267,
-      2.469
+      2.199,
+      2.227,
+      2.22,
+      2.225,
+      2.235
      ],
-     "speedup": 6.7,
-     "efficiency": 0.84,
+     "speedup": 6.81,
+     "efficiency": 0.85,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
     },
     "xdist": {
-     "median": 2.41,
-     "min": 2.39,
-     "max": 2.41,
+     "median": 2.52,
+     "min": 2.52,
+     "max": 2.53,
      "walls": [
-      2.414,
-      2.391,
-      2.4,
-      2.41,
-      2.406
+      2.526,
+      2.535,
+      2.52,
+      2.522,
+      2.516
      ],
-     "speedup": 6.31,
-     "efficiency": 0.79,
+     "speedup": 6.0,
+     "efficiency": 0.75,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
@@ -179,35 +179,35 @@
    {
     "workers": 10,
     "rstest": {
-     "median": 2.06,
-     "min": 2.06,
-     "max": 2.07,
+     "median": 2.02,
+     "min": 2.01,
+     "max": 2.03,
      "walls": [
-      2.058,
-      2.057,
-      2.056,
-      2.068,
-      2.058
+      2.017,
+      2.017,
+      2.028,
+      2.012,
+      2.015
      ],
-     "speedup": 7.38,
-     "efficiency": 0.74,
+     "speedup": 7.49,
+     "efficiency": 0.75,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
     },
     "xdist": {
-     "median": 2.18,
-     "min": 2.18,
-     "max": 2.19,
+     "median": 2.32,
+     "min": 2.31,
+     "max": 2.32,
      "walls": [
-      2.186,
-      2.182,
-      2.177,
-      2.189,
-      2.178
+      2.322,
+      2.316,
+      2.318,
+      2.312,
+      2.321
      ],
-     "speedup": 6.97,
-     "efficiency": 0.7,
+     "speedup": 6.52,
+     "efficiency": 0.65,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
@@ -216,35 +216,35 @@
    {
     "workers": 14,
     "rstest": {
-     "median": 1.82,
-     "min": 1.8,
-     "max": 1.87,
+     "median": 1.78,
+     "min": 1.75,
+     "max": 1.8,
      "walls": [
-      1.802,
-      1.817,
-      1.841,
-      1.87,
-      1.824
+      1.755,
+      1.789,
+      1.78,
+      1.797,
+      1.767
      ],
-     "speedup": 8.35,
-     "efficiency": 0.6,
+     "speedup": 8.49,
+     "efficiency": 0.61,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
     },
     "xdist": {
-     "median": 2.0,
-     "min": 2.0,
-     "max": 2.01,
+     "median": 2.18,
+     "min": 2.16,
+     "max": 2.22,
      "walls": [
-      2.004,
-      2.001,
-      2.005,
-      2.013,
-      2.006
+      2.184,
+      2.156,
+      2.175,
+      2.216,
+      2.159
      ],
-     "speedup": 7.6,
-     "efficiency": 0.54,
+     "speedup": 6.94,
+     "efficiency": 0.5,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0

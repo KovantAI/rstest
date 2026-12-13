@@ -37,32 +37,34 @@ corpus parity floor under rstest.
 
 | Plugin | # suites | Suites | Parallel evidence |
 |---|---:|---|---|
-| pytest-xdist | 8 | aiohttp, attrs, django-allauth, fastapi, langchain, pandas, rich, sqlalchemy | ✅ parallel (neutralized inside workers) |
+| pytest-xdist | 9 | aiohttp, attrs, django-allauth, fastapi, langchain, pandas, pretix, rich, sqlalchemy | ✅ parallel (neutralized inside workers) |
+| pytest-cov | 8 | aiohttp, arrow, fastapi, langchain, pretix, pydantic, python-dateutil, requests | ✅ parallel |
 | anyio | 7 | anyio, fastapi, httpx, langchain, langgraph, starlette, urllib3 | ✅ parallel (fastapi/langchain/langgraph/starlette `-n auto`; httpx `-n 0`) |
+| pytest-mock | 7 | aiohttp, anyio, arrow, langchain, langgraph, pretix, pydantic | ✅ parallel |
 | hypothesis | 6 | anyio, attrs, packaging, pandas, pydantic, python-dateutil | ✅ parallel |
-| pytest-cov | 6 | aiohttp, arrow, fastapi, langchain, python-dateutil, requests | ✅ parallel |
-| pytest-mock | 6 | aiohttp, anyio, arrow, langchain, langgraph, pydantic | ✅ parallel |
+| pytest-asyncio | 6 | aiohttp, django-allauth, langchain, langgraph, pretix, structlog | ✅ parallel |
 | pytest-timeout | 6 | aiohttp, anyio, fastapi, jinja2, urllib3, werkzeug | ✅ parallel |
-| pytest-asyncio | 5 | aiohttp, django-allauth, langchain, langgraph, structlog | ✅ parallel |
 | pytest-codspeed | 4 | aiohttp, fastapi, langchain, pydantic | ⚠️ loaded only (the corpus never passes `--codspeed`); when enabled it measures under the pool but prints results only at `-n 0` |
 | inline-snapshot | 2 | fastapi, pydantic | ✅ parallel (fastapi `-n auto`) |
 | langsmith | 2 | langchain, langgraph | ✅ parallel |
 | pytest-benchmark | 2 | langchain, pydantic | ⚠️ loaded only; auto-disables at `-n ≥ 2` |
+| pytest-django | 2 | django-allauth, pretix | ✅ parallel (pretix `-n auto`, django-allauth `-n 4`; [SQLite only](#what-pytest-djangos-evidence-covers)) |
 | pytest-run-parallel | 2 | markupsafe, pydantic | ✅ parallel (markupsafe `-n auto`) |
 | pytest-socket | 2 | langchain, urllib3 | ✅ parallel |
+| pytest-sugar | 2 | fastapi, pretix | ⚠️ loaded only; terminal plugin not painted at `-n ≥ 2` |
 | syrupy | 2 | langchain, langgraph | ✅ parallel |
 | Faker | 1 | pydantic | 🔶 `-n 0` only |
 | langchain-tests | 1 | langchain | ✅ parallel |
+| platformdirs | 1 | pretix | ✅ parallel |
 | pytest-aiohttp | 1 | aiohttp | ✅ parallel |
-| pytest-django | 1 | django-allauth | ✅ parallel (`-n 4`; [SQLite only](#what-pytest-djangos-evidence-covers)) |
 | pytest-examples | 1 | pydantic | 🔶 `-n 0` only |
 | pytest-httpbin | 1 | requests | ✅ parallel |
 | pytest-memray | 1 | urllib3 | ✅ parallel (`-n 4`) |
+| pytest-playwright | 1 | pretix | ⚠️ loaded only; pretix's browser tests fail in setup under both runners (they need `npm`, which the corpus doesn't install) |
 | pytest-pretty | 1 | pydantic | 🔶 `-n 0` only |
 | pytest-randomly | 1 | structlog | ✅ parallel (seed synced across workers) |
 | pytest-recording | 1 | langchain | ✅ parallel |
 | pytest-retry | 1 | langgraph | ✅ parallel (no xdist in the venv; [how](../concepts/xdist-hooks.md#numprocesses-visibility)) |
-| pytest-sugar | 1 | fastapi | ⚠️ loaded only; terminal plugin not painted at `-n ≥ 2` |
 | time-machine | 1 | structlog | ✅ parallel |
 | typeguard | 1 | tenacity | ✅ parallel |
 
@@ -107,18 +109,20 @@ in the matrix because their only corpus evidence is the `-n 0` pydantic run.
 
 ### What pytest-django's evidence covers
 
-django-allauth, the only corpus suite that loads pytest-django, configures
-SQLite `:memory:`. An in-memory database is private to each process anyway, so
-this run proves the plugin loads and passes under the pool, but it does **not**
-exercise the `test_<name>_gwN` database naming a server-backed database
-(Postgres, MySQL) relies on, which is why the matrix marks it `V*`. Verify
+django-allauth and pretix, the two corpus suites that load pytest-django, both
+test on SQLite (django-allauth configures `:memory:`; pretix defaults to the
+`sqlite3` backend, whose Django test database is in memory). An in-memory
+database is private to each process anyway, so these runs prove the plugin
+loads and passes under the pool, but they do **not** exercise the
+`test_<name>_gwN` database naming a server-backed database (Postgres, MySQL)
+relies on, which is why the matrix marks it `V*`. Verify
 that on your own suite, or with `rstest migrate-check`.
 
 ## How this table was produced
 
 For each prepared suite venv under `corpus/work/<suite>/venv`, enumerate the
 `pytest11` entry-point group and record the owning distribution. The two
-benchmark-only suites (sympy, scikit-learn) are not part of the 33-suite
+benchmark-only suites (sympy, scikit-learn) are not part of the 34-suite
 parity corpus and are left out. Regenerate after
 a `corpus/run.py --prepare` refresh; the inventory tracks whatever the pinned
 suites currently install.

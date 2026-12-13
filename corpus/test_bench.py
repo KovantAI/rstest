@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))  # bench imports its sibling `run`
 
 import json
+import subprocess
 
 import pytest
 from bench import _baseline_unusable, _parity_row, _render_sweep, _row_status, render
@@ -376,6 +377,34 @@ def test_diff_extra_from_healthy_module_is_unexplained(tmp_path):
     row = _parity_row(base, cand)
     assert row["parity_unexplained"] == 1
     assert _row_status(row, FLOOR) == "regression"
+
+
+def test_noisy_session_error_is_not_rstest_breaking_collection(tmp_path):
+    # aiohttp 2026-12-12: sockets leaked by its tests surface at session end as
+    # an ExceptionGroup of PytestUnraisableExceptionWarning. suites.toml marks
+    # that noisy; the bench gate used to count it as a collect error and fail
+    # with "rstest broke collection" on a 100%-parity run.
+    t = {"t.py::a": {"call": "passed"}}
+    err = "<session: ExceptionGroup>"
+    cand = tmp_path / "c.json"
+    cand.write_text(
+        json.dumps(
+            {
+                "tests": t,
+                "collect_errors": [err],
+                "collect_error_reprs": {
+                    err: "ExceptionGroup: multiple unraisable exception warnings\n"
+                    "pytest.PytestUnraisableExceptionWarning: Exception ignored in: <socket>"
+                },
+            }
+        )
+    )
+    base = _write_snap(tmp_path / "b.json", t)
+    row = _parity_row(base, str(cand), {"noisy_failures": NOISY})
+    assert row["candidate_collect_errors"] == 0
+    assert _row_status(row, FLOOR) == "ok"
+    # Without the suite's rule it is still a real session error.
+    assert _row_status(_parity_row(base, str(cand)), FLOOR) == "regression"
 
 
 # ---- sweep rendering: matched-n xdist column, ties are ties -----------------
@@ -769,7 +798,7 @@ def _run_main(tmp_path, monkeypatch, argv, runtime=None):
 
     class FakeSuite:
         def __init__(self, name, cfg, wheel, rstest_bin):
-            self.name, self.venv, self.dir = name, tmp_path / "venv", tmp_path
+            self.name, self.cfg, self.venv, self.dir = name, cfg, tmp_path / "venv", tmp_path
 
         def cwd(self):
             return tmp_path
@@ -920,3 +949,17 @@ def test_bench_refuses_a_venv_without_rstest_before_any_run(tmp_path, monkeypatc
         _run_main(tmp_path, monkeypatch, ["--only", "fastapi", "--sweep", ""], runtime=half)
     assert "fastapi: rstest is not installed" in str(exc.value)
     assert not (tmp_path / "bench.json").exists()
+
+
+def test_ci_bench_example_is_its_own_rootdir():
+    # examples/ci-bench/measure.py drops <example>/.rstest_cache for its cold
+    # runs. With no config of its own the rootdir was the repo, the cache lived
+    # in the repo root, and "cold" and "warm" measured the same thing.
+    example = Path(__file__).resolve().parent.parent / "examples" / "ci-bench"
+    out = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-p", "no:cacheprovider"],
+        cwd=example,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert f"rootdir: {example}\n" in out, out[:500]

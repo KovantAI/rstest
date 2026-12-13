@@ -1,0 +1,6 @@
+# Standalone config so this example is its own pytest rootdir: rstest then
+# keeps its duration cache in examples/ci-bench/.rstest_cache, which
+# measure.py deletes between cold runs. Without it the rootdir is the repo and
+# the "cold" runs reuse the repo-wide cache.
+[tool.pytest.ini_options]
+testpaths = ["tests"]

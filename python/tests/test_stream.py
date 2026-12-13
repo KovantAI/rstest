@@ -1833,6 +1833,35 @@ def test_fixture_times_cover_teardown_and_ride_with_declared_fixtures(tmp_path, 
     assert setups["sub/test_db.py::test_b"] == ["sub::db"]
 
 
+def test_declared_fixtures_follow_the_override_chain(tmp_path, monkeypatch):
+    # An override that requests its own name runs the overridden fixture too:
+    # both are declared, so an overridden autouse fixture keeps its users. An
+    # override that doesn't request it replaces it outright.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "conftest.py").write_text(
+        "import pytest\n@pytest.fixture(autouse=True)\ndef db():\n    return 'root'\n"
+    )
+    (tmp_path / "test_chain.py").write_text(
+        "import pytest\n"
+        "@pytest.fixture\n"
+        "def db(db):\n    return db + '!'\n"
+        "def test_a(db):\n    pass\n"
+    )
+    (tmp_path / "test_replace.py").write_text(
+        "import pytest\n@pytest.fixture\ndef db():\n    return 'own'\ndef test_b():\n    pass\n"
+    )
+    p = _plugin()
+    rc = pytest.main(["-q", "-p", "no:cacheprovider", str(tmp_path)], plugins=[p])
+    assert rc == 0
+    setups = {
+        payload["nodeid"]: payload.get("fixtures")
+        for kind, payload in p._conn.sent
+        if kind == "report" and payload["when"] == "setup"
+    }
+    assert setups["test_chain.py::test_a"] == ["test_chain.py::db", "db"]
+    assert setups["test_replace.py::test_b"] == ["test_replace.py::db"]
+
+
 def test_doctor_bookkeeping_stays_out_of_fixture_times(tmp_path, monkeypatch):
     # Under --doctor the worker fingerprints each function fixture's value:
     # that time is the doctor's, not the fixture's setup.

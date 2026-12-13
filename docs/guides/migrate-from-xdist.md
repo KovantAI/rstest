@@ -350,7 +350,7 @@ collection-order batches leave to one worker or start late: a *wait-bound*
 pattern. A CPU-bound suite that
 already spreads evenly has no such slack; both runners saturate your cores,
 neither exceeds them. Measured on an M4 Max (10 performance + 4 efficiency
-cores), sympy scales to 6.4x at `-n 10` and 6.9x at `-n 14`: expect gains
+cores), sympy scales to 6.3x at `-n 10` and 7.1x at `-n 14`: expect gains
 up to your performance-core count, then a flat or falling curve.
 
 **What's still worth it anyway** (beyond the improvements above):

@@ -42,26 +42,30 @@ reproducibility check, not a headline.
 ## Measured result
 
 Apple M4 Max (10 performance + 4 efficiency cores, 14 logical CPUs), 36 GB,
-macOS 26.6.1, AC power, 1-minute load 5.18 (sweep), 10.05 (memory) and 4.12
-(grid) at the start of each block, each block starting right after the
-previous one's 14-worker points (above the tool's 2.0 guard, so treat gaps
-inside a few percent as noise). CPython 3.13.13, pytest 9.2.0, pytest-xdist
-3.8.0, rstest 0.11.0 (commit `6a8c9e4`, the `v0.11.0` tag), 2026-11-10. Median of 5 runs after 1 untimed warm-up, min-max in
-parentheses; rstest warm. Every run: 100% per-test outcome parity with the
-serial pytest baseline.
+macOS 26.6.1, AC power, CPython 3.13.13, pytest 9.2.0, pytest-xdist 3.8.0.
+Median of 5 runs after 1 untimed warm-up, min-max in parentheses; rstest
+warm. Every run: 100% per-test outcome parity with the serial pytest baseline.
+
+- **Worker sweep:** rstest 0.14.0 (commit `4730283`, the 0.14.0 release),
+  2026-12-12, 1-minute load 2.89 at the start (above the tool's 2.0 guard, so
+  treat gaps inside a few percent as noise).
+- **Memory and BLAS grid:** rstest 0.11.0 (commit `6a8c9e4`, the `v0.11.0`
+  tag), 2026-11-10, load 10.05 (memory) and 4.12 (grid) at the start, each
+  block starting right after the previous one's 14-worker points. Not
+  re-measured since.
 
 ### Worker sweep
 
-pytest serial: 15.20 s (15.06-15.23).
+pytest serial: 15.12 s (15.05-15.14).
 
 | -n | rstest (s) | speedup | efficiency | xdist (s) | speedup | efficiency |
 |---|---|---|---|---|---|---|
-| 1 | 15.30 (15.16-15.32) | 0.99x | 99% | 15.42 (15.13-17.12) | 0.99x | 99% |
-| 2 | **7.88** (7.84-7.89) | 1.93x | 96% | 7.94 (7.93-7.98) | 1.91x | 96% |
-| 4 | 4.14 (4.12-4.18) | 3.67x | 92% | 4.19 (4.17-4.21) | 3.63x | 91% |
-| 8 | 2.27 (2.24-2.47) | 6.70x | 84% | 2.41 (2.39-2.41) | 6.31x | 79% |
-| 10 | **2.06** (2.06-2.07) | 7.38x | 74% | 2.18 (2.18-2.19) | 6.97x | 70% |
-| 14 | **1.82** (1.80-1.87) | 8.35x | 60% | 2.00 (2.00-2.01) | 7.60x | 54% |
+| 1 | 15.16 (15.12-15.20) | 1.00x | 100% | 15.25 (15.19-15.46) | 0.99x | 99% |
+| 2 | **7.89** (7.86-7.91) | 1.92x | 96% | 8.05 (8.01-8.08) | 1.88x | 94% |
+| 4 | **4.10** (4.09-4.12) | 3.69x | 92% | 4.31 (4.29-4.34) | 3.51x | 88% |
+| 8 | **2.22** (2.20-2.23) | 6.81x | 85% | 2.52 (2.52-2.53) | 6.00x | 75% |
+| 10 | **2.02** (2.01-2.03) | 7.49x | 75% | 2.32 (2.31-2.32) | 6.52x | 65% |
+| 14 | **1.78** (1.75-1.80) | 8.49x | 61% | 2.18 (2.16-2.22) | 6.94x | 50% |
 
 Commands: `python -m pytest -q tests` (serial), `python -m pytest -q -n N tests`
 (xdist), `rstest -n N -q tests`.
@@ -76,11 +80,14 @@ Reading it:
   about 0.25 s split unevenly past `-n 8` (at `-n 14` the busiest worker still
   runs 5 tests, a 1.25 s floor before any start-up cost). A longer suite of the
   same shape flattens later.
-- rstest is ahead of xdist at `-n 2`, `-n 10` and `-n 14` with no overlap in
-  the spreads: 1% at `-n 2`, 9% at `-n 14`. At `-n 1`, `-n 4` and `-n 8` the
-  spreads overlap. On a suite this short that gap is
-  mostly per-run overhead (worker start-up and dispatch), so expect it to
-  shrink as a share of wall time on longer suites.
+- rstest is ahead of xdist at every `-n` from 2 with no overlap in the
+  spreads: 2% at `-n 2`, rising to 18% at `-n 14`. At `-n 1` the spreads
+  overlap. On a suite this short that gap is mostly per-run overhead (worker
+  start-up and dispatch), so expect it to shrink as a share of wall time on
+  longer suites. Against the 0.11.0 run, rstest's walls are within 3% at
+  every `-n`, while xdist's are 1-9% slower from `-n 2` on with the same
+  pytest-xdist (2.00 s to 2.18 s at `-n 14`), so part of the wider gap is day-to-day
+  variation on xdist's side.
 
 ### Memory
 
