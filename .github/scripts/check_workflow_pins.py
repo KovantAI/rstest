@@ -134,6 +134,8 @@ def check_release_signing(path: Path) -> list[str]:
     errors = []
     if not re.search(r"gh release create[^\n]*(\\\n[^\n]*)*\.sigstore\.json", text):
         errors.append(f"{path}: GitHub release does not attach a .sigstore.json bundle")
+    if not re.search(r"gh release create[^\n]*(\\\n[^\n]*)*\.intoto\.jsonl", text):
+        errors.append(f"{path}: GitHub release does not attach an .intoto.jsonl provenance file")
     publishes = text.count("pypa/gh-action-pypi-publish@")
     if text.count("attestations: true") < publishes:
         errors.append(f"{path}: a PyPI publish step lacks `attestations: true`")
