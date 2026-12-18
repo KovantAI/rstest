@@ -75,14 +75,19 @@ pytest-timeout, are Unix-only for the same reason.
 
 ### Ctrl+C and cancelled jobs { #interrupts }
 
-On Unix, the first SIGINT or SIGTERM during a run stops the workers, names
-the test each was running, reports it failed, and still writes the summary,
-the [replay journal](replay.md) and any `--junitxml` / `--report-json`.
-rstest installs no such handler on Windows: Ctrl+C or a CI job cancellation
-ends a parallel run at once, with no summary, journal or reports. In `--watch`,
-`q` + Enter between runs is the clean way to quit (exit 0). In CI, keep your
-`--timeout` / `--worker-timeout` well under the job limit so a hang ends the
-run on its own terms rather than by cancellation.
+The first Ctrl+C or Ctrl+Break during a run (SIGINT or SIGTERM on Unix)
+stops the workers, names the test each was running, reports it failed, and
+still writes the summary, the [replay journal](replay.md) and any
+`--junitxml` / `--report-json`. A CI job cancellation sends the same keys, so
+a cancelled Windows job keeps its artifacts too. A second Ctrl+C exits at
+once. In `--watch`, `q` + Enter between runs is the clean way to quit (exit
+0). To stop a hung run before the job limit cancels it, set
+[`--deadline`](../reference/cli.md#-deadline-duration) a few minutes under it.
+
+With `-n 0`, the pytest session shares the console and gets the Ctrl+C
+itself. When `--deadline` passes there, rstest ends the session at once
+(Windows has no SIGINT to send it), so pytest prints no summary of its own;
+the reports still hold every test it finished.
 
 ### Crash messages { #crashes }
 
@@ -180,10 +185,10 @@ which works in bash, PowerShell and cmd.exe alike. In your own steps,
 `--python .venv/bin/python` becomes `--python .venv\Scripts\python.exe`
 (or just `--python .venv`, which works on both).
 
-**Hangs.** Because a cancelled run writes nothing on Windows
-([above](#interrupts)), set `--worker-timeout` comfortably below the job's
-`timeout-minutes:` so a hung test fails the run and the journal and JUnit
-still get written.
+**Hangs.** Set `--deadline` a few minutes below the job's `timeout-minutes:`
+so a hung run stops itself and the journal and JUnit still get written
+([above](#interrupts)). A cancellation is salvaged too, but the runner kills
+the job a few seconds after its Ctrl+C, so a large report may not finish.
 
 **Shared files in tests.** Appends from several processes to one file are
 not atomic on Windows and can drop lines; rstest's own gate writes

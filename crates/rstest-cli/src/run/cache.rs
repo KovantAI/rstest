@@ -68,7 +68,7 @@ pub(super) fn resolve_retention_policy(
 }
 
 /// Parse a duration: a bare integer is seconds; a trailing `s`/`m`/`h`/`d`/`w`
-/// scales it. Used by `cache-compact --max-age`.
+/// scales it. Used by `cache-compact --max-age` and `--deadline`.
 pub(super) fn parse_duration_secs(s: &str) -> Result<u64> {
     let s = s.trim();
     let split = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());

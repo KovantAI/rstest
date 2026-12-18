@@ -69,6 +69,7 @@ means none.
 | [`--auto-quarantine-max PCT`](#-auto-quarantine-max-pct) | ceiling on auto-quarantined failures per run | 5 | `auto-quarantine-max` | |
 | [`--timeout SECS`](#-timeout-secs) | per-test call-phase deadline | none | | |
 | [`--worker-timeout SECS`](#-worker-timeout-secs) | fixed per-test hang backstop | none (per-test watchdog when a test has a timeout) | `worker-timeout` | |
+| [`--deadline DURATION`](#-deadline-duration) | stop the whole run and write its reports | none | | |
 | [`--durations-regress RATIO`](#-durations-regress-ratio) | fail on per-test duration regressions | off | | |
 | [`--require-baseline`](#-require-baseline) | missing duration baseline is an error | off | | |
 | [`--cache-remote URL`](#-cache-remote-urldir-cache-pull-cache-push) | shared cache location | none | | `RSTEST_CACHE_REMOTE` |
@@ -678,6 +679,25 @@ Without it, only tests with a timeout get the per-test
 It replaces those per-test limits, so set it above your longest
 `@pytest.mark.timeout`. Hangs **outside** a test (collection, session config)
 are not covered. Config `[tool.rstest] worker-timeout` (whole seconds).
+
+### `--deadline <DURATION>`
+
+Whole-run deadline, counted from rstest's start: `90s`, `25m`, `1h` (a bare
+number is seconds). When it passes, rstest stops the run the way a first
+Ctrl+C does: it names each test still running, reports it failed, then writes
+the summary, the [replay journal](../guides/replay.md) and any `--junitxml` /
+`--report-json`, and exits **2**. Set it a few minutes under your CI job's
+limit, so a hang the per-test limits miss still ends with its artifacts
+instead of a cancelled job with nothing written:
+
+```bash
+rstest --deadline 25m --junitxml junit.xml   # job timeout-minutes: 30
+```
+
+With `-n 0` the pytest session gets a SIGINT and prints its own
+KeyboardInterrupt summary; a session that has not stopped 10 s later (a test
+stuck outside Python) is killed. On Windows the session is ended at once.
+Not with `--watch`.
 
 ## Durations and regression gates
 

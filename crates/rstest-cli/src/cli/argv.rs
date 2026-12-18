@@ -405,6 +405,7 @@ pub(super) const VALUE_FLAGS: &[&str] = &[
     "--cov-diff-json",
     "--worker-timeout",
     "--timeout",
+    "--deadline",
     "--reruns",
     "--doctor-json",
     "--quarantine",
