@@ -50,7 +50,7 @@ pub fn watch_loop(cli: &Cli, base_args: &[String]) -> Result<()> {
     }
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(event) = res {
-            for path in event.paths {
+            for path in changed_paths(event) {
                 let _ = tx.send(Event::Changed(path));
             }
         }
@@ -114,6 +114,17 @@ pub fn watch_loop(cli: &Cli, base_args: &[String]) -> Result<()> {
         crate::scheduling::worker::drop_stale_template();
         status = execute(cli, &args)?;
     }
+}
+
+/// The paths a watcher event changed. Access events (inotify `IN_OPEN` /
+/// `IN_CLOSE_*`, on by default in notify 9) are reads, not edits: pytest or a
+/// worker opening `pyproject.toml` after the stale drain would otherwise
+/// trigger a spurious full rerun.
+fn changed_paths(event: notify::Event) -> Vec<PathBuf> {
+    if event.kind.is_access() {
+        return Vec::new();
+    }
+    event.paths
 }
 
 /// `--watch` keeps a warm template for the session by default on Unix
