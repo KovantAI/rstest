@@ -10,7 +10,7 @@ import sys
 import time
 import warnings
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from rstest_worker._internal import stream
@@ -24,6 +24,8 @@ class FakeConn:
 
     def send(self, kind: str, payload: Any) -> None:
         self.sent.append((kind, payload))
+
+    hold = send
 
 
 def _plugin() -> StreamPlugin:
@@ -1132,7 +1134,7 @@ def test_logreport_attaches_cpu_on_call(monkeypatch):
 def _drive_runtest_call(p, item):
     # Drive the wrapper=True generator: advance to the yield, then resume so its
     # `finally` (cpu recording) runs.
-    gen = p.pytest_runtest_call(item)
+    gen = p._per_test.pytest_runtest_call(item)
     next(gen)
     with contextlib.suppress(StopIteration):
         gen.send(None)
@@ -1335,7 +1337,7 @@ def test_setup_and_teardown_reports_carry_phase_cpu(monkeypatch):
     monkeypatch.setattr(stream, "_cpu_now", lambda: next(clock))
     p = _plugin()
     p._measure_cpu = True
-    p.pytest_runtest_logstart("t.py::a", ("t.py", 1, "a"))  # mark 10.0
+    p._per_test.pytest_runtest_logstart("t.py::a", ("t.py", 1, "a"))  # mark 10.0
     p.pytest_runtest_logreport(mk_report("setup", "passed"))  # 0.25, mark 10.3
     p._cpu["t.py::a"] = 0.01
     p.pytest_runtest_logreport(mk_report("call", "passed"))  # call keeps its own, mark 10.3
@@ -1347,7 +1349,7 @@ def test_setup_and_teardown_reports_carry_phase_cpu(monkeypatch):
 def test_no_phase_cpu_when_not_measured():
     p = _plugin()
     p._measure_cpu = False
-    p.pytest_runtest_logstart("t.py::a", ("t.py", 1, "a"))
+    p._per_test.pytest_runtest_logstart("t.py::a", ("t.py", 1, "a"))
     p.pytest_runtest_logreport(mk_report("setup", "passed"))
     p.pytest_runtest_logreport(mk_report("teardown", "passed"))
     assert all("cpu" not in pl for kind, pl in p._conn.sent if kind == "report")
@@ -1969,6 +1971,8 @@ class _Conn:
     def send(self, kind, payload):
         self.sent.append((kind, payload))
 
+    hold = send
+
 
 def _timed_report(start, stop):
     return SimpleNamespace(
@@ -2006,3 +2010,121 @@ def test_report_payload_carries_phase_bounds_only_on_a_live_stream(
         assert payload["stop"] == pytest.approx(payload["start"] + 0.019, abs=1e-6)
     else:
         assert "start" not in payload and "stop" not in payload
+
+
+# ── per-test cost: batched writes, lean reports, droppable hooks ────────────
+
+
+class _SplitConn:
+    """Records sent and held frames apart, to tell what was written at once."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, Any]] = []
+        self.held: list[tuple[str, Any]] = []
+
+    def send(self, kind: str, payload: Any) -> None:
+        self.sent.append((kind, payload))
+
+    def hold(self, kind: str, payload: Any) -> None:
+        self.held.append((kind, payload))
+
+
+def test_connection_writes_held_frames_with_the_next_send_in_order():
+    from rstest_worker._internal import mpack
+    from rstest_worker._internal.protocol import Connection
+
+    r, w = os.pipe()
+    try:
+        conn = Connection(-1, w)
+        conn.hold("report", {"n": 1})
+        conn.hold("report", {"n": 2})
+        assert not _readable(r)  # nothing written yet
+        conn.send("item_done", {"index": 0})
+        data = os.read(r, 65536)
+    finally:
+        os.close(r)
+        os.close(w)
+    unpacker = mpack.Unpacker()
+    unpacker.feed(data)
+    frames = [cast("dict[str, Any]", m) for m in unpacker]
+    assert [f["kind"] for f in frames] == ["report", "report", "item_done"]
+
+
+def _readable(fd: int) -> bool:
+    import select
+
+    return bool(select.select([fd], [], [], 0)[0])
+
+
+def test_passed_setup_and_teardown_reports_are_lean_and_held():
+    p = StreamPlugin(_SplitConn())
+    p._uses["t.py::a"] = ["t.py::fx"]
+    p.pytest_runtest_logreport(mk_report("setup", "passed"))
+    p.pytest_runtest_logreport(mk_report("teardown", "passed"))
+    assert p._conn.sent == []
+    (_, setup), (_, teardown) = p._conn.held
+    assert setup == {
+        "nodeid": "t.py::a",
+        "when": "setup",
+        "outcome": "passed",
+        "duration": 0.0,
+        "longrepr": None,
+        "wasxfail": False,
+        "fixtures": ["t.py::fx"],
+    }
+    assert set(teardown) == {"nodeid", "when", "outcome", "duration", "longrepr", "wasxfail"}
+
+
+def test_a_failed_report_goes_out_at_once_and_a_passed_call_is_held():
+    p = StreamPlugin(_SplitConn())
+    p.pytest_runtest_logreport(mk_report("call", "passed"))
+    assert [k for k, _ in p._conn.held] == ["report"]
+    assert p._conn.held[0][1]["lineno"] == 1  # the full payload
+    p.pytest_runtest_logreport(mk_report("call", "failed", failed=True, longreprtext="boom"))
+    assert [k for k, _ in p._conn.sent] == ["report"]
+
+
+def test_live_stream_sends_every_report_at_once(monkeypatch):
+    monkeypatch.setenv("RSTEST_STREAM_OUTPUT", "1")
+    p = StreamPlugin(_SplitConn())
+    p.pytest_runtest_logreport(mk_report("setup", "passed"))
+    p.pytest_runtest_logreport(mk_report("call", "passed"))
+    assert p._conn.held == []
+    assert len(p._conn.sent) == 2
+
+
+def _session_with(items):
+    unregistered = []
+    pm = SimpleNamespace(unregister=unregistered.append)
+    return SimpleNamespace(items=items, config=SimpleNamespace(pluginmanager=pm)), unregistered
+
+
+def test_per_test_hooks_are_dropped_when_no_feature_needs_them(monkeypatch):
+    monkeypatch.delenv("RSTEST_TIMEOUT", raising=False)
+    monkeypatch.setattr(stream.inputs, "TRACKER", None)
+    p = _plugin()
+    session, gone = _session_with([SimpleNamespace(keywords={"a": 1})])
+    p._per_test.pytest_collection_finish(session)
+    assert gone == [p._per_test]
+
+
+def test_per_test_hooks_stay_for_a_timeout_marker_a_global_timeout_or_lazy(monkeypatch):
+    monkeypatch.delenv("RSTEST_TIMEOUT", raising=False)
+    monkeypatch.setattr(stream.inputs, "TRACKER", None)
+    p = _plugin()
+    session, gone = _session_with([SimpleNamespace(keywords={"timeout": 1})])
+    p._per_test.pytest_collection_finish(session)
+    assert gone == []
+
+    monkeypatch.setenv("RSTEST_TIMEOUT", "5")
+    p = _plugin()
+    session, gone = _session_with([SimpleNamespace(keywords={})])
+    p._per_test.pytest_collection_finish(session)
+    assert gone == []
+
+    monkeypatch.delenv("RSTEST_TIMEOUT")
+    p = _plugin()
+    p._prune_per_test = False  # a lazy session collects file by file
+    session, gone = _session_with([SimpleNamespace(keywords={})])
+    p._per_test.pytest_collection_finish(session)
+    assert gone == []

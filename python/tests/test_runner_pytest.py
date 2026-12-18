@@ -16,6 +16,8 @@ class FakeConn:
     def send(self, kind: str, payload: Any) -> None:
         self.sent.append((kind, payload))
 
+    hold = send
+
 
 def _capture_main(monkeypatch):
     captured: dict[str, Any] = {}

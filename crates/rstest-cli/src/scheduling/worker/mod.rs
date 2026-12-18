@@ -73,7 +73,41 @@ const ABANDON_POLL_MS: libc::c_int = 200;
 
 impl<R: Read> Read for LimitedReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        #[cfg(unix)]
+        let allowed = self.budget.load(Ordering::Relaxed);
+        if allowed == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "worker event exceeds RSTEST_MAX_MESSAGE_BYTES cap",
+            ));
+        }
+        let cap = buf.len().min(allowed);
+        loop {
+            // Read first; wait only when the pipe is empty. On unix the pipe is
+            // non-blocking (see `EventReader::new`), so a busy worker's events
+            // cost one read each instead of a poll and a read.
+            match self.inner.read(&mut buf[..cap]) {
+                Ok(n) => {
+                    self.budget.fetch_sub(n, Ordering::Relaxed);
+                    return Ok(n);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    if !self.wait_readable()? {
+                        return Ok(0);
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
+impl<R> LimitedReader<R> {
+    /// Block until the pipe has data, EOF or an error (true), or until the
+    /// worker is abandoned with its pipe still empty (false: the caller reads
+    /// that as EOF, see [`LimitedReader::abandon`]).
+    #[cfg(unix)]
+    fn wait_readable(&self) -> io::Result<bool> {
         if let Some((fd, abandoned)) = &self.abandon {
             loop {
                 let mut pfd = libc::pollfd {
@@ -92,21 +126,17 @@ impl<R: Read> Read for LimitedReader<R> {
                         return Err(e);
                     }
                 } else if abandoned.load(Ordering::Relaxed) {
-                    return Ok(0);
+                    return Ok(false);
                 }
             }
         }
-        let allowed = self.budget.load(Ordering::Relaxed);
-        if allowed == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "worker event exceeds RSTEST_MAX_MESSAGE_BYTES cap",
-            ));
-        }
-        let cap = buf.len().min(allowed);
-        let n = self.inner.read(&mut buf[..cap])?;
-        self.budget.fetch_sub(n, Ordering::Relaxed);
-        Ok(n)
+        Ok(true)
+    }
+
+    /// Off unix the pipe stays blocking, so a read never returns `WouldBlock`.
+    #[cfg(not(unix))]
+    fn wait_readable(&self) -> io::Result<bool> {
+        Ok(true)
     }
 }
 
@@ -161,7 +191,20 @@ impl EventReader {
         let cap = max_message_bytes();
         let budget = Arc::new(AtomicUsize::new(cap));
         #[cfg(unix)]
-        let abandon = Some((std::os::fd::AsRawFd::as_raw_fd(&evt_r), abandoned));
+        let abandon = {
+            let fd = std::os::fd::AsRawFd::as_raw_fd(&evt_r);
+            // Non-blocking, so `LimitedReader::read` tries the read first and
+            // polls only on an empty pipe. Our end only: the worker's write end
+            // is a separate open file and stays blocking.
+            // SAFETY: fcntl on a valid fd we own.
+            unsafe {
+                let flags = libc::fcntl(fd, libc::F_GETFL);
+                if flags >= 0 {
+                    libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+                }
+            }
+            Some((fd, abandoned))
+        };
         #[cfg(not(unix))]
         let _ = abandoned;
         let reader = LimitedReader {
@@ -910,6 +953,41 @@ mod tests {
             .expect("reader still blocked after abandon");
         assert_eq!(err, "its event pipe closed (the process exited)");
         drop(pipe.write); // held open until here, as the leftover process would
+    }
+
+    /// The read end is non-blocking: an empty pipe waits (no busy loop, no
+    /// spurious EOF) until the worker writes, and frames batched into one
+    /// write (a test's reports and its `item_done`) decode one by one.
+    #[cfg(unix)]
+    #[test]
+    fn a_nonblocking_reader_waits_for_data_and_splits_batched_frames() {
+        use std::io::Write;
+        let pipe = transport::pipe().expect("pipe");
+        let mut reader = EventReader::new(
+            transport::into_file(pipe.read.into_raw()),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let mut w = transport::into_file(pipe.write.into_raw());
+        let frame = |i: u64| {
+            rmp_serde::to_vec_named(
+                &serde_json::json!({"kind": "item_done", "payload": {"index": i}}),
+            )
+            .unwrap()
+        };
+        let batch = [frame(1), frame(2)].concat();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            w.write_all(&batch).unwrap();
+            w
+        });
+        for want in [1, 2] {
+            match reader.recv().expect("event") {
+                proto::Event::ItemDone { index } => assert_eq!(index, want),
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        drop(writer.join().unwrap()); // EOF at a frame boundary: the worker left
+        assert!(reader.recv().is_err());
     }
 
     /// A worker that dies at startup (here: a fake interpreter that prints an
