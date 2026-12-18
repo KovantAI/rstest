@@ -92,6 +92,7 @@ pub(super) fn run_collect_discovery(
         reruns: false,
         quarantine: None,
         network: None,
+        shared_fixtures: Vec::new(),
     };
     let mut w = worker::Worker::spawn_with_io(python, None, worker::Stdio::Null, &env)?;
     // Item-dispatch session: its `pytest_collection_finish` emits the

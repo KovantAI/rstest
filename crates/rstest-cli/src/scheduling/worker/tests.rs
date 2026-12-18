@@ -348,6 +348,30 @@ fn network_guard_env_reaches_the_worker() {
 }
 
 #[test]
+fn shared_fixtures_env_reaches_the_worker() {
+    let env_of = |names: Vec<String>| {
+        let mut cmd = Command::new("true");
+        super::env::apply_shared_fixtures_env(
+            &mut cmd,
+            &WorkerEnv {
+                shared_fixtures: names,
+                ..base_env()
+            },
+        );
+        cmd.get_envs()
+            .find(|(k, _)| *k == "RSTEST_SHARED_FIXTURES")
+            .map(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
+    };
+    // Removed when empty: the fork-pool zygote does not clear INTERNAL_ENV.
+    assert_eq!(env_of(Vec::new()), Some(None));
+    assert_eq!(
+        env_of(vec!["stack".into(), "broker".into()]),
+        Some(Some("stack\nbroker".into()))
+    );
+    assert!(super::env::INTERNAL_ENV.contains(&"RSTEST_SHARED_FIXTURES"));
+}
+
+#[test]
 fn every_internal_env_var_is_documented() {
     // RSTEST_AUTO_QUARANTINE{,_MAX} shipped with environment.md crediting
     // their payload to RSTEST_QUARANTINE. Every variable rstest sets on a
@@ -384,6 +408,7 @@ pub(super) fn base_env() -> WorkerEnv {
         reruns: false,
         quarantine: None,
         network: None,
+        shared_fixtures: Vec::new(),
     }
 }
 
@@ -764,6 +789,7 @@ fn kill_then_wait_reaps_the_worker_child() {
             reruns: false,
             quarantine: None,
             network: None,
+            shared_fixtures: Vec::new(),
         };
         // A freshly spawned worker blocks on its first command: alive, and never
         // sent anything — the decode-error/respawn precondition (child still
@@ -813,6 +839,7 @@ fn fork_prewarm_pool_spawns_distinct_live_workers_and_reaps_clean() {
             reruns: false,
             quarantine: None,
             network: None,
+            shared_fixtures: Vec::new(),
         };
         let n = 3;
         let workers = Worker::spawn_pool(python, n, &env, true).expect("fork-prewarm pool");
@@ -870,6 +897,7 @@ fn reap_forgets_pid_of_exited_forked_worker() {
             reruns: false,
             quarantine: None,
             network: None,
+            shared_fixtures: Vec::new(),
         };
         let mut workers = Worker::spawn_pool(python, 1, &env, true).expect("fork-prewarm pool");
         let mut worker = workers.pop().expect("one forked worker");

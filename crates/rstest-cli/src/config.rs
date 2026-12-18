@@ -595,6 +595,8 @@ pub struct RstestSettings {
     /// Hostnames and CIDRs the doctor's network report leaves out, beyond
     /// loopback.
     pub network_allow: Option<Vec<String>>,
+    /// Session fixtures set up once per run and shared by every worker.
+    pub shared_fixtures: Option<Vec<String>>,
     /// `--fail-on-leak`, for runs that don't pass the flag.
     pub fail_on_leak: Option<bool>,
     /// A stale `@pytest.mark.xleak` (the test leaked nothing) fails the leak
@@ -620,6 +622,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "auto-quarantine",
     "auto-quarantine-max",
     "network-allow",
+    "shared-fixtures",
     "fail-on-leak",
     "xleak-strict",
     "xleak",
@@ -775,6 +778,16 @@ pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
                         .collect(),
                 ),
                 Some(v) => check.invalid("network-allow", v, "a list of hostnames or CIDRs"),
+            },
+            shared_fixtures: match tool.get("shared-fixtures") {
+                None => None,
+                Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
+                    items
+                        .iter()
+                        .filter_map(|i| i.as_str().map(String::from))
+                        .collect(),
+                ),
+                Some(v) => check.invalid("shared-fixtures", v, "a list of fixture names"),
             },
             fail_on_leak: match tool.get("fail-on-leak") {
                 None => None,

@@ -1,0 +1,278 @@
+"""`[tool.rstest] shared-fixtures`: one session fixture for the whole run.
+
+A session fixture normally runs once per worker. A fixture named in
+`shared-fixtures` runs once per run instead: the first worker to need it sets
+it up and publishes its value (pickled) in the run's scratch directory; every
+other worker loads that value. The worker that set it up tears it down, after
+every worker using the value has let it go. No controller process is needed:
+the workers coordinate through file locks, which the OS releases when a
+process dies, so a crashed worker never holds the others up.
+
+Per fixture, in `<scratch>/shared-<run uid>/<name>-<hash of its baseid>/`:
+
+- `lock`: the mutex around setup, publishing, joining and teardown.
+- `value`: the published `(ok, value_or_error, owner)` tuple.
+- `users/<worker>-<pid>`: one file per worker using the value, locked for as
+  long as it uses it. The owner tears down when none is locked: at its own
+  session end if it is the last, else when its process exits (the
+  orchestrator shuts workers down only once every session has ended).
+
+An `@pytest.mark.isolated` test runs in a forked child; a shared fixture it is
+the first to need is set up there as a plain session fixture, like any other
+session fixture first used by an isolated test.
+"""
+
+from __future__ import annotations
+
+import atexit
+import contextlib
+import hashlib
+import inspect
+import os
+import pickle
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ENV = "RSTEST_SHARED_FIXTURES"
+_POLL = 0.1
+
+
+def _lock(fd: int, block: bool = True) -> bool:
+    """Take an exclusive lock on `fd`'s file; False if `block` is off and
+    another process holds it. The OS drops it when the holder dies."""
+    if os.name == "nt":
+        import msvcrt
+
+        while True:
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                return True
+            except OSError:
+                if not block:
+                    return False
+                time.sleep(_POLL)
+    import fcntl
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | (0 if block else fcntl.LOCK_NB))
+    except BlockingIOError:
+        return False
+    return True
+
+
+def _release(fd: int) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        with contextlib.suppress(OSError):
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    os.close(fd)
+
+
+def _open_locked(path: Path) -> int:
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    _lock(fd)
+    return fd
+
+
+@contextlib.contextmanager
+def _mutex(path: Path):
+    fd = _open_locked(path)
+    try:
+        yield
+    finally:
+        _release(fd)
+
+
+def _live_users(users: Path) -> bool:
+    """Whether any worker still holds its user file; stale ones (their
+    worker died) are removed."""
+    live = False
+    for path in users.iterdir() if users.is_dir() else ():
+        try:
+            fd = os.open(path, os.O_RDWR)
+        except FileNotFoundError:
+            continue
+        if _lock(fd, block=False):
+            _release(fd)
+            with contextlib.suppress(OSError):
+                path.unlink()
+        else:
+            os.close(fd)
+            live = True
+    return live
+
+
+def _publish(path: Path, blob: bytes) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(blob)
+    os.replace(tmp, path)
+
+
+def _outcome(exc: BaseException) -> str | None:
+    """The outcome, `skip` or `xfail`, when setup raised one, for the other workers
+    to raise too (pytest's outcome classes do not pickle: their `__module__`
+    is `builtins`); None for anything else."""
+    if isinstance(exc, pytest.skip.Exception):
+        return "skip"
+    if isinstance(exc, pytest.xfail.Exception):
+        return "xfail"
+    return None
+
+
+def _teardown(func: Any, it: Any) -> None:
+    if it is not None:
+        from _pytest.fixtures import _teardown_yield_fixture
+
+        _teardown_yield_fixture(func, it)
+
+
+def _retire(home: Path, func: Any, it: Any) -> bool:
+    """Tear the fixture down unless a worker still uses it; False if one
+    does. Under the mutex, so a late worker either joins before this or sets
+    up afresh after it."""
+    if not home.is_dir():  # the run's scratch directory is already gone
+        _teardown(func, it)
+        return True
+    with _mutex(home / "lock"):
+        if _live_users(home / "users"):
+            return False
+        (home / "value").unlink(missing_ok=True)
+        _teardown(func, it)
+        return True
+
+
+def _retire_when_free(home: Path, func: Any, it: Any) -> None:
+    """At worker exit: by then the orchestrator has ended every session, so
+    the users are letting go (a dead one's lock is already released)."""
+    while not _retire(home, func, it):
+        time.sleep(_POLL)
+
+
+def shared_fixture(func: Any, name: str, home: Path, worker: str, pid: int) -> Any:
+    """`func` (a session fixture's function) wrapped to run once per run."""
+    is_gen = inspect.isgeneratorfunction(func)
+
+    def shared(**kwargs: Any) -> Any:
+        if os.getpid() != pid:
+            # A forked isolated test's child: a plain session fixture there.
+            if is_gen:
+                yield from func(**kwargs)
+            else:
+                yield func(**kwargs)
+            return
+        # pickle.loads below reads only what this run's workers wrote: the
+        # directory is private (0700) under the run's unguessable uid.
+        home.parent.mkdir(mode=0o700, exist_ok=True)
+        home.mkdir(mode=0o700, exist_ok=True)
+        lock, value_file, users = home / "lock", home / "value", home / "users"
+        it = None
+        user_fd = None
+        with _mutex(lock):
+            if value_file.exists():
+                ok, value, owner = pickle.loads(value_file.read_bytes())
+                if ok:
+                    users.mkdir(exist_ok=True)
+                    user_path = users / f"{worker}-{os.getpid()}"
+                    user_fd = _open_locked(user_path)
+            else:
+                owner = worker
+                try:
+                    if is_gen:
+                        it = func(**kwargs)
+                        try:
+                            value = next(it)
+                        except StopIteration:
+                            raise ValueError(f"{name} did not yield a value") from None
+                    else:
+                        value = func(**kwargs)
+                except BaseException as exc:
+                    error = (_outcome(exc), f"{type(exc).__name__}: {exc}")
+                    _publish(value_file, pickle.dumps((False, error, worker)))
+                    raise
+                try:
+                    blob = pickle.dumps((True, value, worker))
+                except Exception as exc:
+                    msg = (
+                        f"shared fixture {name!r} returned a value pickle cannot "
+                        f"serialize, so it cannot be shared across workers: {exc}"
+                    )
+                    _publish(value_file, pickle.dumps((False, (None, msg), worker)))
+                    _teardown(func, it)
+                    pytest.fail(msg, pytrace=False)
+                _publish(value_file, blob)
+                ok = True
+        if not ok:
+            outcome, text = value
+            if outcome == "skip":
+                pytest.skip(text.split(": ", 1)[-1])
+            if outcome == "xfail":
+                pytest.xfail(text.split(": ", 1)[-1])
+            pytest.fail(
+                f"shared fixture {name!r} failed to set up on {owner}: {text}", pytrace=False
+            )
+        if user_fd is not None:
+            try:
+                yield value
+            finally:
+                _release(user_fd)
+                with contextlib.suppress(OSError):
+                    user_path.unlink()
+            return
+        try:
+            yield value
+        finally:
+            # Owner: tear down now if nobody else uses it. Otherwise at exit:
+            # waiting here would keep this session from ending, and the serial
+            # phase waits for every other session to end first, while its
+            # worker may be one of the users.
+            if not _retire(home, func, it):
+                atexit.register(_retire_when_free, home, func, it)
+
+    shared._rstest_shared = True  # ty: ignore[unresolved-attribute]
+    return shared
+
+
+class SharedFixtures:
+    """Wraps each `shared-fixtures` fixture's function on its first setup in
+    this worker (lazy collection files conftest fixtures late)."""
+
+    def __init__(self, names: set[str], root: Path, worker: str) -> None:
+        self._names = names
+        self._root = root
+        self._worker = worker
+        self._pid = os.getpid()
+
+    @classmethod
+    def from_env(cls, worker: str) -> SharedFixtures | None:
+        names = {n for n in os.environ.get(ENV, "").splitlines() if n.strip()}
+        basetemp = os.environ.get("RSTEST_BASETEMP")
+        if not names or not basetemp:
+            return None
+        uid = os.environ.get("RSTEST_RUN_UID", "")
+        return cls(names, Path(basetemp) / f"shared-{uid}", worker)
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_fixture_setup(self, fixturedef, request):
+        name = fixturedef.argname
+        if name not in self._names or getattr(fixturedef.func, "_rstest_shared", False):
+            return None
+        problem = None
+        if fixturedef.scope != "session":
+            problem = f"is {fixturedef.scope}-scoped; only session fixtures can be shared"
+        elif fixturedef.params is not None:
+            problem = "is parametrized; a shared fixture has one value per run"
+        elif inspect.iscoroutinefunction(fixturedef.func) or inspect.isasyncgenfunction(
+            fixturedef.func
+        ):
+            problem = "is async; shared fixtures must be sync"
+        if problem:
+            pytest.fail(f"[tool.rstest] shared-fixtures: fixture {name!r} {problem}", pytrace=False)
+        digest = hashlib.sha1(fixturedef.baseid.encode()).hexdigest()[:10]
+        fixturedef.func = shared_fixture(
+            fixturedef.func, name, self._root / f"{name}-{digest}", self._worker, self._pid
+        )
+        return None

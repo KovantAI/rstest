@@ -78,15 +78,15 @@ plugin's category, not yet runtime-verified.
 | 48 | pytest-ordering | 2.8M | ⚠️ Caveat | V | Same as pytest-order: `@mark.run(order=N)` honored at `-n 0` (e2e gate); not gated under the pool, where order isn't guaranteed. |
 | 49 | pytest-snapshot | 2.6M | ✅ Works | V | Asserts parallel-safe; update at `-n 0`, assert under the pool (e2e gate). |
 | 50 | pytest-retry | 2.6M | ✅ Works | V | [Each worker runs its own report server](../concepts/xdist-hooks.md#numprocesses-visibility), with or without pytest-xdist (e2e gate, langgraph corpus). Native reruns also available. |
-| 51 | pytest-docker | 2.4M | ⚠️ Caveat | i | Session docker-compose fixture → one stack **per worker**. Fine if the service is per-worker; for a single shared stack use `--dist loadgroup` or `-n 0`. |
+| 51 | pytest-docker | 2.4M | ⚠️ Caveat | i | Session docker-compose fixture → one stack **per worker**. Fine if the service is per-worker; for one stack per run list it in [`shared-fixtures`](../guides/parallel-safety.md#share-one-session-fixture-across-workers) (its value must pickle). |
 | 52 | pytest-vcr | 2.3M | ✅ Works | i | Per-test VCR cassette files; record/replay parallel-safe (same class as pytest-recording #32). |
 | 53 | pytest-lazy-fixtures | 2.2M | ➖ N/A | i | Resolves fixture *values* inside `parametrize`; no parallel interaction. |
 | 54 | pytest-flakefinder | 2.1M | ✅ Works | i | Multiplies each item N× at collection; the copies distribute across workers like any parametrization. |
 | 55 | pytest-profiling | 1.9M | 🔶 `-n 0` | i | Per-test `.prof` files written per worker; the combined svg/call graph + summary are terminal/aggregate: read at `-n 0`. |
-| 56 | pytest-celery | 1.9M | ⚠️ Caveat | i | Broker/worker fixtures (often Docker-backed); one broker per worker, or `-n 0` for a shared broker. |
+| 56 | pytest-celery | 1.9M | ⚠️ Caveat | i | Broker/worker fixtures (often Docker-backed); one broker per worker, or a session broker fixture in [`shared-fixtures`](../guides/parallel-safety.md#share-one-session-fixture-across-workers) (its value must pickle). |
 | 57 | pytest-watcher | 1.8M | 🟦 Native | i | External file-watch rerun wrapper around the pytest process; rstest has native watch (`rstest --watch`). |
 | 58 | pytest-datadir | 1.8M | ✅ Works | i | Per-test copied data-dir fixture; isolated per test/worker. |
-| 59 | pytest-docker-tools | 1.7M | ⚠️ Caveat | i | Container fixtures; same per-worker-stack caveat as pytest-docker (#51). |
+| 59 | pytest-docker-tools | 1.7M | ⚠️ Caveat | i | Container fixtures; same per-worker-stack caveat and `shared-fixtures` option as pytest-docker (#51). |
 | 60 | pytest-test-groups | 1.6M | 🟦 Native | i | `--test-group`/`--test-group-count` selection is deselection (honored under the pool); rstest sharding is native `--shard K/N`. |
 | 61 | pytest-testinfra | 1.5M | ✅ Works | i | Per-test host/connection fixtures (ssh/docker/local); isolated per test. |
 | 62 | pytest-flask | 1.5M | ✅ Works | i | `live_server` binds an ephemeral port per worker; app/client fixtures are per-test. |

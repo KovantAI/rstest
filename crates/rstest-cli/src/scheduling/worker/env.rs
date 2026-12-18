@@ -52,6 +52,9 @@ pub struct WorkerEnv {
     /// Outbound-network recorder (doctor): lists connections outside loopback
     /// and the allowlist. None = off.
     pub network: Option<NetworkGuard>,
+    /// `[tool.rstest] shared-fixtures`: session fixtures set up once per
+    /// run, not once per worker (`rstest_worker._internal.shared`).
+    pub shared_fixtures: Vec<String>,
 }
 
 /// [`WorkerEnv::quarantine`]: a session never counts a `--quarantine` file
@@ -83,6 +86,16 @@ pub(super) fn apply_network_env(command: &mut Command, env: &WorkerEnv) {
     }
 }
 
+/// `RSTEST_SHARED_FIXTURES`, one name per line; removed when there are none
+/// (the fork-pool zygote does not clear [`INTERNAL_ENV`]).
+pub(super) fn apply_shared_fixtures_env(command: &mut Command, env: &WorkerEnv) {
+    if env.shared_fixtures.is_empty() {
+        command.env_remove("RSTEST_SHARED_FIXTURES");
+    } else {
+        command.env("RSTEST_SHARED_FIXTURES", env.shared_fixtures.join("\n"));
+    }
+}
+
 /// Orchestrator-to-worker variables, set per run in [`build_worker_command`]
 /// and never inherited. Deliberately absent: `RSTEST_RUN_UID` (a monorepo
 /// parent hands it to each project's rstest so they share one run id, and
@@ -92,6 +105,7 @@ pub(super) const INTERNAL_ENV: &[&str] = &[
     "RSTEST_WORKER_ID",
     "RSTEST_WORKER_COUNT",
     "RSTEST_BASETEMP",
+    "RSTEST_SHARED_FIXTURES",
     "RSTEST_SEND_IDS",
     "RSTEST_DOCTOR",
     "RSTEST_TRACK_INPUTS",
@@ -230,6 +244,7 @@ pub(super) fn build_worker_command(
     }
     apply_maxfail_env(&mut command, env);
     apply_network_env(&mut command, env);
+    apply_shared_fixtures_env(&mut command, env);
     // Exactly one worker ships the full id list (D5); the rest verify their
     // collection by count+hash. Worker 0 in a pool; the lone worker only
     // when the caller asks (collect-only discovery / migrate-check).
@@ -299,6 +314,7 @@ pub(super) fn apply_shared_worker_env(command: &mut Command, n: usize, env: &Wor
     }
     apply_maxfail_env(command, env);
     apply_network_env(command, env);
+    apply_shared_fixtures_env(command, env);
 }
 
 /// What a session's own `-x` / `--maxfail` count must skip (see

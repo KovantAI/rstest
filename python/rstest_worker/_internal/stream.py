@@ -599,6 +599,12 @@ class StreamPlugin:
         # runs before the plugin's own, so the key is present when it reads it.
         _seed_pytest_mypy(config)
         self._set_basetemp(config, worker_id)
+        if os.environ.get("RSTEST_SHARED_FIXTURES"):
+            from rstest_worker._internal.shared import SharedFixtures
+
+            shared = SharedFixtures.from_env(worker_id)
+            if shared is not None:
+                config.pluginmanager.register(shared, "rstest-shared-fixtures")
         self._init_xdist_node(config, worker_id)
 
     @staticmethod

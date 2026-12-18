@@ -191,8 +191,10 @@ targets it with `if not hasattr(config, "workerinput"):` or
 branch **never runs**. (At `-n 0/1` without `--reruns` the single session
 has no `workerinput`, so the branch runs there, once.)
 
-Move once-per-run setup into a session fixture that the workers coordinate
-through a file lock, the pattern
+Move once-per-run setup into a session fixture and list it in
+[`shared-fixtures`](parallel-safety.md#share-one-session-fixture-across-workers):
+rstest sets it up once and tears it down after the last worker. Or keep code
+that also runs under xdist: workers coordinate through a file lock, the pattern
 [xdist documents](https://pytest-xdist.readthedocs.io/en/stable/how-to.html#making-session-scoped-fixtures-execute-only-once)
 for the same problem. `tmp_path_factory.getbasetemp().parent` is shared by
 every worker in a run (and deleted when the run ends), and `testrun_uid` is

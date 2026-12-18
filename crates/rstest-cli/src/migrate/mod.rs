@@ -316,6 +316,7 @@ pub(super) fn collect_session(python: &Path, args: &[String]) -> Result<Collecte
         reruns: false,
         quarantine: None,
         network: None,
+        shared_fixtures: Vec::new(),
     };
     let mut collect_args = args.to_vec();
     if !collect_args
