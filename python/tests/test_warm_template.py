@@ -661,20 +661,19 @@ def test_template_coverage_saves_import_time_lines(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv(warm.COV_ENV, json.dumps({"data": str(data), "args": [f"--cov={tmp_path}"]}))
+    # Under this suite's own --cov, coverage pauses the outer collector while
+    # this one runs and resumes it on stop: no need to stop it here (doing so
+    # would leave start/stop_coverage themselves unmeasured).
     outer = coverage.Coverage.current()
-    if outer is not None:
-        outer.stop()  # this suite may itself run under --cov
     try:
         cov = warm.start_coverage()
         assert cov is not None
         __import__("wt_covpkg")  # written to tmp_path above, so not statically resolvable
 
         warm.stop_coverage(cov, save=True)
-        assert coverage.Coverage.current() is None
+        assert coverage.Coverage.current() is outer
     finally:
         sys.modules.pop("wt_covpkg", None)
-        if outer is not None:
-            outer.start()
     got = coverage.CoverageData(str(data))
     got.read()
     assert got.lines(str(pkg)) == [1]
@@ -684,3 +683,26 @@ def test_template_coverage_is_off_without_the_env(monkeypatch):
     monkeypatch.delenv(warm.COV_ENV, raising=False)
     assert warm.start_coverage() is None
     warm.stop_coverage(None, save=True)  # no-op
+
+
+def test_template_coverage_failures_are_a_note_not_a_crash(monkeypatch, capsys):
+    monkeypatch.setenv(warm.COV_ENV, "{not json")
+    assert warm.start_coverage() is None
+    assert "not measuring the template's imports" in capsys.readouterr().err
+
+    class Broken:
+        closed = False
+
+        def stop(self):
+            raise RuntimeError("boom")
+
+        def get_data(self):
+            return self
+
+        def close(self, force):
+            self.closed = force
+
+    cov = Broken()
+    warm.stop_coverage(cov, save=True)
+    assert "could not save the template's coverage (boom)" in capsys.readouterr().err
+    assert cov.closed  # the data file is still closed before the fork
