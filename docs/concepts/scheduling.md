@@ -69,6 +69,23 @@ normal run (not under [`--dist each`](#broadcast-mode-dist-each) or
 `rstest replay`), so the
 first run is collection-ordered and every later run is duration-aware.
 
+**The first run uses smaller chunks.** With no recorded duration for any of
+the run's tests, rstest can't tell which tests are slow, so under
+`--dist load` it sends chunks about 16x smaller (roughly 256 refills per
+worker instead of 16, still at most 64 tests). A file of slow tests then
+spreads over several workers instead of landing on one as a single chunk.
+On aiohttp at `-n 8`, 34 proxy tests take 153s together; as one chunk they
+held a cold run to 150s, and with small chunks it finishes in 72s, close
+to the warm run. The cost is a few more round-trips on a large suite of
+fast tests (packaging, 61,000 tests: no measurable change).
+
+Smaller chunks also spread a module over more workers. Tests that share
+state across modules without a lock (two modules creating and deleting the
+same directory, say) are then more likely to run at the same time, and
+such a race can show up on a first run where it used to stay hidden.
+[`rstest audit`](../reference/cli-commands.md#audit) finds tests that fail
+only in parallel; see [Parallel safety](../guides/parallel-safety.md).
+
 ### Fail-fast ordering (`--order fail-fast`)
 
 The order above is `--order throughput`, the default. [`--order

@@ -7,6 +7,15 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **Faster first run without a duration cache.** With no recorded duration
+  for any test, `--dist load` now sends chunks about 16x smaller, so a file
+  of slow tests spreads over the workers instead of landing on one as a
+  single chunk. aiohttp at `-n 8`, cold: 150s to 72s (warm: 67s); fastapi
+  16s to 7s; urllib3 at `-n 4` 55s to 29s; packaging (61,000 fast tests)
+  unchanged. Modules spread over more workers on that run, so a race between
+  tests that share state across modules can show up sooner. See
+  [Scheduling](docs/concepts/scheduling.md#dispatch-order).
+
 - **`--fork-pool=app` works with `--cov`.** The warm template now measures
   its own imports, with the workers' `--cov` settings, and the combined
   report merges them, so `def` and `class` lines and other module-level code
