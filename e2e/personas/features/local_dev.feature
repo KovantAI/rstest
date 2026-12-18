@@ -749,15 +749,17 @@ Feature: Daily local developer
       And stderr does not contain "--fork-pool=app:"
 
     @posix_only
-    Scenario: DV-19 coverage keeps the template and still counts its import-time lines
+    Scenario: DV-19 coverage keeps the template and counts its import-time lines
+      # slowapp is all module-level: imported once in the template, never in a
+      # worker, so it reads 100% only if the template's own data is merged.
       Given I have run "rstest -n 4 --fork-pool=app --cov=slowapp --cov-report="
       And I have run "rstest -n 4 --fork-pool=app --cov=slowapp --cov-report="
       When I note the lines in "imports.log"
       And I run "rstest -n 4 --fork-pool=app --cov=slowapp --cov-report=term"
       Then the run succeeds
       And "imports.log" gained 1 line
-      And stderr does not contain "does not support"
-      And stdout contains "100%"
+      And stderr does not contain "does not support coverage"
+      And the stdout line containing "slowapp.py" matches "100%"
 
     @posix_only
     Scenario: DV-19 under --watch the template outlives a cycle and rebuilds on a source edit
