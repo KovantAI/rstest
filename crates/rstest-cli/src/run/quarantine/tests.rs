@@ -95,8 +95,8 @@ fn quarantine_set_unions_file_with_auto_flippers() {
 
 #[test]
 fn auto_quarantine_cap_counts_this_runs_failures() {
+    use crate::proto::Report;
     use crate::reporting::report::Run;
-    use crate::scheduling::proto::Report;
     let rep = |nodeid: &str, when: &str, outcome: &str| Report {
         start: None,
         stop: None,
@@ -186,8 +186,8 @@ fn auto_quarantine_cap_counts_this_runs_failures() {
 /// same total, not the handful of tests that got to report.
 #[test]
 fn auto_quarantine_cap_uses_the_in_run_total_after_an_early_stop() {
+    use crate::proto::Report;
     use crate::reporting::report::Run;
-    use crate::scheduling::proto::Report;
     let rep = |nodeid: String, outcome: &str| Report {
         start: None,
         stop: None,

@@ -7,10 +7,10 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+use crate::proto;
 use crate::reporting::progress::Progress;
 use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
-use crate::scheduling::proto;
 
 /// The per-worker behavior the shared loop mechanics touch. Each loop's own
 /// `WorkerState` implements it, so `watchdog_tick` / `stop_all` operate on

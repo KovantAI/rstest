@@ -5,7 +5,7 @@ use super::stderr::{
 use super::transport::Endpoint;
 use super::{transport, EventReader};
 use super::{LimitedReader, Stdio};
-use crate::scheduling::proto;
+use crate::proto;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::collections::VecDeque;
@@ -881,7 +881,7 @@ fn reap_forgets_pid_of_exited_forked_worker() {
 
         // The worker exits on its own, as after a crash, before reap runs.
         worker
-            .send(&crate::scheduling::proto::Command::Shutdown)
+            .send(&crate::proto::Command::Shutdown)
             .expect("send shutdown");
         worker.reap();
 
@@ -972,10 +972,10 @@ fn shutdown_deadline_is_stamped_once_by_first_shutdown() {
         let mut worker = Worker::spawn(python, None, &base_env()).expect("spawn worker");
         assert!(worker.shutdown_sent.is_none());
         worker
-            .send(&crate::scheduling::proto::Command::Shutdown)
+            .send(&crate::proto::Command::Shutdown)
             .expect("send shutdown");
         let first = worker.shutdown_sent.expect("stamped by Shutdown");
-        let _ = worker.send(&crate::scheduling::proto::Command::Shutdown);
+        let _ = worker.send(&crate::proto::Command::Shutdown);
         assert_eq!(
             worker.shutdown_sent,
             Some(first),

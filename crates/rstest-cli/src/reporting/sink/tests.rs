@@ -27,8 +27,8 @@ fn raw_handles_write_through() {
     assert_eq!(cap.err(), "x");
 }
 
-fn report(nodeid: &str, when: &str, outcome: &str) -> crate::scheduling::proto::Report {
-    crate::scheduling::proto::Report {
+fn report(nodeid: &str, when: &str, outcome: &str) -> crate::proto::Report {
+    crate::proto::Report {
         start: None,
         stop: None,
         nodeid: nodeid.into(),

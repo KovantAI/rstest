@@ -6,12 +6,12 @@ use super::{
     warn_cov_only_in_addopts, warn_doctor_gate_passthrough, write_report_json, write_run_reports,
     write_teamcity_flaky,
 };
+use crate::proto::{FixtureStat, WarningEntry};
 use crate::reporting::color::Palette;
 use crate::reporting::progress;
 use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
 use crate::scheduling::pool;
-use crate::scheduling::proto::{FixtureStat, WarningEntry};
 use crate::test_env;
 use std::time::Instant;
 
@@ -26,7 +26,7 @@ fn utf8(buf: Vec<u8>) -> String {
 
 #[test]
 fn merged_lastfailed_strips_worker_suffix_and_dedups() {
-    use crate::scheduling::proto::Report;
+    use crate::proto::Report;
     let fail = |nodeid: &str| Report {
         start: None,
         stop: None,
@@ -73,7 +73,7 @@ fn merged_lastfailed_strips_worker_suffix_and_dedups() {
 
 #[test]
 fn merged_lastfailed_updates_the_previous_file_like_pytest() {
-    use crate::scheduling::proto::Report;
+    use crate::proto::Report;
     let rep = |nodeid: &str, when: &str, outcome: &str| Report {
         start: None,
         stop: None,
@@ -516,17 +516,26 @@ fn resolve_compact_threshold_flag_then_env() {
     use crate::cli::Cli;
     use clap::Parser;
     let mut cli = Cli::parse_from(["rstest"]);
-    assert_eq!(resolve_compact_threshold(&cli).unwrap(), None);
+    assert_eq!(
+        resolve_compact_threshold(cli.cache_compact_threshold).unwrap(),
+        None
+    );
     cli.cache_compact_threshold = Some(7);
-    assert_eq!(resolve_compact_threshold(&cli).unwrap(), Some(7)); // flag wins
+    assert_eq!(
+        resolve_compact_threshold(cli.cache_compact_threshold).unwrap(),
+        Some(7)
+    ); // flag wins
 
     let mut cli2 = Cli::parse_from(["rstest"]);
     cli2.cache_compact_threshold = None;
     let _env = test_env::set_var(&held, "RSTEST_CACHE_COMPACT_THRESHOLD", "3");
-    assert_eq!(resolve_compact_threshold(&cli2).unwrap(), Some(3)); // env fallback
-                                                                    // A non-numeric env is a hard error, never a silent None (feature-off).
+    assert_eq!(
+        resolve_compact_threshold(cli2.cache_compact_threshold).unwrap(),
+        Some(3)
+    ); // env fallback
+       // A non-numeric env is a hard error, never a silent None (feature-off).
     let _env = test_env::set_var(&held, "RSTEST_CACHE_COMPACT_THRESHOLD", "notnum");
-    assert!(resolve_compact_threshold(&cli2).is_err());
+    assert!(resolve_compact_threshold(cli2.cache_compact_threshold).is_err());
 }
 
 fn auto_compact_root(label: &str) -> std::path::PathBuf {
@@ -557,7 +566,12 @@ fn maybe_auto_compact_folds_when_over_threshold() {
     seed_segments(&t, 3);
     let mut cli = Cli::parse_from(["rstest"]);
     cli.cache_compact_threshold = Some(2);
-    maybe_auto_compact(&cli, &t, "dir", &mut Sink::captured().0);
+    maybe_auto_compact(
+        cli.cache_compact_threshold,
+        &t,
+        "dir",
+        &mut Sink::captured().0,
+    );
     assert!(t.read_base().unwrap().is_some(), "base written");
     assert!(
         t.list_segment_ids().unwrap().is_empty(),
@@ -578,7 +592,12 @@ fn maybe_auto_compact_noop_at_or_under_threshold() {
     seed_segments(&t, 2);
     let mut cli = Cli::parse_from(["rstest"]);
     cli.cache_compact_threshold = Some(2);
-    maybe_auto_compact(&cli, &t, "dir", &mut Sink::captured().0);
+    maybe_auto_compact(
+        cli.cache_compact_threshold,
+        &t,
+        "dir",
+        &mut Sink::captured().0,
+    );
     assert!(t.read_base().unwrap().is_none(), "no base written");
     assert_eq!(t.list_segment_ids().unwrap().len(), 2, "segments intact");
     let _ = std::fs::remove_dir_all(&root);
@@ -595,7 +614,12 @@ fn maybe_auto_compact_off_without_threshold() {
     let t = DirTransport::new(&root);
     seed_segments(&t, 5);
     let cli = Cli::parse_from(["rstest"]);
-    maybe_auto_compact(&cli, &t, "dir", &mut Sink::captured().0);
+    maybe_auto_compact(
+        cli.cache_compact_threshold,
+        &t,
+        "dir",
+        &mut Sink::captured().0,
+    );
     assert!(t.read_base().unwrap().is_none());
     assert_eq!(t.list_segment_ids().unwrap().len(), 5);
     let _ = std::fs::remove_dir_all(&root);
@@ -651,7 +675,7 @@ fn maybe_auto_compact_warns_when_listing_fails() {
     let mut cli = Cli::parse_from(["rstest"]);
     cli.cache_compact_threshold = Some(0);
     let (mut sink, cap) = Sink::captured();
-    maybe_auto_compact(&cli, &t, "dir", &mut sink);
+    maybe_auto_compact(cli.cache_compact_threshold, &t, "dir", &mut sink);
     assert!(cap.err().contains("listing failed"), "got: {}", cap.err());
 }
 
@@ -670,7 +694,7 @@ fn maybe_auto_compact_warns_on_bad_retention_env() {
     cli.cache_compact_threshold = Some(2);
     let _env = test_env::set_var(&held, "RSTEST_CACHE_KEEP_LAST", "notnum");
     let (mut sink, cap) = Sink::captured();
-    maybe_auto_compact(&cli, &t, "dir", &mut sink);
+    maybe_auto_compact(cli.cache_compact_threshold, &t, "dir", &mut sink);
     assert!(
         cap.err().contains("bad retention env"),
         "got: {}",
@@ -695,7 +719,7 @@ fn maybe_auto_compact_warns_when_compaction_fails() {
     let mut cli = Cli::parse_from(["rstest"]);
     cli.cache_compact_threshold = Some(0);
     let (mut sink, cap) = Sink::captured();
-    maybe_auto_compact(&cli, &t, "dir", &mut sink);
+    maybe_auto_compact(cli.cache_compact_threshold, &t, "dir", &mut sink);
     assert!(
         cap.err().contains("auto-compact failed"),
         "got: {}",
@@ -720,7 +744,7 @@ fn maybe_auto_compact_warns_on_bad_threshold() {
     cli.cache_compact_threshold = None;
     let _env = test_env::set_var(&held, "RSTEST_CACHE_COMPACT_THRESHOLD", "notnum");
     let (mut sink, cap) = Sink::captured();
-    maybe_auto_compact(&cli, &t, "dir", &mut sink);
+    maybe_auto_compact(cli.cache_compact_threshold, &t, "dir", &mut sink);
     assert!(cap.err().contains("bad threshold"), "got: {}", cap.err());
 }
 
@@ -740,7 +764,7 @@ fn maybe_auto_compact_skips_when_keep_last_ge_threshold() {
     cli.cache_compact_threshold = Some(2);
     let _env = test_env::set_var(&held, "RSTEST_CACHE_KEEP_LAST", "2"); // keep (2) >= threshold (2)
     let (mut sink, cap) = Sink::captured();
-    maybe_auto_compact(&cli, &t, "dir", &mut sink);
+    maybe_auto_compact(cli.cache_compact_threshold, &t, "dir", &mut sink);
     assert!(cap.err().contains("keep-last window"), "got: {}", cap.err());
     assert!(t.read_base().unwrap().is_none(), "no base written");
     assert_eq!(t.list_segment_ids().unwrap().len(), 3, "segments intact");

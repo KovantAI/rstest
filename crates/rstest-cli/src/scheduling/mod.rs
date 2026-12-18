@@ -11,7 +11,7 @@ pub mod lazy;
 pub mod memory;
 pub(crate) mod orchestrator;
 pub mod pool;
-pub mod proto;
+pub(crate) mod pool_run;
 pub(crate) mod reruns;
 pub mod shard;
 pub mod warm;

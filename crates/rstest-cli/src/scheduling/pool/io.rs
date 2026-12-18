@@ -6,7 +6,7 @@ use std::sync::mpsc;
 
 use anyhow::Result;
 
-use crate::scheduling::proto::{self, Event};
+use crate::proto::{self, Event};
 use crate::scheduling::worker::Worker;
 
 use super::dispatch::{Dispatch, Take};

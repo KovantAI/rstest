@@ -1,7 +1,7 @@
 use super::*;
 
-fn report(nodeid: &str) -> crate::scheduling::proto::Report {
-    crate::scheduling::proto::Report {
+fn report(nodeid: &str) -> crate::proto::Report {
+    crate::proto::Report {
         start: None,
         stop: None,
         nodeid: nodeid.into(),

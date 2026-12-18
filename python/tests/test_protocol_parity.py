@@ -1,5 +1,5 @@
 """Cross-language guard: the Python worker's protocol `kind` sets must match the
-Rust orchestrator's. The Rust enums in scheduling/proto.rs are the source of
+Rust orchestrator's. The Rust enums in proto.rs are the source of
 truth; python/rstest_worker/_internal/messages.py mirrors them. If either side
 adds or renames a message, this test fails until the other side follows.
 """
@@ -10,7 +10,7 @@ from typing import get_args
 
 from rstest_worker._internal import messages
 
-PROTO_RS = Path(__file__).parents[2] / "crates" / "rstest-cli" / "src" / "scheduling" / "proto.rs"
+PROTO_RS = Path(__file__).parents[2] / "crates" / "rstest-cli" / "src" / "proto.rs"
 
 
 def _snake(camel: str) -> str:

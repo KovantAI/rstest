@@ -1,5 +1,5 @@
 use super::*;
-use crate::scheduling::proto;
+use crate::proto;
 
 fn rep(nodeid: &str, when: &str, outcome: &str, longrepr: Option<&str>) -> proto::Report {
     proto::Report {

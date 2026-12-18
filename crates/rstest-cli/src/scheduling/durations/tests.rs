@@ -17,7 +17,7 @@ fn regression_rows_respect_floors() {
     ] {
         run.record(
             None,
-            crate::scheduling::proto::Report {
+            crate::proto::Report {
                 start: None,
                 stop: None,
                 nodeid: id.into(),
@@ -60,8 +60,8 @@ fn regression_rows_respect_floors() {
     assert_eq!((rows[0].median_runs, rows[0].ceiling), (None, None));
 }
 
-fn call_report(id: &str, outcome: &str, d: f64) -> crate::scheduling::proto::Report {
-    crate::scheduling::proto::Report {
+fn call_report(id: &str, outcome: &str, d: f64) -> crate::proto::Report {
+    crate::proto::Report {
         start: None,
         stop: None,
         nodeid: id.into(),
@@ -987,7 +987,7 @@ fn fresh_keeps_matching_drops_changed_and_vanished() {
 fn own_fixture_setup_is_learned_apart_from_the_call_and_scheduled_with_it() {
     let root = temp_root("own-setup");
     let path = root.join("durations.json");
-    let setup = |id: &str, d: f64, wide: Option<f64>| crate::scheduling::proto::Report {
+    let setup = |id: &str, d: f64, wide: Option<f64>| crate::proto::Report {
         when: "setup".into(),
         wide_setup: wide,
         ..call_report(id, "passed", d)

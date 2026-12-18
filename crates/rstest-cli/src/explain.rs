@@ -20,9 +20,10 @@ use serde::Serialize;
 
 use crate::reporting::color::Palette;
 use crate::reporting::flakes::FlakeStats;
+pub(crate) use crate::reporting::history::glyph;
 use crate::reporting::history::{failing_now, is_fail, is_pass, Entry, RunMeta};
 use crate::reporting::sink::Sink;
-use crate::select::{CoverageIndex, COVERAGE_INDEX_FILE, COVERAGE_INDEX_SCHEMA};
+use crate::select::{load_coverage_index, CoverageIndex};
 
 const SCHEMA: u32 = 1;
 /// Suspect commits listed in the human report (`--json` carries all).
@@ -325,29 +326,6 @@ pub(crate) fn suspects(
             })
             .collect(),
     )
-}
-
-/// One character per run for the human strip.
-pub(crate) fn glyph(outcome: &str) -> char {
-    if is_pass(outcome) {
-        if outcome == "flaky" {
-            '~'
-        } else {
-            '✓'
-        }
-    } else if is_fail(outcome) {
-        '✗'
-    } else {
-        '-'
-    }
-}
-
-/// Read the coverage index straight from the cache dir (schema-checked). `None`
-/// when missing / corrupt / stale — a cold index just means no footprint.
-fn load_coverage_index() -> Option<CoverageIndex> {
-    let bytes = std::fs::read(crate::cache::file(COVERAGE_INDEX_FILE)).ok()?;
-    let idx: CoverageIndex = serde_json::from_slice(&bytes).ok()?;
-    (idx.schema == COVERAGE_INDEX_SCHEMA).then_some(idx)
 }
 
 /// The coverage footprint of `nodeid`: which files it covered and how many lines

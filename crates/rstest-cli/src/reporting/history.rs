@@ -373,6 +373,21 @@ pub const COFAIL_MIN_RUNS: u32 = 2;
 pub const COFAIL_MIN_P: f32 = 0.5;
 pub const COFAIL_MAX_PARTNERS: usize = 32;
 
+/// One character per run for the human strip.
+pub(crate) fn glyph(outcome: &str) -> char {
+    if is_pass(outcome) {
+        if outcome == "flaky" {
+            '~'
+        } else {
+            '✓'
+        }
+    } else if is_fail(outcome) {
+        '✗'
+    } else {
+        '-'
+    }
+}
+
 /// A failing outcome, as flips and [`failing_now`] read it.
 pub fn is_fail(outcome: &str) -> bool {
     matches!(outcome, "failed" | "errors" | "crashed" | "quarantined")

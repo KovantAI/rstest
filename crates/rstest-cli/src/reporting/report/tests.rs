@@ -197,7 +197,7 @@ fn report_json_carries_the_warm_template_only_when_one_ran() {
     assert!(run.snapshot_value(&meta)["meta"]
         .get("warm_template")
         .is_none());
-    meta.warm = Some(crate::scheduling::warm::Stats {
+    meta.warm = Some(crate::reporting::report::WarmStats {
         modules: 312,
         denied: 4,
         seconds: 1.8349,
@@ -529,7 +529,7 @@ fn duration_regression_and_leaks_serialized_only_when_flagged() {
         warm: None,
         shard: None,
     };
-    let leak = |nodeid: &str, scope: Option<&str>, allowed: Option<&str>| crate::doctor::Leak {
+    let leak = |nodeid: &str, scope: Option<&str>, allowed: Option<&str>| Leak {
         nodeid: nodeid.into(),
         scope: scope.map(Into::into),
         threads: 1,

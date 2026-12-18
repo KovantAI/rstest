@@ -22,17 +22,20 @@ struct Stored {
     tests: BTreeMap<String, Vec<u32>>,
 }
 
+impl cache::Versioned for Stored {
+    const SCHEMA: u32 = SCHEMA;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
+}
+
 /// nodeid -> its declared fixtures.
 pub fn load() -> HashMap<String, Vec<String>> {
     load_from(&cache::file(FILE))
 }
 
 fn load_from(path: &std::path::Path) -> HashMap<String, Vec<String>> {
-    let Some(s) = std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Stored>(&b).ok())
-        .filter(|s| s.schema == SCHEMA)
-    else {
+    let Some(s) = cache::load_versioned::<Stored>(path) else {
         return HashMap::new();
     };
     s.tests
@@ -93,9 +96,7 @@ fn record_in(path: &std::path::Path, run: &Run, exists: impl Fn(&str) -> bool) {
         fixtures: names.into_iter().map(str::to_string).collect(),
         tests,
     };
-    if let Ok(bytes) = serde_json::to_vec(&doc) {
-        let _ = cache::write_atomic(path, &bytes);
-    }
+    let _ = cache::store_versioned(path, &doc);
 }
 
 #[cfg(test)]

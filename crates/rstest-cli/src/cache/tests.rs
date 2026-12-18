@@ -297,3 +297,41 @@ fn docs_name_every_persisted_cache_file() {
         }
     }
 }
+
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Doc {
+    schema: u32,
+    v: String,
+}
+
+impl Versioned for Doc {
+    const SCHEMA: u32 = 2;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
+}
+
+#[test]
+fn versioned_roundtrips_and_reads_other_schemas_as_absent() {
+    let dir = std::env::temp_dir().join(format!("rstest-cache-versioned-{}", std::process::id()));
+    let path = dir.join("doc.json");
+    assert_eq!(load_versioned::<Doc>(&path), None, "missing");
+    let doc = Doc {
+        schema: 2,
+        v: "x".into(),
+    };
+    store_versioned(&path, &doc).unwrap();
+    assert_eq!(load_versioned::<Doc>(&path), Some(doc));
+    store_versioned(
+        &path,
+        &Doc {
+            schema: 1,
+            v: "old".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(load_versioned::<Doc>(&path), None, "older schema");
+    std::fs::write(&path, b"{not json").unwrap();
+    assert_eq!(load_versioned::<Doc>(&path), None, "corrupt");
+    let _ = std::fs::remove_dir_all(&dir);
+}

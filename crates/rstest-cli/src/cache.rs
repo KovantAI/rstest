@@ -228,6 +228,30 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// A JSON cache file stamped with a `schema` version. A bump makes older
+/// files read as absent, so a cache is rebuilt rather than misread.
+pub trait Versioned: serde::Serialize + serde::de::DeserializeOwned {
+    /// The schema this rstest writes and accepts.
+    const SCHEMA: u32;
+    /// The schema the loaded file was stamped with.
+    fn schema(&self) -> u32;
+}
+
+/// Load a [`Versioned`] cache file. `None` when it is missing, corrupt or of
+/// another schema: a cache is a hint, so every mismatch means start cold.
+/// User-named inputs (a replay journal) error instead and do not use this.
+pub fn load_versioned<T: Versioned>(path: &Path) -> Option<T> {
+    let bytes = std::fs::read(path).ok()?;
+    serde_json::from_slice::<T>(&bytes)
+        .ok()
+        .filter(|t| t.schema() == T::SCHEMA)
+}
+
+/// Store a [`Versioned`] cache file atomically ([`write_atomic`]).
+pub fn store_versioned<T: Versioned>(path: &Path, doc: &T) -> std::io::Result<()> {
+    write_atomic(path, &serde_json::to_vec(doc)?)
+}
+
 /// Sentinel file whose OS advisory lock serializes a load→modify→write across
 /// processes/shards sharing one cache dir. Never read or written — only locked.
 pub const LOCK_FILE: &str = ".lock";

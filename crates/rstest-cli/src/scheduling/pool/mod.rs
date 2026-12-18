@@ -30,17 +30,17 @@ pub(crate) use dispatch::chunk_size;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
-use std::sync::mpsc;
 
 use anyhow::{bail, Result};
 
+use crate::proto::{self, Event};
 use crate::reporting::progress::Progress;
 use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
 use crate::scheduling::orchestrator::{self, Dedup};
-use crate::scheduling::proto::{self, Event};
 
 use crate::scheduling::orchestrator::PoolCtl;
+use crate::scheduling::pool_run::{Next, PoolRun};
 use crate::scheduling::reruns::Reruns;
 use dispatch::{build_dispatch, Dispatch};
 use io::{dispatch_to, feed, release_lookahead, seed_each, spawn_into, start_into};
@@ -261,7 +261,7 @@ pub struct PoolOutcome {
     /// `--fork-pool=app`: the modules the workers imported, for the manifest.
     pub warm_record: crate::scheduling::warm::Record,
     /// `--fork-pool=app`: what the template imported (set after the run).
-    pub warm: Option<crate::scheduling::warm::Stats>,
+    pub warm: Option<crate::reporting::report::WarmStats>,
     /// pytest's rootdir and the collected test files' fingerprints, which the
     /// duration cache tags this run's timings with.
     pub sources: crate::scheduling::durations::Collected,
@@ -320,33 +320,32 @@ fn report_nodeid(ids_store: &Option<Vec<String>>, dist: Dist, worker: usize, ind
     nodeid
 }
 
-// The eager pool's knobs (dist/order/shuffle/shard/skip/pinned) are genuinely
-// independent run-shaping inputs; bundling them buys no clarity over the named
-// params, so this one call site keeps them flat.
-#[allow(clippy::too_many_arguments)]
-pub fn run_pool(
-    cfg: &PoolConfig,
-    dist: Dist,
-    order: Order,
-    track_durations: bool,
-    shuffle: Option<u64>,
-    shard: Option<(usize, usize)>,
-    // --incremental: nodeids that were green last run and whose covered source
-    // is unchanged. Collected but never dispatched; carried forward as cached
-    // passes. Empty = feature off.
-    skip_ids: &std::collections::HashSet<String>,
-    // `--order fail-fast` and `--budget`: tests near changed code (see
-    // `select::near_changes`). Empty under throughput or with no signal.
-    near_changes: std::collections::HashMap<String, u8>,
-    // `--budget`: run only what fits, picked after the shard and incremental
-    // filters (see `durations::budget_select`).
-    budget: Option<&Budget>,
-    // `rstest replay`: a recorded per-worker schedule to re-pin. When Some, the
-    // dynamic dispatch queue is bypassed entirely — each worker runs exactly its
-    // recorded nodeids in order — and no new journal is written.
-    pinned: Option<&crate::replay::PinnedSchedule>,
-    sink: &mut Sink,
-) -> Result<PoolOutcome> {
+/// How the eager pool shapes its run, on top of the [`PoolConfig`] both pools
+/// share.
+pub struct PoolPlan<'a> {
+    pub dist: Dist,
+    pub order: Order,
+    /// `--durations N` asked for: record per-phase timings for the report.
+    pub track_durations: bool,
+    pub shuffle: Option<u64>,
+    pub shard: Option<(usize, usize)>,
+    /// --incremental: nodeids that were green last run and whose covered
+    /// source is unchanged. Collected but never dispatched; carried forward
+    /// as cached passes. Empty = feature off.
+    pub skip_ids: &'a HashSet<String>,
+    /// `--order fail-fast` and `--budget`: tests near changed code (see
+    /// `select::near_changes`). Empty under throughput or with no signal.
+    pub near_changes: HashMap<String, u8>,
+    /// `--budget`: run only what fits, picked after the shard and incremental
+    /// filters (see `durations::budget_select`).
+    pub budget: Option<&'a Budget>,
+    /// `rstest replay`: a recorded per-worker schedule to re-pin. When Some,
+    /// the dynamic dispatch queue is bypassed entirely (each worker runs
+    /// exactly its recorded nodeids in order) and no new journal is written.
+    pub pinned: Option<&'a crate::replay::PinnedSchedule>,
+}
+
+pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<PoolOutcome> {
     let &PoolConfig {
         python,
         n,
@@ -358,41 +357,25 @@ pub fn run_pool(
         worker_timeout,
         known_flaky,
         worker_env,
-        fork_prewarm,
         quarantine,
+        ..
     } = cfg;
-    let (tx, rx) = mpsc::channel::<(usize, Result<Event>)>();
-
-    // Fork-prewarm the initial pool off one warm zygote when asked (Unix);
-    // otherwise this is n independent spawns. Each worker then gets its session
-    // command + reader thread via start_into. Time the spawn so --doctor can
-    // report pool startup cost (the lever --fork-pool moves).
-    let spawn_start = std::time::Instant::now();
-    let workers =
-        crate::scheduling::worker::Worker::spawn_pool(python, n, worker_env, fork_prewarm)?;
-    // What actually happened, not what was asked: spawn_pool falls back to
-    // plain spawns when the zygote can't get its fds.
-    let fork_prewarmed = workers
-        .first()
-        .is_some_and(crate::scheduling::worker::Worker::is_forked);
-    let mut states = Vec::new();
-    for (idx, worker) in workers.into_iter().enumerate() {
-        let worker = start_into(worker, idx, args, &tx)?;
-        states.push(WorkerState::fresh(worker));
-    }
-    // "Pool ready" = every initial worker has emitted its first event (imported
-    // its core + started collecting). This is the startup window --fork-pool
-    // shrinks; stamped in the event loop when all n have responded. Timing the
-    // spawn call itself would be unfair — the plain path returns before its
-    // workers import (that cost is paid async, off-thread), while the zygote
-    // blocks on the shared import, so spawn duration understates one and
-    // overstates the other.
-    let mut ready_workers: std::collections::HashSet<usize> = std::collections::HashSet::new();
-    let mut startup_seconds = 0.0f64;
+    let PoolPlan {
+        dist,
+        order,
+        track_durations,
+        shuffle,
+        shard,
+        skip_ids,
+        near_changes,
+        budget,
+        pinned,
+    } = plan;
+    let (mut pr, mut states) = PoolRun::start(cfg, track_durations, sink, |w, idx, tx| {
+        Ok(WorkerState::fresh(start_into(w, idx, args, tx)?))
+    })?;
     // Each worker's collection phase (seconds), for `PoolOutcome::collect_seconds`.
     let mut collect_times: Vec<f64> = Vec::new();
-    // NOTE: `tx` stays alive for respawns; the event loop exits via the
-    // explicit done_workers break, not channel disconnect.
 
     let duration_cache = crate::scheduling::durations::load_costs();
     let scope_costs = crate::scheduling::durations::load_scope_costs();
@@ -414,27 +397,11 @@ pub fn run_pool(
             }));
         }
     }
-    let mut run = Run::default();
-    run.track_phase_durations = track_durations;
-    let mut prog = Progress::default();
-    // Json mode keeps stdout pure NDJSON: the footer's ANSI repaint would
-    // corrupt the stream on a TTY, so skip it.
-    if mode != crate::reporting::progress::Mode::Json {
-        prog.enable_footer(n, sink.palette().live());
-    }
-    prog.set_mode(mode);
-    let mut fixtures: Vec<proto::FixtureStat> = Vec::new();
-    let mut warnings: Vec<proto::WarningEntry> = Vec::new();
-    let mut statuses = Vec::new();
-    let mut peak_rss: Option<u64> = None;
-    let mut warm_record = crate::scheduling::warm::Record::default();
     // Reference collection: (count, hash) from whichever worker reports first.
     let mut reference: Option<(u64, String)> = None;
     // Designate's id list, retained for crash-report nodeids.
     let mut ids_store: Option<Vec<String>> = None;
     let mut dispatch: Option<Dispatch> = None;
-    let mut done_workers = 0usize;
-    let mut restarts_left = n.max(4);
     // Each-mode: a crash replacement runs only the dead worker's
     // REMAINING items (xdist semantics), stashed here per slot.
     let mut each_remnant: Vec<Option<Vec<u64>>> = vec![None; n];
@@ -442,8 +409,6 @@ pub fn run_pool(
     // worker to run the cleanup hooks (xdist's master does this natively;
     // rstest routes it to a sibling).
     let mut pending_downs: VecDeque<(serde_json::Value, String)> = VecDeque::new();
-    let mut cache_dir: Option<String> = None;
-    let mut sources = crate::scheduling::durations::Collected::default();
     let mut retry = Reruns::new(reruns, only_rerun, known_flaky);
     // --incremental: nodeids collected but skipped (unchanged since last green),
     // injected as cached passes once the run finishes.
@@ -457,9 +422,6 @@ pub fn run_pool(
     // Otherwise, and after the round closes, both go out at once.
     let mut seed_round_open = true;
     let mut seed_round_deadline: Option<std::time::Instant> = None;
-    // A worker died with the restart budget spent: its items moved to
-    // survivors, and anything left unrun at the end is reported as not run.
-    let mut lost_worker = false;
 
     // Replay journaling: record each worker's ordered item_starts so the
     // schedule can be re-pinned later. Off during a replay (don't re-journal),
@@ -497,33 +459,11 @@ pub fn run_pool(
                 .min(tick),
             None => tick,
         };
-        let received = rx.recv_timeout(wait);
-        // Checked before the event is handled: the signal usually reached the
-        // workers too, and their dying must not read as crashes to respawn.
-        if let Some(sig) = crate::scheduling::interrupt::requested() {
-            orchestrator::interrupt_all(
-                sink,
-                &mut run,
-                &mut prog,
-                &mut states,
-                |w, s| {
-                    let i = s.running?;
-                    let mut id = nodeid_at(&ids_store, i)
-                        .map(str::to_string)
-                        .unwrap_or_else(|| format!("<collected item #{i}>"));
-                    if dist == Dist::Each {
-                        id.push_str(&format!(" [gw{w}]"));
-                    }
-                    Some(id)
-                },
-                sig,
-            );
-            statuses.push(2); // pytest INTERRUPTED
-            break;
-        }
-        let (idx, event) = match received {
-            Ok(pair) => pair,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+        let (idx, event) = match pr.next(wait, sink, &mut states, |w, s| {
+            s.running.map(|i| report_nodeid(&ids_store, dist, w, i))
+        }) {
+            Next::Event(idx, event) => (idx, event),
+            Next::Timeout => {
                 if seed_round_open
                     && seed_round_due(
                         states.iter().map(|s| s.seeded || s.dead),
@@ -537,18 +477,11 @@ pub fn run_pool(
                         release_lookahead(&mut states, d, chunk, ctl.designate, ctl.stopping)?;
                     }
                 }
-                prog.tick(sink);
-                // Watchdog tick: kill workers stuck on one item too long.
-                orchestrator::watchdog_tick(sink, &mut states);
+                pr.tick(sink, &mut states);
                 continue;
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Next::Stop => break,
         };
-        // First response from an initial worker (Ok event or a startup crash):
-        // when all n have responded, the pool is warm — record the window.
-        if ready_workers.len() < n && ready_workers.insert(idx) && ready_workers.len() == n {
-            startup_seconds = spawn_start.elapsed().as_secs_f64();
-        }
         match event {
             Ok(Event::Report(mut r)) => {
                 if dist == Dist::Each {
@@ -566,22 +499,14 @@ pub fn run_pool(
                         continue;
                     }
                 }
-                let counted = ctl.fail_count.n;
-                ctl.fail_count.record(&r);
-                if ctl.fail_count.n > counted {
-                    promote_partners(&mut dispatch, states[idx].running);
-                }
-                prog.on_report(sink, Some(idx), &r);
-                sink.emit_report(Some(idx), &r);
-                run.record(Some(idx), r);
-                ctl.trip_maxfail(&mut run, &mut states);
+                let running = states[idx].running;
+                pr.report(&mut ctl, &mut states, idx, r, sink, || {
+                    promote_partners(&mut dispatch, running)
+                });
             }
             Ok(Event::CollectError { path, longrepr }) => {
-                // Every worker collects the whole suite: show each error once.
-                if run.collect_error(path.clone(), longrepr.clone()) {
-                    prog.on_collect_error(sink, &path, &longrepr);
-                    sink.emit_collect_error(&path, &longrepr);
-                }
+                // Every worker collects the whole suite: shown once.
+                pr.collect_error(path, longrepr, sink);
             }
             Ok(e @ (Event::DoctorFixtures { .. }
             | Event::ScopeCosts { .. }
@@ -594,9 +519,9 @@ pub fn run_pool(
             | Event::LfRecollected { .. })) => orchestrator::fold_bookkeeping(
                 e,
                 Dedup::Eager { idx },
-                &mut run,
-                &mut fixtures,
-                &mut warnings,
+                &mut pr.run,
+                &mut pr.fixtures,
+                &mut pr.warnings,
             ),
             Ok(Event::CollectionDone {
                 count,
@@ -619,21 +544,21 @@ pub fn run_pool(
                 collect_seconds,
             }) => {
                 collect_times.extend(collect_seconds);
-                run.deselected = run.deselected.max(deselected);
+                pr.run.deselected = pr.run.deselected.max(deselected);
                 // pytest's own resolution (argv + addopts, last wins) is
                 // authoritative; it arrives before any item is dispatched.
                 if reported_maxfail.is_some() {
                     ctl.maxfail = reported_maxfail;
                 }
                 if let Some(cd) = cd {
-                    cache_dir.get_or_insert(cd);
+                    pr.cache_dir.get_or_insert(cd);
                 }
                 if let Some(rd) = &rootdir {
-                    sources.set_rootdir(rd);
+                    pr.sources.set_rootdir(rd);
                 }
                 if let Some(ids) = &ids {
-                    sources.record(ids);
-                    run.junit.set_collection_order(ids);
+                    pr.sources.record(ids);
+                    pr.run.junit.set_collection_order(ids);
                 }
                 // Replay runs with reruns off, @mark.flaky included: a retried
                 // attempt would be requeued onto a dispatch queue replay never
@@ -651,7 +576,7 @@ pub fn run_pool(
                     None => {
                         reference = Some((count, hash));
                         ctl.total_items = count as usize;
-                        prog.set_total(if dist == Dist::Each {
+                        pr.prog.set_total(if dist == Dist::Each {
                             ctl.total_items * states.len()
                         } else {
                             ctl.total_items
@@ -691,76 +616,22 @@ pub fn run_pool(
                     // Replay pins the exact per-worker lists, so the dynamic
                     // dispatch queue is never built; seeding happens below.
                     if dispatch.is_none() && dist != Dist::Each && pinned.is_none() {
-                        // --shard: keep only bucket K's node-ids, deselecting
-                        // the rest. Under an affinity dist mode we partition at
-                        // group granularity so a group is never split (its contract).
-                        let keep = shard.map(|(k, total)| {
-                            let idx = shard_partition(&ids, groups.as_ref(), dist, &duration_cache, k, total);
-                            sink.warn(&format!(
-                                "rstest: shard {k}/{total} -> {} of {} test(s)",
-                                idx.len(),
-                                ids.len()
-                            ));
-                            ctl.fail_count.set_total(idx.len());
-                            idx.into_iter().collect::<HashSet<u64>>()
-                        });
-                        // --incremental: fold the skip set into `keep` — an index
-                        // whose nodeid is green+unchanged is deselected. Any such
-                        // index that would otherwise have run becomes a cached
-                        // pass. (run.rs guards this off for shard/shuffle, so
-                        // `keep` here is None unless sharding, which it isn't.)
-                        let keep = if skip_ids.is_empty() {
-                            keep
-                        } else {
-                            let (run_idx, mut cached, skipped_positions) =
-                                partition_skip(&ids, keep.as_ref(), skip_ids);
-                            if !cached.is_empty() {
-                                // Count skipped POSITIONS, not deduped nodeids: a
-                                // nodeid at K collected positions removes K test
-                                // runs. `cached` (deduped) drives carry-forward;
-                                // `skipped_positions` keeps the message and the
-                                // progress total honest against `ids.len()`.
-                                sink.warn(&format!(
-                                    "rstest: --incremental: {} of {} test(s) unchanged since \
-                                     last green -> skipped (cached)",
-                                    skipped_positions,
-                                    ids.len()
-                                ));
-                                // The progress total tracks only tests that run.
-                                prog.set_total(ctl.total_items.saturating_sub(skipped_positions));
-                            }
-                            cached_ids.append(&mut cached);
-                            Some(run_idx)
-                        };
-                        // --budget: what fits, from what the shard and the
-                        // skip set left. Wall time already spent (pool start,
-                        // collection) comes off the budget.
-                        let keep = match budget {
-                            None => keep,
-                            Some(b) => {
-                                let cost = budget_costs(&ids, &duration_cache, b);
-                                let spent = spawn_start.elapsed().as_secs_f64();
-                                let in_keep = |i: u64| keep.as_ref().is_none_or(|k| k.contains(&i));
-                                let pick = crate::scheduling::durations::budget_select(
-                                    &ids,
-                                    &cost,
-                                    &scope_costs,
-                                    &signals.flakes,
-                                    &signals.near,
-                                    b.secs - spent,
-                                    states.len(),
-                                    in_keep,
-                                );
-                                sink.warn(&budget_summary(b, &pick, spent, states.len()));
-                                run.budget_skipped = (0..ids.len() as u64)
-                                    .filter(|&i| in_keep(i) && !pick.keep.contains(&i))
-                                    .map(|i| ids[i as usize].clone())
-                                    .collect();
-                                ctl.fail_count.set_total(pick.keep.len());
-                                prog.set_total(pick.keep.len());
-                                Some(pick.keep)
-                            }
-                        };
+                        let keep = select_keep(
+                            &ids,
+                            groups.as_ref(),
+                            dist,
+                            shard,
+                            skip_ids,
+                            budget,
+                            &duration_cache,
+                            &scope_costs,
+                            &signals,
+                            states.len(),
+                            &mut ctl,
+                            &mut pr,
+                            &mut cached_ids,
+                            sink,
+                        );
                         if let Some(job) = cofail_job.take() {
                             signals.cofail = job.join().unwrap_or_default();
                         }
@@ -803,7 +674,7 @@ pub fn run_pool(
                     }
                 }
                 let nodeid = resolved.unwrap_or_else(|| format!("<item #{index}>"));
-                prog.item_started(sink, idx, nodeid);
+                pr.prog.item_started(sink, idx, nodeid);
             }
             Ok(Event::Stopped { unrun }) => {
                 // Either the reply to stop_run (the run is stopping), or the
@@ -836,8 +707,8 @@ pub fn run_pool(
                     &mut ctl,
                     &mut retry,
                     &ids_store,
-                    &mut run,
-                    &mut prog,
+                    &mut pr.run,
+                    &mut pr.prog,
                     sink,
                 )?;
             }
@@ -858,30 +729,19 @@ pub fn run_pool(
                         } else {
                             id.to_string()
                         };
-                        run.forget_unfinished(&id);
+                        pr.run.forget_unfinished(&id);
                     }
                 }
-                run.session_exit
+                pr.run
+                    .session_exit
                     .get_or_insert(crate::reporting::report::SessionExit { reason, returncode });
                 if !ctl.stopping {
                     ctl.stopping = true;
                     orchestrator::stop_all(&mut states);
                 }
             }
-            Ok(Event::Done {
-                exitstatus,
-                peak_rss: peak,
-                imported,
-                sys_path,
-                coverage,
-                rewrite,
-                env,
-            }) => {
-                statuses.push(exitstatus);
-                peak_rss = peak_rss.max(peak);
-                warm_record.merge(imported, sys_path, coverage);
-                warm_record.rewrite.extend(rewrite);
-                warm_record.env.extend(env);
+            Ok(done @ Event::Done { .. }) => {
+                let all_done = pr.on_done(done);
                 let s = &mut states[idx];
                 s.dead = true;
                 // A session that ended on its own (see Stopped) never ran what
@@ -893,8 +753,7 @@ pub fn run_pool(
                         d.requeued.extend(left);
                     }
                 }
-                done_workers += 1;
-                if done_workers == states.len() {
+                if all_done {
                     break;
                 }
             }
@@ -931,7 +790,7 @@ pub fn run_pool(
                     .drain(..)
                     .filter(|&i| Some(i) != crashed)
                     .collect();
-                let restartable = states[idx].collected && restarts_left > 0;
+                let restartable = pr.restartable(states[idx].collected);
                 let report_crash =
                     retry_crashed(crashed, restartable, &mut retry, &ids_store, &mut dispatch);
                 if let Some(i) = report_crash {
@@ -941,10 +800,9 @@ pub fn run_pool(
                         idx,
                         &e,
                     );
-                    orchestrator::record_fabricated(sink, &mut run, &mut prog, Some(idx), fab);
+                    orchestrator::record_fabricated(sink, &mut pr.run, &mut pr.prog, Some(idx), fab);
                 }
                 if restartable {
-                    restarts_left -= 1;
                     if dist == Dist::Each {
                         each_remnant[idx] = Some(rest);
                     } else if pinned.is_some() && states[idx].seeded {
@@ -959,23 +817,10 @@ pub fn run_pool(
                     } else if let Some(d) = dispatch.as_mut() {
                         d.requeued.extend(rest);
                     }
-                    sink.warn(&format!(
-                        "rstest: worker gw{idx} crashed; respawning \
-                         ({restarts_left} restarts left)"
-                    ));
-                    // Reap the old worker in place BEFORE spawning its
-                    // replacement. This arm also fires on a decode error (the
-                    // child may still be alive, running tests against a closed
-                    // pipe) and on watchdog kills; `Child`'s drop neither kills
-                    // nor waits, so an alive child would orphan and an exited one
-                    // become a `<defunct>` zombie. Reaping first (not after the
-                    // spawn) means a `spawn_into` error `?`-returning can't leave
-                    // the old child un-reaped.
-                    states[idx].worker.reap();
-                    let worker = spawn_into(python, idx, states.len(), args, &tx, worker_env)?;
-                    states[idx] = WorkerState::fresh(worker);
+                    pr.respawn(idx, &mut states, sink, |tx| {
+                        Ok(WorkerState::fresh(spawn_into(python, idx, n, args, tx, worker_env)?))
+                    })?;
                 } else {
-                    lost_worker = true;
                     // No replacement. Under --dist each and replay the items
                     // are bound to this slot (each worker runs its own copy;
                     // replay pins the recorded worker), so they cannot move:
@@ -989,37 +834,17 @@ pub fn run_pool(
                             rest.into_iter().chain(held),
                             dist,
                             &ids_store,
-                            &mut run,
-                            &mut prog,
+                            &mut pr.run,
+                            &mut pr.prog,
                             sink,
                         );
                     } else if let Some(d) = dispatch.as_mut() {
                         d.requeued.extend(rest);
                     }
-                    run.collect_error(
-                        format!("<worker gw{idx}>"),
-                        format!("worker terminated unexpectedly: {e:#}"),
-                    );
-                    statuses.push(3); // pytest INTERNAL_ERROR
-                    states[idx].dead = true;
-                    // Reap now (a decode error can leave the child alive) rather
-                    // than letting it linger as a zombie until the end-of-run
-                    // wait(). The slot stays in the vec, so reap in place.
-                    states[idx].worker.reap();
-                    done_workers += 1;
-                    if idx == ctl.designate {
-                        // Serial phase needs a host; promote the lowest worker
-                        // still listening (a finishing one keeps listening, as
-                        // for reruns). With none left the serial items are
-                        // swept up as not run after the loop.
-                        if let Some(next) = states
-                            .iter()
-                            .position(|s| !s.dead && !s.ended && !s.stopped)
-                        {
-                            ctl.designate = next;
-                        }
-                    }
-                    if done_workers == states.len() {
+                    // A finishing worker keeps listening, as for reruns.
+                    if pr.retire(idx, &e, &mut states, &mut ctl.designate, |s| {
+                        !s.dead && !s.ended && !s.stopped
+                    }) {
                         break;
                     }
                 }
@@ -1136,17 +961,10 @@ pub fn run_pool(
         }
     }
 
-    // Parallel wind-down: send every shutdown now; the caller reaps them
-    // after the post-run saves, so N interpreter teardowns overlap each other
-    // and that work instead of pausing between the last test and the summary.
-    let mut exiting: Vec<_> = states.into_iter().map(|s| s.worker).collect();
-    for w in &mut exiting {
-        let _ = w.send(&proto::Command::Shutdown);
-    }
     // Every worker able to run the rest died for good: report what never ran
     // (reclaimed, never dispatched, or serial) instead of dropping it from the
     // artifacts. Not after a -x/--maxfail stop, where unrun tests are expected.
-    if lost_worker && !ctl.stopping {
+    if pr.lost_worker && !ctl.stopping {
         if let Some(d) = dispatch.as_mut() {
             let unrun: Vec<u64> = d
                 .requeued
@@ -1159,7 +977,7 @@ pub fn run_pool(
                     report_nodeid(&ids_store, dist, 0, i),
                     orchestrator::LOST_NO_WORKER,
                 );
-                orchestrator::record_fabricated(sink, &mut run, &mut prog, None, fab);
+                orchestrator::record_fabricated(sink, &mut pr.run, &mut pr.prog, None, fab);
             }
         }
     }
@@ -1167,22 +985,9 @@ pub fn run_pool(
     // artifact reflects the whole suite. They passed last run and their source
     // is unchanged, so they never affect the exit status.
     for id in &cached_ids {
-        run.record_cached(id.clone());
+        pr.run.record_cached(id.clone());
     }
-    run.cap_total = ctl.fail_count.total;
-    let retried = reruns > 0 || !run.flaky.is_empty();
-    let exitstatus = orchestrator::finalize_exit(
-        &statuses,
-        run.all_passed(),
-        retried,
-        false,
-        run.stopped_after.is_some(),
-    );
-    // pytest.exit(): its returncode is the run's exit code, as under pytest.
-    let exitstatus = run
-        .session_exit
-        .as_ref()
-        .map_or(exitstatus, |x| x.returncode);
+    pr.run.cap_total = ctl.fail_count.total;
     let (collection_size, collection_hash) = match reference {
         Some((count, hash)) => (count, Some(hash)),
         None => (0, None),
@@ -1201,33 +1006,112 @@ pub fn run_pool(
             std::mem::take(&mut recorder),
         ));
     }
-    let fixture_groups = dispatch
+    let workers = states.into_iter().map(|s| s.worker).collect();
+    let mut out = pr.finish(workers, reruns, false);
+    out.collection_hash = collection_hash;
+    out.collection_size = collection_size;
+    out.fixture_groups = dispatch
         .as_mut()
         .map(|d| std::mem::take(&mut d.fixture_groups))
         .unwrap_or_default();
-    Ok(PoolOutcome {
-        run,
-        prog,
-        fixtures,
-        fixture_groups,
-        warnings,
-        cache_dir,
-        exitstatus,
-        collection_hash,
-        collection_size,
-        startup_seconds,
-        fork_prewarmed,
-        warm_record,
-        warm: None,
-        sources,
-        peak_rss,
-        collect_seconds: {
-            collect_times.sort_by(f64::total_cmp);
-            crate::explain::median(&collect_times)
-        },
-        lazy: false,
-        exiting,
-    })
+    collect_times.sort_by(f64::total_cmp);
+    out.collect_seconds = crate::explain::median(&collect_times);
+    Ok(out)
+}
+
+/// Which collected indices this run dispatches, in filter order: `--shard`
+/// keeps bucket K (whole groups under an affinity mode), `--incremental`
+/// moves unchanged-since-green tests to `cached`, then `--budget` keeps what
+/// fits (the wall time already spent on pool start and collection comes off
+/// it). `None` = every index. Adjusts the `-x` cap total and the progress
+/// total to match.
+#[allow(clippy::too_many_arguments)]
+fn select_keep(
+    ids: &[String],
+    groups: Option<&HashMap<String, String>>,
+    dist: Dist,
+    shard: Option<(usize, usize)>,
+    skip_ids: &HashSet<String>,
+    budget: Option<&Budget>,
+    duration_cache: &HashMap<String, f64>,
+    scope_costs: &HashMap<String, f64>,
+    signals: &crate::scheduling::durations::FailFastSignals,
+    workers: usize,
+    ctl: &mut PoolCtl,
+    pr: &mut PoolRun,
+    cached_ids: &mut Vec<String>,
+    sink: &mut Sink,
+) -> Option<HashSet<u64>> {
+    // --shard: keep only bucket K's node-ids, deselecting
+    // the rest. Under an affinity dist mode we partition at
+    // group granularity so a group is never split (its contract).
+    let keep = shard.map(|(k, total)| {
+        let idx = shard_partition(ids, groups, dist, duration_cache, k, total);
+        sink.warn(&format!(
+            "rstest: shard {k}/{total} -> {} of {} test(s)",
+            idx.len(),
+            ids.len()
+        ));
+        ctl.fail_count.set_total(idx.len());
+        idx.into_iter().collect::<HashSet<u64>>()
+    });
+    // --incremental: fold the skip set into `keep` — an index
+    // whose nodeid is green+unchanged is deselected. Any such
+    // index that would otherwise have run becomes a cached
+    // pass. (run.rs guards this off for shard/shuffle, so
+    // `keep` here is None unless sharding, which it isn't.)
+    let keep = if skip_ids.is_empty() {
+        keep
+    } else {
+        let (run_idx, mut cached, skipped_positions) = partition_skip(ids, keep.as_ref(), skip_ids);
+        if !cached.is_empty() {
+            // Count skipped POSITIONS, not deduped nodeids: a
+            // nodeid at K collected positions removes K test
+            // runs. `cached` (deduped) drives carry-forward;
+            // `skipped_positions` keeps the message and the
+            // progress total honest against `ids.len()`.
+            sink.warn(&format!(
+                "rstest: --incremental: {} of {} test(s) unchanged since \
+                     last green -> skipped (cached)",
+                skipped_positions,
+                ids.len()
+            ));
+            // The progress total tracks only tests that run.
+            pr.prog
+                .set_total(ctl.total_items.saturating_sub(skipped_positions));
+        }
+        cached_ids.append(&mut cached);
+        Some(run_idx)
+    };
+    // --budget: what fits, from what the shard and the
+    // skip set left. Wall time already spent (pool start,
+    // collection) comes off the budget.
+    match budget {
+        None => keep,
+        Some(b) => {
+            let cost = budget_costs(ids, duration_cache, b);
+            let spent = pr.spawn_start.elapsed().as_secs_f64();
+            let in_keep = |i: u64| keep.as_ref().is_none_or(|k| k.contains(&i));
+            let pick = crate::scheduling::durations::budget_select(
+                ids,
+                &cost,
+                scope_costs,
+                &signals.flakes,
+                &signals.near,
+                b.secs - spent,
+                workers,
+                in_keep,
+            );
+            sink.warn(&budget_summary(b, &pick, spent, workers));
+            pr.run.budget_skipped = (0..ids.len() as u64)
+                .filter(|&i| in_keep(i) && !pick.keep.contains(&i))
+                .map(|i| ids[i as usize].clone())
+                .collect();
+            ctl.fail_count.set_total(pick.keep.len());
+            pr.prog.set_total(pick.keep.len());
+            Some(pick.keep)
+        }
+    }
 }
 
 /// The crashed item retries only when BOTH the rerun and the restart budgets

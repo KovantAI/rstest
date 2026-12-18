@@ -50,9 +50,15 @@ struct Baseline {
 /// should run everything: no green run recorded yet, a schema bump, or — the
 /// point of `fingerprint` — an environment change since the baseline was set.
 pub fn baseline(scope: &Path, fingerprint: &str) -> Option<String> {
-    let bytes = std::fs::read(cache::file_in(scope, FILE)).ok()?;
-    let b: Baseline = serde_json::from_slice(&bytes).ok()?;
-    (b.schema == SCHEMA && !b.sha.is_empty() && b.fingerprint == fingerprint).then_some(b.sha)
+    let b: Baseline = cache::load_versioned(&cache::file_in(scope, FILE))?;
+    (!b.sha.is_empty() && b.fingerprint == fingerprint).then_some(b.sha)
+}
+
+impl cache::Versioned for Baseline {
+    const SCHEMA: u32 = SCHEMA;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
 }
 
 /// Record `sha` as the new green baseline, stamped with the current
@@ -64,9 +70,7 @@ pub fn record_green(scope: &Path, sha: &str, fingerprint: &str) {
         sha: sha.to_string(),
         fingerprint: fingerprint.to_string(),
     };
-    if let Ok(bytes) = serde_json::to_vec(&doc) {
-        let _ = cache::write_atomic(&cache::file_in(scope, FILE), &bytes);
-    }
+    let _ = cache::store_versioned(&cache::file_in(scope, FILE), &doc);
 }
 
 /// Advance the green baseline to `head`, but only when the working tree is

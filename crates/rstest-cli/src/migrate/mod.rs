@@ -29,7 +29,8 @@ use std::sync::OnceLock;
 use anyhow::Result;
 use regex::Regex;
 
-use crate::scheduling::{proto, worker};
+use crate::proto;
+use crate::scheduling::worker;
 
 /// Per-test record from a run snapshot: pass/fail plus timing (for the
 /// wait-bound / wall-clock signal). A test absent from a run isn't in the map.

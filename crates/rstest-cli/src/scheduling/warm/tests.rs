@@ -145,7 +145,7 @@ fn finish_merges_denies_and_notes_only_new_ones() {
     let stats = finish(run, record, &mut sink).unwrap();
     assert_eq!(
         stats,
-        Stats {
+        crate::reporting::report::WarmStats {
             modules: 7,
             denied: 3,
             seconds: 0.5

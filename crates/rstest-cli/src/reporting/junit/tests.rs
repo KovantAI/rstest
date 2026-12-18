@@ -150,7 +150,7 @@ fn renders_counts_and_flaky_property() {
     for (nodeid, outcome) in [("a.py::ok", "passed"), ("a.py::bad", "failed")] {
         run.record(
             None,
-            crate::scheduling::proto::Report {
+            crate::proto::Report {
                 start: None,
                 stop: None,
                 nodeid: nodeid.into(),
@@ -196,13 +196,8 @@ fn renders_counts_and_flaky_property() {
     assert!(xml.contains("assert 1 == 2"), "{xml}");
 }
 
-fn rep(
-    nodeid: &str,
-    when: &str,
-    outcome: &str,
-    skip_reason: Option<&str>,
-) -> crate::scheduling::proto::Report {
-    crate::scheduling::proto::Report {
+fn rep(nodeid: &str, when: &str, outcome: &str, skip_reason: Option<&str>) -> crate::proto::Report {
+    crate::proto::Report {
         start: None,
         stop: None,
         nodeid: nodeid.into(),

@@ -172,7 +172,7 @@ impl Sink {
     /// byte-identical schema — one live mirror of a [`proto::Report`] per phase.
     /// Write/flush errors are swallowed like the rest of `Sink`: a reader that
     /// hung up must not abort the run.
-    pub fn emit_report(&mut self, worker: Option<usize>, r: &crate::scheduling::proto::Report) {
+    pub fn emit_report(&mut self, worker: Option<usize>, r: &crate::proto::Report) {
         if self.stream.is_some() {
             let line = self.testreport(worker, r);
             self.emit_event(line);
@@ -192,11 +192,7 @@ impl Sink {
     /// `"quarantined": true` on a failure the run's quarantine matches.
     ///
     /// [`testreport_json`]: crate::reporting::progress::testreport_json
-    pub fn testreport(
-        &self,
-        worker: Option<usize>,
-        r: &crate::scheduling::proto::Report,
-    ) -> serde_json::Value {
+    pub fn testreport(&self, worker: Option<usize>, r: &crate::proto::Report) -> serde_json::Value {
         let mut obj = crate::reporting::progress::testreport_json(worker, r);
         if r.outcome == "failed"
             && self

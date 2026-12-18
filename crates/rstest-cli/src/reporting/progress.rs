@@ -1,11 +1,11 @@
 //! pytest-style live progress: one status char per test as reports stream
 //! in, wrapped with a running percentage when the total is known.
 
+use crate::proto::Report;
 use crate::reporting::color::Palette;
 use crate::reporting::report::{trim_message, wcswidth, TbStyle};
 use crate::reporting::sink::Sink;
 use crate::reporting::status::StatusFooter;
-use crate::scheduling::proto::Report;
 
 /// The pytest outcome a phase report represents, decoupled from how any one
 /// renderer draws it. Every renderer (dots, verbose, bar, TAP, TeamCity)

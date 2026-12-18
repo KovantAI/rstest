@@ -118,7 +118,7 @@ fn startup_line_reports_and_hints_conditionally() {
     );
 
     // --fork-pool=app: the template's counts ride the same line.
-    r.warm = Some(crate::scheduling::warm::Stats {
+    r.warm = Some(crate::reporting::report::WarmStats {
         modules: 312,
         denied: 4,
         seconds: 1.8,

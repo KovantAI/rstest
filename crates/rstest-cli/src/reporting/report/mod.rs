@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::Result;
 use serde::Serialize;
 
-use crate::scheduling::proto;
+use crate::proto;
 
 /// Terminal rendering (`print_*`) lives here; the data model stays in this module.
 mod render;
@@ -202,6 +202,39 @@ pub struct ShardMeta {
 pub const REPORT_SCHEMA: u32 = 5;
 
 /// Run-level metadata for the report-json envelope (schema 5).
+/// What the `--fork-pool=app` template imported; the `--doctor` summary.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WarmStats {
+    pub modules: usize,
+    pub denied: usize,
+    pub seconds: f64,
+}
+
+/// A test that ended with more threads / open fds than it started: a resource
+/// it opened and never released (its own teardown included). Or a class,
+/// module or package fixture whose resources outlived its scope end in at
+/// least two of its setups (`scope` set).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Leak {
+    /// The test that leaked, or the fixture (`baseid::name`) when `scope` is
+    /// set.
+    pub nodeid: String,
+    /// The fixture's scope (`class`, `module`, `package`); absent for a test.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// Threads the test created that outlived its teardown (0 if only fds
+    /// leaked).
+    pub threads: i64,
+    /// Fds the test opened that are still open after its teardown (0 if only
+    /// threads leaked).
+    pub fds: i64,
+    /// Why the leak is expected (`xfail: <reason>` for an xfailed test), so
+    /// `--fail-on-leak` does not gate on it; absent for an unexpected leak.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<String>,
+}
+
 pub struct RunMeta {
     pub exitstatus: i32,
     pub duration_seconds: f64,
@@ -211,7 +244,7 @@ pub struct RunMeta {
     /// Present only for a `--shard K/N` run; drives `shard-verify`.
     pub shard: Option<ShardMeta>,
     /// What the `--fork-pool=app` template imported, when one ran.
-    pub warm: Option<crate::scheduling::warm::Stats>,
+    pub warm: Option<crate::reporting::report::WarmStats>,
 }
 
 /// The `--report-json` document (schema 5). Fields are declared alphabetically
@@ -415,7 +448,7 @@ pub fn report_chars<'a>(opts: impl IntoIterator<Item = &'a str>) -> String {
             Some(v)
         } else {
             // `-r X`, `-rX` or a cluster ending in it (`-vrA`).
-            let switches = crate::cli::short_switches(a);
+            let switches = crate::text::short_switches(a);
             if switches.last() == Some(&'r') {
                 let rest = &a[1 + switches.len()..];
                 if rest.is_empty() {
@@ -946,7 +979,7 @@ impl Run {
 
     /// Record each test's leak (see [`TestEntry::leaked`]). Fixture leaks
     /// (`scope` set) stay in the doctor report: they belong to no one test.
-    pub fn mark_leaks(&mut self, leaks: &[crate::doctor::Leak]) {
+    pub fn mark_leaks(&mut self, leaks: &[Leak]) {
         for l in leaks.iter().filter(|l| l.scope.is_none()) {
             if let Some(e) = self.tests.get_mut(&l.nodeid) {
                 e.leaked = Some(TestLeak {

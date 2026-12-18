@@ -1107,12 +1107,12 @@ fn scope_costs_ride_segments_and_the_base_newest_wins() {
 fn segment_from_run_carries_scope_cost_means() {
     let mut run = Run::default();
     run.add_scope_costs(vec![
-        crate::scheduling::proto::ScopeCost {
+        crate::proto::ScopeCost {
             key: "db.py".into(),
             total: 3.0,
             count: 2,
         },
-        crate::scheduling::proto::ScopeCost {
+        crate::proto::ScopeCost {
             key: "db.py".into(),
             total: 1.0,
             count: 2,
@@ -1125,7 +1125,7 @@ fn segment_from_run_carries_scope_cost_means() {
 #[test]
 fn own_setup_rides_push_and_pull_into_the_scheduling_cost() {
     use crate::scheduling::durations;
-    let report = |when: &str, d: f64| -> crate::scheduling::proto::Report {
+    let report = |when: &str, d: f64| -> crate::proto::Report {
         serde_json::from_value(serde_json::json!({
             "nodeid": "src/lib.rs::t", "when": when, "outcome": "passed", "duration": d,
         }))

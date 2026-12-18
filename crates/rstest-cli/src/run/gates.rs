@@ -10,14 +10,14 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 
 use super::{PostRun, RunConfig};
-use crate::cli::Cli;
+use crate::proto;
 use crate::reporting::absorbed::{self, AbsorbedWait};
 use crate::reporting::ci::{
     buildkite_flaky_annotate, print_azure_annotations, print_github_annotations,
 };
 use crate::reporting::sink::Sink;
 use crate::reporting::{color, flakes, history, html, junit, progress, report, status};
-use crate::scheduling::{durations, pool, proto, worker};
+use crate::scheduling::{durations, pool, worker};
 use crate::{cache, coverage_skip, doctor, incremental, remote, select};
 
 /// Assemble the report-json run metadata; `duration_seconds`/`argv` are the same
@@ -324,8 +324,8 @@ fn report_push_result(w: &mut dyn Write, result: Result<()>, seg: &remote::Segme
 /// [`super::cache::resolve_retention_policy`], so a typo'd threshold is surfaced (as a
 /// non-fatal warning on the best-effort push path) rather than quietly
 /// disabling auto-compaction.
-fn resolve_compact_threshold(cli: &Cli) -> Result<Option<usize>> {
-    if let Some(n) = cli.cache_compact_threshold {
+fn resolve_compact_threshold(flag: Option<usize>) -> Result<Option<usize>> {
+    if let Some(n) = flag {
         return Ok(Some(n));
     }
     match std::env::var("RSTEST_CACHE_COMPACT_THRESHOLD") {
@@ -344,8 +344,13 @@ fn resolve_compact_threshold(cli: &Cli) -> Result<Option<usize>> {
 /// run. Concurrent auto-compactions don't lose data: `compact_remote_with`
 /// gates its deletes on the persisted base's absorbed set, so a race at worst
 /// leaves a lingering segment (which `absorbed` de-dupes), never a deleted one.
-fn maybe_auto_compact(cli: &Cli, t: &dyn remote::Transport, remote: &str, sink: &mut Sink) {
-    let threshold = match resolve_compact_threshold(cli) {
+fn maybe_auto_compact(
+    compact_threshold: Option<usize>,
+    t: &dyn remote::Transport,
+    remote: &str,
+    sink: &mut Sink,
+) {
+    let threshold = match resolve_compact_threshold(compact_threshold) {
         Ok(Some(t)) => t,
         Ok(None) => return,
         Err(e) => {
@@ -451,7 +456,6 @@ fn write_teamcity_flaky(w: &mut dyn Write, flaky: &[(String, u32)]) {
 /// gate breach).
 pub(super) fn run_post_gates(
     cfg: &RunConfig,
-    cli: &Cli,
     outcome: &mut pool::PoolOutcome,
     args: &[String],
     post: &PostRun,
@@ -479,11 +483,7 @@ pub(super) fn run_post_gates(
     // A passthrough-IO run (-s/--pdb/--co) skips doctor instrumentation, so the
     // gate can't evaluate; say so instead of a silent false green.
     warn_doctor_gate_passthrough(sink.err(), doctor_gate.is_empty(), passthrough);
-    let want_doctor = (cli.doctor
-        || cli.doctor_json.is_some()
-        || cli.doctor_md.is_some()
-        || !doctor_gate.is_empty())
-        && !passthrough;
+    let want_doctor = cfg.doctor && !passthrough;
     // The doctor and the run reports come after covtool (the doctor needs this
     // run's coverage index), so pin the suite's wall time here: covtool's own
     // time is not test time.
@@ -494,7 +494,7 @@ pub(super) fn run_post_gates(
     // --cov-context, or an empty shard — pushes an empty slice rather than
     // re-publishing the pulled merged index as its own. Selection already
     // consumed the pulled index earlier, so removing it now is safe.
-    if cli.cache_push {
+    if cfg.cache_push {
         let _ = std::fs::remove_file(cache::file(select::COVERAGE_INDEX_FILE));
     }
     // Coverage: workers save suffixed data files (pytest-cov worker mode);
@@ -512,7 +512,7 @@ pub(super) fn run_post_gates(
             n > 1 || single_worker_reruns,
         );
     }
-    let want_diff = cli.cov_diff_fail_under.is_some() || cli.cov_diff_json.is_some();
+    let want_diff = cfg.cov_diff_fail_under.is_some() || cfg.cov_diff_json.is_some();
     if want_diff && !has_cov && !passthrough {
         sink.warn("rstest: diff coverage needs --cov (no coverage data to score); ignoring");
     }
@@ -526,13 +526,12 @@ pub(super) fn run_post_gates(
     let mut exitstatus = outcome.exitstatus;
     let mut fresh_index = false;
     if !passthrough && has_cov {
-        (exitstatus, fresh_index) = gate_coverage(cfg, cli, post, outcome, args, want_diff, sink);
+        (exitstatus, fresh_index) = gate_coverage(cfg, post, outcome, args, want_diff, sink);
     }
     let culprits = absorbed_waits(&mut outcome.run, &mut history, post.run_uid, want_doctor);
     let doctor_gate_failed = want_doctor
         && gate_doctor(
             cfg,
-            cli,
             outcome,
             suite_wall,
             fresh_index,
@@ -560,8 +559,8 @@ pub(super) fn run_post_gates(
         ..build_run_meta(start, outcome.exitstatus, started_epoch, n)
     };
     write_run_reports(
-        cli.junitxml.as_deref(),
-        cli.html.as_deref(),
+        cfg.junitxml.as_deref(),
+        cfg.html.as_deref(),
         &outcome.run,
         suite_wall,
         &report_meta,
@@ -570,7 +569,7 @@ pub(super) fn run_post_gates(
     if let Some(cache_dir) = &outcome.cache_dir {
         write_merged_lastfailed(cache_dir, &outcome.run);
     }
-    let duration_regressions = match cli.durations_regress {
+    let duration_regressions = match cfg.durations_regress {
         // Validated before the run (run::resolve_run_config).
         Some(ratio) => gate_durations_regress(ratio, &mut outcome.run, &mut history, sink),
         None => 0,
@@ -594,10 +593,10 @@ pub(super) fn run_post_gates(
     // Each-mode ids carry the [gwN] suffix and every test ran N times, so
     // they would poison the duration cache used for LPT scheduling.
     if dist_name != "each" && !replay {
-        save_run_records(cfg, cli, post, outcome, args, exitstatus, history, sink);
+        save_run_records(cfg, post, outcome, args, exitstatus, history, sink);
     }
-    write_final_report_json(cli, post, outcome, n)?;
-    record_since_green(cli, post, exitstatus, sink)?;
+    write_final_report_json(cfg, post, outcome, n)?;
+    record_since_green(cfg, post, exitstatus, sink)?;
     // --incremental: persist this run's green set (tests that ran green + the
     // carried-forward cached passes) so the next run skips what stays unchanged.
     // Recorded regardless of exit status — failures simply aren't in the green
@@ -614,7 +613,7 @@ pub(super) fn run_post_gates(
         );
     }
     if !replay {
-        record_green_env(cfg, cli, post, &outcome.run, args, exitstatus, sink);
+        record_green_env(cfg, post, &outcome.run, args, exitstatus, sink);
     }
     Ok(exitstatus)
 }
@@ -624,7 +623,6 @@ pub(super) fn run_post_gates(
 /// coverage index for this run.
 fn gate_coverage(
     cfg: &RunConfig,
-    cli: &Cli,
     post: &PostRun,
     outcome: &mut pool::PoolOutcome,
     args: &[String],
@@ -708,10 +706,10 @@ fn gate_coverage(
     let mut exitstatus = reconcile_cov_status(sink.err(), cov_status, exitstatus);
 
     if let Some((lp, op)) = diff_paths {
-        if let Some(threshold) = cli.cov_diff_fail_under {
+        if let Some(threshold) = cfg.cov_diff_fail_under {
             exitstatus = apply_diff_cov_gate(sink.err(), &op, threshold, exitstatus);
         }
-        if let Some(dst) = &cli.cov_diff_json {
+        if let Some(dst) = &cfg.cov_diff_json {
             copy_diff_cov_json(sink.err(), &op, dst);
         }
         let _ = std::fs::remove_file(&lp);
@@ -752,7 +750,6 @@ fn absorbed_waits(
 #[allow(clippy::too_many_arguments)]
 fn gate_doctor(
     cfg: &RunConfig,
-    cli: &Cli,
     outcome: &mut pool::PoolOutcome,
     suite_wall: f64,
     fresh_index: bool,
@@ -795,13 +792,13 @@ fn gate_doctor(
     doctor::apply_xleak_patterns(&mut report.leaks, &cfg.xleak);
     // In json mode stdout is a pure NDJSON stream, so the doctor's human
     // report would corrupt it; --doctor-json still writes to its file.
-    if cli.doctor && mode != progress::Mode::Json {
+    if cfg.doctor_summary && mode != progress::Mode::Json {
         doctor::render(sink, &report);
     }
-    if let Some(path) = &cli.doctor_json {
+    if let Some(path) = &cfg.doctor_json {
         doctor::write_json(path, &report)?;
     }
-    if let Some(path) = &cli.doctor_md {
+    if let Some(path) = &cfg.doctor_md {
         doctor::write_markdown(path, &report)?;
     }
     doctor::append_ci_summary(sink, &report);
@@ -1019,7 +1016,6 @@ fn gate_durations_regress(
 #[allow(clippy::too_many_arguments)]
 fn save_run_records(
     cfg: &RunConfig,
-    cli: &Cli,
     post: &PostRun,
     outcome: &pool::PoolOutcome,
     args: &[String],
@@ -1079,7 +1075,7 @@ fn save_run_records(
     // users of --instrument-workers) pass and fail one test on purpose
     // over and over: recorded (or pushed), those are flips that
     // auto-quarantine the very test they found.
-    let history_slice = if cli.instrument_workers {
+    let history_slice = if cfg.instrument_workers {
         None
     } else {
         // Keyed by this run's uid, which also names its replay journal (the
@@ -1099,10 +1095,9 @@ fn save_run_records(
     // --cache-push: publish THIS run's contribution as one immutable
     // segment (from the in-memory Run, not the merged local cache). A push
     // failure warns but never fails an otherwise-green run.
-    if cli.cache_push {
+    if cfg.cache_push {
         push_run(
             cfg,
-            cli,
             post,
             &outcome.run,
             history_slice,
@@ -1116,7 +1111,6 @@ fn save_run_records(
 #[allow(clippy::too_many_arguments)]
 fn push_run(
     cfg: &RunConfig,
-    cli: &Cli,
     post: &PostRun,
     run: &report::Run,
     history_slice: Option<history::RunSlice>,
@@ -1178,7 +1172,7 @@ fn push_run(
             let pushed = result.is_ok();
             report_push_result(sink.err(), result, &seg, remote);
             if pushed {
-                maybe_auto_compact(cli, t.as_ref(), remote, sink);
+                maybe_auto_compact(cfg.cache_compact_threshold, t.as_ref(), remote, sink);
             }
         }
         Err(e) => report_push_result(sink.err(), Err(e), &seg, remote),
@@ -1187,7 +1181,7 @@ fn push_run(
 
 /// Write `--report-json`, stamped with the sharding identity.
 fn write_final_report_json(
-    cli: &Cli,
+    cfg: &RunConfig,
     post: &PostRun,
     outcome: &pool::PoolOutcome,
     n: usize,
@@ -1211,7 +1205,7 @@ fn write_final_report_json(
             collection_size: outcome.collection_size,
         });
     }
-    write_report_json(cli.report_json.as_deref(), &outcome.run, &run_meta)?;
+    write_report_json(cfg.report_json.as_deref(), &outcome.run, &run_meta)?;
     Ok(())
 }
 
@@ -1220,7 +1214,12 @@ fn write_final_report_json(
 /// it. Recorded only on green (exitstatus 0) — a failing test keeps being
 /// selected until it passes - and only on a clean tree, since a green dirty
 /// tree says nothing about HEAD itself.
-fn record_since_green(cli: &Cli, post: &PostRun, exitstatus: i32, sink: &mut Sink) -> Result<()> {
+fn record_since_green(
+    cfg: &RunConfig,
+    post: &PostRun,
+    exitstatus: i32,
+    sink: &mut Sink,
+) -> Result<()> {
     let PostRun {
         since_green,
         since_green_narrowed,
@@ -1237,7 +1236,10 @@ fn record_since_green(cli: &Cli, post: &PostRun, exitstatus: i32, sink: &mut Sin
         if let Some(h) = head {
             if !incremental::record_green_if_clean(
                 &std::env::current_dir()?,
-                &cli.run_outputs(),
+                &cfg.run_outputs
+                    .iter()
+                    .map(std::path::PathBuf::as_path)
+                    .collect::<Vec<_>>(),
                 h,
                 env_fp,
             ) {
@@ -1301,7 +1303,6 @@ fn carry_forward_coverage(
 /// nothing.
 fn record_green_env(
     cfg: &RunConfig,
-    cli: &Cli,
     post: &PostRun,
     run: &report::Run,
     args: &[String],
@@ -1327,8 +1328,8 @@ fn record_green_env(
         && shard.is_none()
         && !since_green
         && changed_base.is_none()
-        && cli.budget.is_none()
-        && !cli.watch
+        && cfg.budget.is_none()
+        && !cfg.watch
         && run.cached_nodeids().is_empty()
         && !crate::since_green::run_narrows_suite(args, scope);
     let dirty = history_commit.is_some_and(|c| c.ends_with("-dirty"));

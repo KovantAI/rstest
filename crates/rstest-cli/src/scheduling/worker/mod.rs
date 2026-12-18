@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 
-use crate::scheduling::proto;
+use crate::proto;
 
 mod env;
 mod proc;

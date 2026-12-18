@@ -20,11 +20,11 @@ use super::{
 };
 use crate::cli::Cli;
 use crate::config::RstestSettings;
+use crate::proto;
 use crate::remote;
 use crate::reporting::sink::Sink;
 use crate::reporting::{progress, report};
 use crate::scheduling::pool;
-use crate::scheduling::proto;
 use clap::Parser;
 
 #[test]

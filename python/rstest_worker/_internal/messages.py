@@ -1,6 +1,6 @@
 """Typed schema for the orchestrator<->worker wire protocol.
 
-The RUST side is the source of truth: `crates/rstest-cli/src/scheduling/proto.rs`
+The RUST side is the source of truth: `crates/rstest-cli/src/proto.rs`
 defines `Command`/`Event` (adjacently tagged `{"kind", "payload"}` msgpack maps,
 snake_case discriminants) and the `Report`/`WarningEntry`/`FixtureStat` structs.
 This module mirrors that contract as TypedDicts so `ty` checks every message the

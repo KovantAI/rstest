@@ -6,7 +6,8 @@ use anyhow::Result;
 use serde::Serialize;
 
 use crate::config;
-use crate::scheduling::{proto, worker};
+use crate::proto;
+use crate::scheduling::worker;
 use crate::text::strip_verbatim;
 
 /// The `--collect-only --report-json` discovery document (schema 1). Field

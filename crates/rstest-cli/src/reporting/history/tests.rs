@@ -613,7 +613,7 @@ fn run_of(tests: &[(&str, &str)]) -> Run {
     for (nodeid, outcome) in tests {
         run.record(
             None,
-            crate::scheduling::proto::Report {
+            crate::proto::Report {
                 start: None,
                 stop: None,
                 nodeid: (*nodeid).into(),

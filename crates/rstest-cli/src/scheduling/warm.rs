@@ -151,14 +151,6 @@ pub struct WarmRun {
     prior: Option<Manifest>,
 }
 
-/// The `--doctor` summary.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Stats {
-    pub modules: usize,
-    pub denied: usize,
-    pub seconds: f64,
-}
-
 /// Why this run can't use `=app` (it then runs as `=core`), or None.
 /// `cli_cov`: `--cov` on the command line, which the zygote measures; it also
 /// lifts a refusal recorded for `--cov` in `addopts`.
@@ -224,7 +216,11 @@ pub fn prepare(key: Key, args: &[String], sink: &mut Sink) -> Option<WarmRun> {
 
 /// After the run: fold the zygote's outcome and the workers' record into the
 /// manifest, print a note per newly denied module, and return the counts.
-pub fn finish(run: WarmRun, record: Record, sink: &mut Sink) -> Option<Stats> {
+pub fn finish(
+    run: WarmRun,
+    record: Record,
+    sink: &mut Sink,
+) -> Option<crate::reporting::report::WarmStats> {
     let outcome: Option<Outcome> = std::fs::read(&run.env.result)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok());
@@ -282,7 +278,7 @@ pub fn finish(run: WarmRun, record: Record, sink: &mut Sink) -> Option<Stats> {
             let _ = cache::write_atomic(&run.path, &bytes);
         }
     }
-    outcome.map(|o| Stats {
+    outcome.map(|o| crate::reporting::report::WarmStats {
         modules: o.imported,
         denied: manifest.deny.len(),
         seconds: o.seconds,

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use super::*;
+use crate::proto;
 use crate::reporting::flakes::FlakeStats;
-use crate::scheduling::proto;
 
 fn report(nodeid: &str, when: &str, outcome: &str) -> proto::Report {
     proto::Report {

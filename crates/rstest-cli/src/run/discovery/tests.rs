@@ -1,7 +1,7 @@
 use super::{
     build_tests, discovery_doc, discovery_rootdir, fold_collect_event, strip_verbatim, Collected,
 };
-use crate::scheduling::proto;
+use crate::proto;
 
 #[test]
 fn strip_verbatim_removes_windows_extended_prefix() {

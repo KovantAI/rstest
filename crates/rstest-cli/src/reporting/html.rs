@@ -102,7 +102,7 @@ pub fn write(path: &Path, run: &Run, meta: &RunMeta, history: &History) -> Resul
             let strip: String = series
                 .iter()
                 .skip(series.len().saturating_sub(STRIP))
-                .map(|(_, e)| crate::explain::glyph(e.outcome_name()))
+                .map(|(_, e)| crate::reporting::history::glyph(e.outcome_name()))
                 .collect();
             (!strip.is_empty()).then_some((id.as_str(), strip))
         })

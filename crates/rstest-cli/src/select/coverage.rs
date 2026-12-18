@@ -72,9 +72,14 @@ pub struct CoverageIndex {
 /// makes the caller fall back to import-graph selection. A v1 (pre-hash) index
 /// fails the schema check as cold.
 pub fn load_coverage_index() -> Option<CoverageIndex> {
-    let bytes = std::fs::read(cache::file(COVERAGE_INDEX_FILE)).ok()?;
-    let idx: CoverageIndex = serde_json::from_slice(&bytes).ok()?;
-    (idx.schema == COVERAGE_INDEX_SCHEMA).then_some(idx)
+    cache::load_versioned(&cache::file(COVERAGE_INDEX_FILE))
+}
+
+impl cache::Versioned for CoverageIndex {
+    const SCHEMA: u32 = COVERAGE_INDEX_SCHEMA;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
 }
 
 /// The coverage map's health for the TIA banner: `Some(distinct nodeid count)`

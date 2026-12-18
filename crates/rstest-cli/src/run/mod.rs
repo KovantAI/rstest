@@ -343,6 +343,34 @@ struct RunConfig {
     worker_env: worker::WorkerEnv,
     scope: PathBuf,
     python: PathBuf,
+    // Raw flags the dispatch and post-run gates read. Kept here so nothing
+    // below `resolve_run_config` takes the whole `Cli`.
+    /// `--doctor` itself (the terminal summary), apart from `doctor`.
+    doctor_summary: bool,
+    doctor_json: Option<PathBuf>,
+    doctor_md: Option<PathBuf>,
+    junitxml: Option<PathBuf>,
+    html: Option<PathBuf>,
+    report_json: Option<PathBuf>,
+    cov_diff_fail_under: Option<f64>,
+    cov_diff_json: Option<PathBuf>,
+    durations_regress: Option<f64>,
+    instrument_workers: bool,
+    cache_push: bool,
+    cache_compact_threshold: Option<usize>,
+    budget: Option<String>,
+    watch: bool,
+    /// The files this run writes itself ([`Cli::run_outputs`]).
+    run_outputs: Vec<PathBuf>,
+    /// `--order` given on the command line (`order_explicit` also counts
+    /// `[tool.rstest]`).
+    order_flag: bool,
+    /// `--dist` as given on the command line, before settings and default.
+    dist_flag: Option<String>,
+    collect: Option<String>,
+    fork_pool: Option<crate::scheduling::warm::ForkPool>,
+    /// `--only-rerun` patterns, compiled at dispatch.
+    only_rerun: Vec<String>,
 }
 
 /// Resolve [`RunConfig`] from the CLI, `[tool.rstest]` settings, and forwarded
@@ -523,6 +551,30 @@ fn resolve_run_config(
         worker_env,
         scope,
         python,
+        doctor_summary: cli.doctor,
+        doctor_json: cli.doctor_json.clone(),
+        doctor_md: cli.doctor_md.clone(),
+        junitxml: cli.junitxml.clone(),
+        html: cli.html.clone(),
+        report_json: cli.report_json.clone(),
+        cov_diff_fail_under: cli.cov_diff_fail_under,
+        cov_diff_json: cli.cov_diff_json.clone(),
+        durations_regress: cli.durations_regress,
+        instrument_workers: cli.instrument_workers,
+        cache_push: cli.cache_push,
+        cache_compact_threshold: cli.cache_compact_threshold,
+        budget: cli.budget.clone(),
+        watch: cli.watch,
+        run_outputs: cli
+            .run_outputs()
+            .into_iter()
+            .map(Path::to_path_buf)
+            .collect(),
+        order_flag: cli.order.is_some(),
+        dist_flag: cli.dist.clone(),
+        collect: cli.collect.clone(),
+        fork_pool: cli.fork_pool,
+        only_rerun: cli.only_rerun.clone(),
     })
 }
 
@@ -929,7 +981,6 @@ fn run_pipeline(
     };
     let mut outcome = dispatch_run(
         &cfg,
-        cli,
         &settings,
         &args,
         &inc.skip_ids,
@@ -955,7 +1006,6 @@ fn run_pipeline(
         cfg.worker_env.warm = None;
         outcome = dispatch_run(
             &cfg,
-            cli,
             &settings,
             &args,
             &inc.skip_ids,
@@ -1003,7 +1053,7 @@ fn run_pipeline(
         baseline: &inc.baseline,
         replay: pinned.is_some(),
     };
-    let exitstatus = gates::run_post_gates(&cfg, cli, &mut outcome, &args, &post, history, sink);
+    let exitstatus = gates::run_post_gates(&cfg, &mut outcome, &args, &post, history, sink);
     // Never return before the workers do: a caller (or the next --watch run)
     // may read what they write on exit.
     outcome.reap_workers();

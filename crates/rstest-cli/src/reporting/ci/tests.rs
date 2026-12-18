@@ -61,8 +61,8 @@ fn report_of(
     outcome: &str,
     lineno: Option<u64>,
     longrepr: Option<&str>,
-) -> crate::scheduling::proto::Report {
-    crate::scheduling::proto::Report {
+) -> crate::proto::Report {
+    crate::proto::Report {
         start: None,
         stop: None,
         nodeid: nodeid.into(),
@@ -138,7 +138,7 @@ fn failures_sharing_a_cause_get_one_annotation() {
             Some(3),
             Some("Traceback ...\nConnectionRefusedError"),
         );
-        r.cause = Some(crate::scheduling::proto::Cause {
+        r.cause = Some(crate::proto::Cause {
             exc: "ConnectionRefusedError".into(),
             message: format!("port {}", 5000 + i),
             at: Some("app/db.py:12".into()),
@@ -182,7 +182,7 @@ fn failures_sharing_a_cause_get_one_annotation() {
             Some(3),
             Some("    connect()\nE   ConnectionRefusedError: [Errno 111] refused"),
         );
-        r.cause = Some(crate::scheduling::proto::Cause {
+        r.cause = Some(crate::proto::Cause {
             exc: "ConnectionRefusedError".into(),
             message: "[Errno 111] refused".into(),
             at: Some("app/db.py:12".into()),

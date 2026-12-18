@@ -1,5 +1,6 @@
 use super::*;
 use crate::select::CoverageFile;
+use crate::select::COVERAGE_INDEX_SCHEMA;
 use std::collections::HashMap;
 
 fn index_with(nodeid: &str) -> CoverageIndex {

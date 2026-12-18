@@ -8,7 +8,7 @@
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
 use notify::{RecursiveMode, Watcher};
@@ -55,6 +55,9 @@ pub fn watch_loop(cli: &Cli, base_args: &[String]) -> Result<()> {
             }
         }
     })?;
+    // Stamped before watching starts: anything changed earlier is not an edit
+    // made during the session (see `changed_since`).
+    let session_start = SystemTime::now();
     watcher.watch(&cwd, RecursiveMode::Recursive)?;
 
     // `--fork-pool=app` under --watch: keep one template server for the session
@@ -77,7 +80,7 @@ pub fn watch_loop(cli: &Cli, base_args: &[String]) -> Result<()> {
         // directory events) still reach the graph: a created file can't be
         // found by re-statting known ones.
         let note = |paths: Vec<PathBuf>| collect_cache.note_changed(&project.rootdir, &paths);
-        let Some(changed) = next_change_set(&rx, DEBOUNCE, note, waiting)? else {
+        let Some(changed) = next_change_set(&rx, DEBOUNCE, session_start, note, waiting)? else {
             return Ok(());
         };
 
@@ -189,11 +192,13 @@ fn listen_for_quit(input: impl BufRead, tx: &mpsc::Sender<Event>) {
 /// while it executed; they must not trigger a rerun (a slow run's prior-cycle
 /// events, e.g. the initial collection, would coalesce with the next edit), so
 /// their graph-relevant paths go to `note` instead. So do directory events
-/// seen while collecting (see [`graph_dir`]). A quit typed during the run is
-/// honored, not discarded. `None` = quit.
+/// seen while collecting (see [`graph_dir`]), and paths not changed since
+/// `since` (see [`changed_since`]): a set made only of those keeps waiting. A
+/// quit typed during the run is honored, not discarded. `None` = quit.
 fn next_change_set(
     rx: &mpsc::Receiver<Event>,
     debounce: Duration,
+    since: SystemTime,
     mut note: impl FnMut(Vec<PathBuf>),
     on_wait: impl FnOnce(),
 ) -> Result<Option<Vec<PathBuf>>> {
@@ -203,10 +208,42 @@ fn next_change_set(
     }
     note(stale);
     on_wait();
-    let mut dirs = Vec::new();
-    let changed = collect_changes(rx, debounce, &mut dirs)?;
-    note(dirs);
-    Ok(changed)
+    loop {
+        let mut dirs = Vec::new();
+        let Some(changed) = collect_changes(rx, debounce, &mut dirs)? else {
+            return Ok(None);
+        };
+        let (fresh, old): (Vec<_>, Vec<_>) =
+            changed.into_iter().partition(|p| changed_since(p, since));
+        dirs.extend(old);
+        note(dirs);
+        if !fresh.is_empty() {
+            return Ok(Some(fresh));
+        }
+    }
+}
+
+/// Whether `path` changed at or after `since`. macOS FSEvents can report
+/// files written just before the watcher started, after the first run is
+/// over; without this they joined the first edit's change set and widened
+/// it (a test-file edit rerun as "affected tests"). Unix uses the inode
+/// change time, which `mv` and `cp -p` move forward while keeping the old
+/// mtime. A path that is gone counts: a deletion is a change.
+fn changed_since(path: &Path, since: SystemTime) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return true;
+    };
+    #[cfg(unix)]
+    let stamp = {
+        use std::os::unix::fs::MetadataExt;
+        let (secs, nanos) = (meta.ctime(), meta.ctime_nsec());
+        u64::try_from(secs).ok().and_then(|s| {
+            SystemTime::UNIX_EPOCH.checked_add(Duration::new(s, u32::try_from(nanos).unwrap_or(0)))
+        })
+    };
+    #[cfg(not(unix))]
+    let stamp = meta.modified().ok();
+    stamp.is_none_or(|t| t >= since)
 }
 
 /// Empty the queue: whether a quit request was in it, and the paths the graph

@@ -80,9 +80,7 @@ pub fn record(snap: &Snapshot) {
 
 /// [`record`] to an explicit path.
 pub fn record_to(path: &Path, snap: &Snapshot) {
-    if let Ok(bytes) = serde_json::to_vec(snap) {
-        let _ = cache::write_atomic(path, &bytes);
-    }
+    let _ = cache::store_versioned(path, snap);
 }
 
 /// The last green state, or `None` when no run has been green yet (or the
@@ -93,10 +91,14 @@ pub fn load() -> Option<Snapshot> {
 
 /// [`load`] from an explicit path.
 pub fn load_from(path: &Path) -> Option<Snapshot> {
-    let bytes = std::fs::read(path).ok()?;
-    serde_json::from_slice::<Snapshot>(&bytes)
-        .ok()
-        .filter(|s| s.schema == SCHEMA)
+    cache::load_versioned(path)
+}
+
+impl cache::Versioned for Snapshot {
+    const SCHEMA: u32 = SCHEMA;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
 }
 
 /// A green run's snapshot as it travels through the shared cache: a full

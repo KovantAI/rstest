@@ -122,6 +122,7 @@ fn next_change_set_hands_stale_paths_off_before_waiting() {
     let got = next_change_set(
         &rx,
         NO_DEBOUNCE,
+        SystemTime::UNIX_EPOCH,
         |paths| stale_seen.extend(paths),
         || {
             waited = true;
@@ -141,7 +142,14 @@ fn next_change_set_quits_without_waiting_on_a_queued_quit() {
     let (tx, rx) = mpsc::channel();
     tx.send(Event::Quit).unwrap();
     let mut waited = false;
-    let got = next_change_set(&rx, NO_DEBOUNCE, |_| {}, || waited = true).unwrap();
+    let got = next_change_set(
+        &rx,
+        NO_DEBOUNCE,
+        SystemTime::UNIX_EPOCH,
+        |_| {},
+        || waited = true,
+    )
+    .unwrap();
     assert!(got.is_none());
     assert!(!waited, "a quit during the run must not announce a wait");
 }
@@ -267,6 +275,7 @@ fn directory_events_reach_the_graph_but_do_not_trigger_a_rerun() {
     let got = next_change_set(
         &rx,
         NO_DEBOUNCE,
+        SystemTime::UNIX_EPOCH,
         |paths| noted.extend(paths),
         || {
             // While collecting: another dir event, then a real change.
@@ -572,4 +581,46 @@ fn plan_from_a_subdirectory_anchors_selected_tests_at_the_cwd() {
         Plan::Skip => panic!("a source change reaching a test must run it"),
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// macOS FSEvents can deliver a file's creation after the first run, though
+/// it was written before the session began. It must not join the next edit's
+/// change set (it turned a test-file edit into an "affected tests" rerun),
+/// nor trigger a rerun on its own.
+#[test]
+fn next_change_set_drops_paths_unchanged_since_the_session_began() {
+    let dir = std::env::temp_dir().join(format!("rstest-watch-since-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let before = dir.join("test_before.py");
+    let edited = dir.join("test_edited.py");
+    std::fs::write(&before, "").unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    let since = SystemTime::now();
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&edited, "").unwrap();
+
+    let (tx, rx) = mpsc::channel();
+    let mut noted = Vec::new();
+    let feeder = tx.clone();
+    let (b, e) = (before.clone(), edited.clone());
+    let got = next_change_set(
+        &rx,
+        NO_DEBOUNCE,
+        since,
+        |paths| noted.extend(paths),
+        || {
+            // The late pre-session event first, alone, then the real edit.
+            feeder.send(Event::Changed(b)).unwrap();
+            feeder.send(Event::Changed(e)).unwrap();
+        },
+    )
+    .unwrap();
+    assert_eq!(got, Some(vec![edited.clone()]));
+    assert!(
+        noted.contains(&before),
+        "the graph still hears of it: {noted:?}"
+    );
+    // A deleted path still counts as a change.
+    assert!(changed_since(&dir.join("gone.py"), since));
+    let _ = std::fs::remove_dir_all(&dir);
 }

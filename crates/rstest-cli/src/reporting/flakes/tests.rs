@@ -98,8 +98,8 @@ fn bad_clock_or_future_epoch_is_retained_not_wiped() {
     assert!(log.contains_key("future"), "future epoch must not be wiped");
 }
 
-fn report(nodeid: &str, outcome: &str) -> crate::scheduling::proto::Report {
-    crate::scheduling::proto::Report {
+fn report(nodeid: &str, outcome: &str) -> crate::proto::Report {
+    crate::proto::Report {
         start: None,
         stop: None,
         nodeid: nodeid.into(),
