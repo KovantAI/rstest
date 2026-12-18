@@ -10,7 +10,7 @@ or a pytest option's value (`rstest -k foo try`) is a usage error that says
 to put the subcommand first, unless a file or directory of that name exists. `try`,
 `migrate-check`, `audit`, `bisect` and `replay` (and `xdist-removal-check`
 with `--xdist-trial`) do run pytest sessions, but as their
-own analysis, not as a normal test run. The flags that only apply to a
+own analysis, not as a normal test run; so does `evaluate`. The flags that only apply to a
 subcommand are documented with it; everything else is on
 [CLI flags](cli.md).
 
@@ -27,7 +27,7 @@ and the subcommands' JSON and tuning flags (`--migrate-check-json`,
 `unexpected argument '--doctor' found`. `rstest <COMMAND> --help` lists
 what each one accepts.
 
-- **Adoption and parallel safety:** [`try`](#try), [`migrate-check`](#migrate-check), [`xdist-removal-check`](#xdist-removal-check), [`audit`](#audit), [`bisect <nodeid>`](#bisect-nodeid), [`replay`](#replay)
+- **Adoption and parallel safety:** [`try`](#try), [`evaluate`](#evaluate), [`migrate-check`](#migrate-check), [`xdist-removal-check`](#xdist-removal-check), [`audit`](#audit), [`bisect <nodeid>`](#bisect-nodeid), [`replay`](#replay)
 - **CI and the shared cache:** [`shard-verify`](#shard-verify), [`cache-compact`](#cache-compact)
 - **Inspection and integrity:** [`explain`](#explain), [`flaky`](#flaky), [`report`](#report), [`since-green`](#since-green), [`verify-vendor`](#verify-vendor)
 - **Agent skills:** [`install-skills`](#install-skills), [`mcp`](#mcp)
@@ -99,6 +99,60 @@ The baseline uses the pytest version installed in that environment. If it is
 older than the vendored pytest 9.2.0 (for example a `pytest<9` pin), a
 difference `try` reports may come from the pytest version rather than from
 rstest; see [Upgrading to pytest 9](../guides/upgrade-to-pytest9.md).
+
+### `evaluate`
+
+The full adoption benchmark on your own suite, for a decision you share with
+others. Where `try` compares serial pytest with one rstest run, `evaluate`
+runs four legs and prints one markdown table:
+
+1. pytest, serial: the baseline.
+2. pytest-xdist `-n auto`, when `pytest-xdist` is importable in the project
+   interpreter (otherwise the row reads `not installed`).
+3. rstest `-n auto`, **cold**: a private, empty cache, as on a first run or in
+   CI without a persisted `.rstest_cache`.
+4. rstest `-n auto`, **warm**: the same cache again, now holding the cold
+   run's durations, as on every run after the first.
+
+```console
+$ rstest evaluate > evaluate.md
+rstest evaluate: 1/4 pytest (serial)…
+rstest evaluate: 2/4 pytest-xdist (-n auto)…
+rstest evaluate: 3/4 rstest (-n auto, cold)…
+rstest evaluate: 4/4 rstest (-n auto, warm)…
+$ cat evaluate.md
+## rstest evaluate
+
+| run | wall | vs pytest | parity vs pytest |
+|---|---:|---:|---|
+| pytest (serial) | 1m36s | 1.0× | baseline: 8337 tests |
+| pytest-xdist -n auto | 26.4s | 3.6× | identical |
+| rstest -n auto = -n 8, cold (no cache) | 24.8s | 3.9× | identical |
+| rstest -n auto = -n 8, warm | 21.0s | 4.6× | identical |
+
+rstest 0.14.0, Python 3.12.4, pytest 9.2.0, linux x86_64, 8 CPUs.
+...
+```
+
+Progress goes to stderr and the report to stdout, so redirecting stdout
+keeps only the report, ready to paste into a pull request or an issue.
+Below the table: the versions and machine, the saving per run (warm against
+pytest and, when it is slower, against pytest-xdist; in a git checkout also
+over the last 30 days of commits), plugins that expect an xdist controller,
+and a note when the pytest baseline was already red.
+
+Each row's worker count is what `-n auto` resolved to for that run. Without
+durations a small suite can resolve to `-n 1` cold and to more workers warm.
+
+Parity is per test against the serial pytest run, as in `try`, with the same
+rules: `-x`/`--maxfail` lifted, rstest reruns off. Arguments after
+`evaluate` (`rstest evaluate -k slow tests/`) go to every leg. The project's
+own `.rstest_cache` is neither read nor written. It costs all four runs.
+
+Exit `0` when both rstest legs match pytest, `1` when either differs (then
+run `migrate-check`), `2` when pytest couldn't run or had nothing to compare,
+or an rstest leg produced no comparable run (the row says why). The xdist row
+is reported but never sets the exit code.
 
 ### `migrate-check`
 

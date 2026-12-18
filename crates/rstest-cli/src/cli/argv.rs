@@ -315,6 +315,7 @@ pub(super) const BOOL_FLAGS: &[&str] = &[
 pub(super) const SUBCOMMANDS: &[&str] = &[
     "verify-vendor",
     "try",
+    "evaluate",
     "migrate-check",
     "xdist-removal-check",
     "audit",

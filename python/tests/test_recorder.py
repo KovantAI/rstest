@@ -131,3 +131,17 @@ def test_configure_registers_recorder_plugin():
     recorder.pytest_configure(config)
     assert registered["name"] == "rstest-recorder"
     assert isinstance(registered["plugin"], recorder._Recorder)
+
+
+def test_configure_skips_xdist_workers():
+    # Regression: under `pytest -n`, every xdist worker registered the recorder
+    # too and wrote its own subset of tests to the same $RSTEST_RECORD file.
+    registered = []
+
+    class FakePM:
+        def register(self, plugin, name):
+            registered.append(name)
+
+    config = types.SimpleNamespace(pluginmanager=FakePM(), workerinput={"workerid": "gw0"})
+    recorder.pytest_configure(config)
+    assert registered == []

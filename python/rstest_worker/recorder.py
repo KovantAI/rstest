@@ -74,4 +74,9 @@ class _Recorder:
 
 
 def pytest_configure(config) -> None:
+    # Under pytest-xdist (`rstest evaluate`'s xdist leg) the controller gets
+    # every worker's reports; recording in the workers too would race on the
+    # one output file and could leave a worker's partial view as the result.
+    if hasattr(config, "workerinput"):
+        return
     config.pluginmanager.register(_Recorder(), "rstest-recorder")

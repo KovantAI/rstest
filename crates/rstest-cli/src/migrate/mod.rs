@@ -3,13 +3,15 @@
 //! This file owns the run-snapshot model (`Outcomes`/`Rec`/`Phase`) and the
 //! child-session runner shared by both commands. [`classify`] owns the two
 //! classifiers (unstable ids, parallel-only failures); [`check`] is the
-//! `migrate-check` orchestrator; [`try_cmd`] is the `try` parity+speed run;
+//! `migrate-check` orchestrator; [`try_cmd`] is the `try` parity+speed run; [`evaluate`] adds
+//! the xdist and cold/warm legs and a markdown report;
 //! [`xdist_removal`] is the uninstall-pytest-xdist readiness check.
 
 pub(crate) mod audit;
 pub(crate) mod bisect;
 pub(crate) mod check;
 mod classify;
+mod evaluate;
 mod try_cmd;
 pub(crate) mod xdist_removal;
 mod xdist_scan;
@@ -17,6 +19,7 @@ mod xdist_scan;
 pub use audit::{not_run_doc as audit_not_run_doc, run_audit};
 pub use bisect::{run_bisect, write_error_json as write_bisect_error_json};
 pub use check::run_migrate_check;
+pub use evaluate::run_evaluate;
 pub use try_cmd::run_try;
 pub use xdist_removal::run_xdist_removal_check;
 

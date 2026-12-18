@@ -87,6 +87,34 @@ fn try_reports_parity_and_speed_on_a_clean_suite() {
 }
 
 #[test]
+fn evaluate_reports_every_leg_and_leaves_the_project_cache_alone() {
+    let Some(venv) = pytest_env() else { return };
+    let dir = fresh_dir("evaluate");
+    std::fs::write(
+        dir.join("test_e.py"),
+        "import pytest\n\
+         @pytest.mark.parametrize('x', [1, 2, 3])\n\
+         def test_x(x):\n    assert x > 0\n",
+    )
+    .unwrap();
+    let (code, out) = run(&venv, &dir, &["evaluate"]);
+    let cache_left = dir.join(".rstest_cache").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(code, 0, "clean suite: both rstest legs identical\n{out}");
+    for row in [
+        "| pytest (serial) |",
+        "| pytest-xdist -n auto |",
+        ", cold (no cache) |",
+        ", warm |",
+    ] {
+        assert!(out.contains(row), "missing row {row:?}:\n{out}");
+    }
+    assert!(out.contains("baseline: 3 tests"), "{out}");
+    // Cold and warm run in a private cache; the project's own is untouched.
+    assert!(!cache_left, "evaluate wrote .rstest_cache into the project");
+}
+
+#[test]
 fn uuid_id_is_a_will_bail_blocker() {
     let Some(venv) = pytest_env() else { return };
     let dir = fresh_dir("uuid");

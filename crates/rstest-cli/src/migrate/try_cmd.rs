@@ -13,21 +13,23 @@ use crate::scheduling::worker;
 
 /// One timed child run (the pytest baseline or the rstest run), read back
 /// from the JSON it wrote (recorder snapshot / `--report-json`).
-struct TimedRun {
+pub(super) struct TimedRun {
     /// Per-test outcomes; `None` when the run wrote no readable JSON.
-    outcomes: Option<Outcomes>,
+    pub(super) outcomes: Option<Outcomes>,
     /// Nodeids of the collectors that failed (the top-level `collect_errors`
     /// list both JSON shapes carry).
-    collect_errors: Vec<String>,
+    pub(super) collect_errors: Vec<String>,
     /// `meta.workers` from rstest's report-json (0 = single-worker mode);
     /// `None` for the pytest recorder, which has no such field.
-    workers: Option<u64>,
-    wall: f64,
-    code: i32,
+    pub(super) workers: Option<u64>,
+    /// "Python X, pytest Y" from the pytest recorder's meta; `None` for rstest.
+    pub(super) versions: Option<String>,
+    pub(super) wall: f64,
+    pub(super) code: i32,
 }
 
 /// Run a command and read back what it recorded at `record_path`.
-fn time_run(mut cmd: std::process::Command, record_path: &Path) -> TimedRun {
+pub(super) fn time_run(mut cmd: std::process::Command, record_path: &Path) -> TimedRun {
     let t0 = std::time::Instant::now();
     let code = cmd.status().ok().and_then(|s| s.code()).unwrap_or(-1);
     let wall = t0.elapsed().as_secs_f64();
@@ -40,6 +42,14 @@ fn time_run(mut cmd: std::process::Command, record_path: &Path) -> TimedRun {
         workers: doc
             .as_ref()
             .and_then(|d| d.get("meta")?.get("workers")?.as_u64()),
+        versions: doc.as_ref().and_then(|d| {
+            let m = d.get("meta")?;
+            Some(format!(
+                "Python {}, pytest {}",
+                m.get("python")?.as_str()?,
+                m.get("pytest")?.as_str()?
+            ))
+        }),
         wall,
         code,
     }
@@ -47,7 +57,12 @@ fn time_run(mut cmd: std::process::Command, record_path: &Path) -> TimedRun {
 
 /// The rstest leg of `rstest try`: `-n auto`, first attempts only, with the
 /// dead-master-path scan on. stdout is discarded; the caller routes stderr.
-fn rstest_leg(exe: &Path, python: &Path, args: &[String], rs_json: &Path) -> std::process::Command {
+pub(super) fn rstest_leg(
+    exe: &Path,
+    python: &Path,
+    args: &[String],
+    rs_json: &Path,
+) -> std::process::Command {
     let mut rs = std::process::Command::new(exe);
     // Same interpreter as the pytest baseline: without it the child re-runs
     // discovery and, outside an activated venv, may find none.
@@ -68,9 +83,27 @@ fn rstest_leg(exe: &Path, python: &Path, args: &[String], rs_json: &Path) -> std
     rs
 }
 
+/// A plain-pytest leg (the baseline, or `-n auto` for the xdist leg when
+/// `args` carries it) recording per-test outcomes to `record` through
+/// `rstest_worker.recorder`. Output is discarded.
+pub(super) fn pytest_leg(python: &Path, args: &[String], record: &Path) -> std::process::Command {
+    let mut py = std::process::Command::new(python);
+    py.args(["-m", "pytest", "-p", "rstest_worker.recorder", "-q"])
+        .args(args)
+        // `-x` would stop pytest at the first failure while the rstest
+        // workers run on: lift it on both sides so they run the same tests.
+        .arg(MAXFAIL_LIFT)
+        .env("RSTEST_RECORD", record)
+        .env("PYTHONPATH", worker::worker_pythonpath())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    worker::scrub_secrets(&mut py);
+    py
+}
+
 /// The dead-master-path warnings in the rstest leg's stderr (every one of
 /// them names the xdist controller).
-fn dead_master_warnings(stderr: &str) -> Vec<&str> {
+pub(super) fn dead_master_warnings(stderr: &str) -> Vec<&str> {
     stderr
         .lines()
         .filter(|l| l.starts_with("rstest: warning: ") && l.contains("xdist controller"))
@@ -92,7 +125,7 @@ fn collect_errors(doc: &serde_json::Value) -> Vec<String> {
 /// Why a run can't be compared, if it can't: a parity verdict over a suite
 /// that didn't fully collect, or collected nothing, would bless tests nobody
 /// ran. `side` names the runner (`pytest` / `rstest`) for the message.
-fn not_comparable(
+pub(super) fn not_comparable(
     side: &str,
     outcomes: &Outcomes,
     collect_errors: &[String],
@@ -136,7 +169,7 @@ fn workers_clause(workers: Option<u64>) -> String {
 /// The "already red" note for a pytest baseline that exited non-zero. Counts
 /// failing tests plus collection errors and never claims "0 failing": with
 /// neither, it quotes the exit code instead.
-fn red_note(failing: usize, collect_errors: usize, code: i32) -> String {
+pub(super) fn red_note(failing: usize, collect_errors: usize, code: i32) -> String {
     let errs = |c: usize| format!("{c} collection error{}", if c == 1 { "" } else { "s" });
     let what = match (failing, collect_errors) {
         (0, 0) => format!("exit {code}"),
@@ -166,7 +199,7 @@ fn report_not_comparable(sink: &mut Sink, reason: &str) -> i32 {
 /// Estimate CI runs/day from git history: commits in the last 30 days ÷ 30
 /// (CI typically runs once per push ≈ per commit). Returns (per_day, count) or
 /// None outside a git repo / with no recent history.
-fn commits_per_day() -> Option<(f64, u64)> {
+pub(super) fn commits_per_day() -> Option<(f64, u64)> {
     let out = std::process::Command::new("git")
         .args(["rev-list", "--count", "--since=30.days.ago", "HEAD"])
         .stderr(std::process::Stdio::null())
@@ -179,7 +212,7 @@ fn commits_per_day() -> Option<(f64, u64)> {
     (n > 0).then_some((n as f64 / 30.0, n))
 }
 
-fn fmt_secs(s: f64) -> String {
+pub(super) fn fmt_secs(s: f64) -> String {
     if s >= 60.0 {
         format!("{}m{:02.0}s", (s / 60.0).floor(), s % 60.0)
     } else {
@@ -190,17 +223,17 @@ fn fmt_secs(s: f64) -> String {
 /// Outcome parity between the pytest and rstest runs: how many tests each side
 /// has that the other doesn't, how many shared tests ended in a different phase,
 /// and whether the two sets are byte-for-byte equivalent.
-struct Parity {
-    total: usize,
-    diffs: usize,
-    only_py: usize,
-    only_rs: usize,
-    identical: bool,
+pub(super) struct Parity {
+    pub(super) total: usize,
+    pub(super) diffs: usize,
+    pub(super) only_py: usize,
+    pub(super) only_rs: usize,
+    pub(super) identical: bool,
 }
 
 /// Compare the two runs' per-test outcomes. Pure: keys present in only one side
 /// count as divergence, and shared keys diverge when their phases differ.
-fn compute_parity(py: &Outcomes, rs: &Outcomes) -> Parity {
+pub(super) fn compute_parity(py: &Outcomes, rs: &Outcomes) -> Parity {
     let pk: std::collections::BTreeSet<&str> = py.keys().map(String::as_str).collect();
     let rk: std::collections::BTreeSet<&str> = rs.keys().map(String::as_str).collect();
     let only_py = pk.difference(&rk).count();
@@ -227,18 +260,7 @@ pub fn run_try(python: &Path, args: &[String], sink: &mut Sink) -> Result<i32> {
     let rs_json = tmpdir.join("try-rstest.json");
 
     sink.warn("rstest try: running your suite under pytest…");
-    let mut py = std::process::Command::new(python);
-    py.args(["-m", "pytest", "-p", "rstest_worker.recorder", "-q"])
-        .args(args)
-        // `-x` would stop pytest at the first failure while the rstest
-        // workers run on: lift it on both sides so they run the same tests.
-        .arg(MAXFAIL_LIFT)
-        .env("RSTEST_RECORD", &py_json)
-        .env("PYTHONPATH", worker::worker_pythonpath())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    worker::scrub_secrets(&mut py);
-    let py_run = time_run(py, &py_json);
+    let py_run = time_run(pytest_leg(python, args, &py_json), &py_json);
     let _ = std::fs::remove_file(&py_json);
     let (py_wall, py_code) = (py_run.wall, py_run.code);
 

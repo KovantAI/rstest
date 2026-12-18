@@ -38,6 +38,11 @@ a difference can be pytest 8 versus 9 rather than rstest
 you at `rstest migrate-check`. Exit codes and the no-verdict cases:
 [`try`](../reference/cli-commands.md#try).
 
+For a report to share with your team, `rstest evaluate > evaluate.md` adds
+a pytest-xdist leg (when installed) and splits rstest into a cold first run
+and a warm one, in one markdown table with parity per leg
+([`evaluate`](../reference/cli-commands.md#evaluate)).
+
 ## What it speeds up
 
 The win depends on the suite's shape:
