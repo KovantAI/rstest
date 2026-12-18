@@ -49,6 +49,7 @@ $ rstest install-skills
   migrate-to-rstest: installed
   rstest-triage: installed
 rstest 0.14.0 skills in /path/to/project/.claude/skills. Claude Code picks up project and user skills live; if they don't show up, start a new session.
+The skills use rstest's MCP tools when connected: claude mcp add rstest -- rstest mcp
 ```
 
 ## Option 2: the Claude Code plugin
@@ -68,7 +69,9 @@ claude plugin marketplace add KovantAI/rstest
 claude plugin install rstest@rstest
 ```
 
-The plugin makes the skills available in every project. Its version follows
+The plugin makes the skills available in every project, and registers the
+rstest [MCP server](mcp.md) so the skills can call rstest's tools directly.
+Its version follows
 rstest releases, so plugin updates bring the skills for the latest rstest
 rather than the version you have installed. If you pin an older rstest, use
 `rstest install-skills` instead.

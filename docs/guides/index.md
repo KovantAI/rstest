@@ -42,3 +42,4 @@ Task-oriented how-tos. Start with the one that matches what you are doing.
 ## Coding agents
 
 - [Agent skills](agent-skills.md): install the `migrate-to-rstest` and `rstest-triage` skills for Claude Code, Codex, and other agents
+- [MCP server](mcp.md): `rstest mcp` gives an agent `run`, `explain`, `flaky`, `bisect` and `replay` as tools with JSON results

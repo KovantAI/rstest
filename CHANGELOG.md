@@ -7,6 +7,15 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **`rstest mcp`: an MCP server for coding agents.** Gives an agent `run`,
+  `explain`, `flaky`, `bisect` and `replay` as tools with JSON results, so it
+  no longer parses terminal output. `run` returns the exit status, the counts
+  and only the failures, with their failure text, shared causes and import
+  errors. Cancelling a call stops the run. The Claude Code plugin registers
+  the server, and `rstest install-skills` prints the `claude mcp add` line.
+  The `rstest-triage` skill uses the tools when they are connected. See
+  [MCP server](docs/guides/mcp.md).
+
 - **Faster first run without a duration cache.** With no recorded duration
   for any test, `--dist load` now sends chunks about 16x smaller, so a file
   of slow tests spreads over the workers instead of landing on one as a
