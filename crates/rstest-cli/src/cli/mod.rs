@@ -327,7 +327,9 @@ pub struct Cli {
 
     /// Distribution mode: "load" (dynamic, duration-aware), "loadfile",
     /// "loadscope", "loadgroup" (xdist_group marker affinity), or "each"
-    /// (every test on every worker). [default: load]
+    /// (every test on every worker). pytest-xdist's "worksteal" runs as
+    /// "load", and "no" as "load" with -n, single-worker mode without it.
+    /// [default: load]
     #[arg(long)]
     pub(crate) dist: Option<String>,
 
@@ -576,6 +578,21 @@ pub struct Cli {
 }
 
 impl Cli {
+    /// Map pytest-xdist `--dist` spellings rstest has no mode of its own for,
+    /// so every reader of `dist` sees an rstest mode. `worksteal` is `load`
+    /// (already slowest-first from the duration cache). `no` follows xdist:
+    /// `load` when `-n` is given, one process (`-n 0`) when it is not.
+    pub(crate) fn accept_xdist_spellings(&mut self) {
+        match self.dist.as_deref() {
+            Some("worksteal") => self.dist = Some("load".into()),
+            Some("no") => {
+                self.dist = Some("load".into());
+                self.numprocesses.get_or_insert_with(|| "0".into());
+            }
+            _ => {}
+        }
+    }
+
     /// The files a run writes itself. The clean-tree checks skip them, or a
     /// report left untracked in the checkout would mark every later run dirty.
     pub(crate) fn run_outputs(&self) -> Vec<&Path> {
@@ -599,7 +616,11 @@ impl Cli {
 /// `invalid digit found in string`. The value stays a string (`auto` kept
 /// verbatim for the banner).
 fn numprocesses_arg(s: &str) -> Result<String, String> {
-    if crate::config::is_valid_numprocesses(s) {
+    // pytest-xdist's `-n logical` (logical cores) is what rstest's `auto`
+    // starts from, so copy-pasted xdist lines run unchanged.
+    if s == "logical" {
+        Ok("auto".to_string())
+    } else if crate::config::is_valid_numprocesses(s) {
         Ok(s.to_string())
     } else {
         Err(format!("expected {}", crate::config::NUMPROCESSES_EXPECTED))
@@ -852,6 +873,29 @@ mod tests {
     }
 
     #[test]
+    fn xdist_spellings_map_to_rstest_modes() {
+        let parse = |args: &[&str]| {
+            let mut cli = Cli::try_parse_from(v(args)).unwrap();
+            cli.accept_xdist_spellings();
+            (cli.numprocesses, cli.dist)
+        };
+        let s = |x: &str| Some(x.to_string());
+        assert_eq!(parse(&["rstest", "-n", "logical"]).0, s("auto"));
+        assert_eq!(parse(&["rstest", "-nlogical"]).0, s("auto"));
+        assert_eq!(parse(&["rstest", "--dist", "worksteal"]), (None, s("load")));
+        // xdist: `--dist no` alone is no distribution; with -n it is `load`.
+        assert_eq!(parse(&["rstest", "--dist=no"]), (s("0"), s("load")));
+        assert_eq!(
+            parse(&["rstest", "-n", "4", "--dist", "no"]),
+            (s("4"), s("load"))
+        );
+        assert_eq!(
+            parse(&["rstest", "--dist", "loadfile"]),
+            (None, s("loadfile"))
+        );
+    }
+
+    #[test]
     fn numprocesses_rejects_non_count_at_parse_time() {
         // Regression: `-n abc` used to parse fine and later die with a bare
         // `Error: invalid digit found in string` (no flag, no value named).
@@ -859,7 +903,7 @@ mod tests {
             let cli = Cli::try_parse_from(v(&["rstest", "-n", good])).unwrap();
             assert_eq!(cli.numprocesses.as_deref(), Some(good));
         }
-        for bad in ["abc", "2 ", "4.0", "", "logical"] {
+        for bad in ["abc", "2 ", "4.0", "", "physical"] {
             let err = Cli::try_parse_from(v(&["rstest", "-n", bad]))
                 .expect_err(bad)
                 .to_string();

@@ -3,6 +3,16 @@
 All notable changes to rstest. Pre-1.0: minor behavior changes may occur
 between 0.x releases and are listed here.
 
+## Unreleased
+
+### Features
+
+- **pytest-xdist's `-n logical`, `--dist worksteal` and `--dist no` are
+  accepted**, so xdist CI lines run on rstest unchanged. `-n logical` runs
+  as `-n auto`, `--dist worksteal` as `load`, and `--dist no` as `load` with
+  `-n` or single-worker mode without it (as in xdist). All three used to be
+  rejected. See [Migrating from pytest-xdist](docs/guides/migrate-from-xdist.md#flag-map).
+
 ## 0.14.0 (2026-12-11)
 
 ### Features
