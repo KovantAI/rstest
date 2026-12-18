@@ -12,7 +12,7 @@ between 0.x releases and are listed here.
   summary, replay journal and reports before exiting 2. Set it under the CI
   job limit so a hang still leaves its artifacts. On Windows, Ctrl+C,
   Ctrl+Break and a CI job cancellation now do the same instead of ending the
-  run with nothing written. See
+  run with nothing written. Also settable as `[tool.rstest] deadline`. See
   [`--deadline`](docs/reference/cli.md#-deadline-duration).
 
 - **`rstest mcp`: an MCP server for coding agents.** Gives an agent `run`,

@@ -84,9 +84,7 @@ pub fn run() -> Result<i32> {
     {
         cache::disable_for_run();
     }
-    if let Some(spec) = &cli.deadline {
-        run::arm_deadline(spec, cli.watch)?;
-    }
+    run::arm_deadline(&cli)?;
     if cli.watch {
         if cli.budget.is_some() {
             anyhow::bail!(

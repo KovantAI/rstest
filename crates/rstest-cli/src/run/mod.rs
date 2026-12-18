@@ -583,10 +583,25 @@ pub fn execute(cli: &Cli, args: &[String]) -> Result<i32> {
     execute_inner(cli, args, None)
 }
 
-/// Arm `--deadline SPEC` (see [`crate::scheduling::interrupt`]), counted from
-/// now, i.e. rstest's start.
-pub(crate) fn arm_deadline(spec: &str, watch: bool) -> Result<()> {
-    let secs = deadline_secs(spec, watch)?;
+pub(crate) use cache::parse_duration_secs;
+
+/// Arm the run's deadline (see [`crate::scheduling::interrupt`]), counted from
+/// now, i.e. rstest's start: `--deadline`, else `[tool.rstest] deadline`. The
+/// flag is refused under `--watch`; the setting, meant for CI runs, is not
+/// applied there.
+pub(crate) fn arm_deadline(cli: &Cli) -> Result<()> {
+    let spec = match &cli.deadline {
+        Some(spec) => spec.clone(),
+        None if cli.watch => return Ok(()),
+        None => {
+            let cwd = std::env::current_dir()?;
+            match config::rstest_settings(&cwd, &mut std::io::stderr()).deadline {
+                Some(spec) => spec,
+                None => return Ok(()),
+            }
+        }
+    };
+    let secs = deadline_secs(&spec, cli.watch)?;
     crate::scheduling::interrupt::set_deadline(std::time::Duration::from_secs(secs), spec.trim());
     Ok(())
 }

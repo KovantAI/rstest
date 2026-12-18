@@ -247,8 +247,15 @@ fn sigint_to_rstest_alone_stops_a_hung_single_session() {
 /// `--deadline`: with nobody sending a signal, a hung run still stops when the
 /// deadline passes, names the hung test and writes its reports. `hang` is the
 /// hung test's body; `journal` whether a replay journal is expected (a pool
-/// run). Returns the combined output.
-fn deadline_stops_the_run(tag: &str, extra: &[&str], hang: &str, journal: bool) -> Option<String> {
+/// run); `from_settings` sets it in `[tool.rstest]` instead of the flag.
+/// Returns the combined output.
+fn deadline_stops(
+    tag: &str,
+    extra: &[&str],
+    hang: &str,
+    journal: bool,
+    from_settings: bool,
+) -> Option<String> {
     let venv = pytest_env()?;
     let dir = fresh_dir(tag);
     std::fs::write(
@@ -259,18 +266,20 @@ fn deadline_stops_the_run(tag: &str, extra: &[&str], hang: &str, journal: bool) 
     // Sorts first, so `-n 0` runs it before the hang.
     std::fs::write(dir.join("test_a_ok.py"), "def test_ok():\n    pass\n").unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_rstest"));
-    cmd.args([
-        "--deadline",
-        "4s",
-        "--junitxml",
-        "j.xml",
-        "--report-json",
-        "r.json",
-    ])
-    .args(extra)
-    .current_dir(&dir)
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped());
+    if from_settings {
+        std::fs::write(
+            dir.join("pyproject.toml"),
+            "[tool.rstest]\ndeadline = \"4s\"\n",
+        )
+        .unwrap();
+    } else {
+        cmd.args(["--deadline", "4s"]);
+    }
+    cmd.args(["--junitxml", "j.xml", "--report-json", "r.json"])
+        .args(extra)
+        .current_dir(&dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if let Some(v) = &venv {
         let path = std::env::var("PATH").unwrap_or_default();
         cmd.env("VIRTUAL_ENV", v)
@@ -311,6 +320,18 @@ fn deadline_stops_the_run(tag: &str, extra: &[&str], hang: &str, journal: bool) 
 }
 
 const SLEEP: &str = "time.sleep(300)";
+
+/// [`deadline_stops`] with `--deadline` on the command line.
+fn deadline_stops_the_run(tag: &str, extra: &[&str], hang: &str, journal: bool) -> Option<String> {
+    deadline_stops(tag, extra, hang, journal, false)
+}
+
+#[test]
+fn deadline_from_settings_stops_the_pool() {
+    if let Some(text) = deadline_stops("dl-settings", &["-n", "2"], SLEEP, true, true) {
+        assert!(text.contains("test_hang.py::test_hang"), "{text}");
+    }
+}
 
 #[test]
 fn deadline_stops_the_eager_pool_and_keeps_the_artifacts() {

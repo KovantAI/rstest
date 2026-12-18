@@ -69,7 +69,7 @@ means none.
 | [`--auto-quarantine-max PCT`](#-auto-quarantine-max-pct) | ceiling on auto-quarantined failures per run | 5 | `auto-quarantine-max` | |
 | [`--timeout SECS`](#-timeout-secs) | per-test call-phase deadline | none | | |
 | [`--worker-timeout SECS`](#-worker-timeout-secs) | fixed per-test hang backstop | none (per-test watchdog when a test has a timeout) | `worker-timeout` | |
-| [`--deadline DURATION`](#-deadline-duration) | stop the whole run and write its reports | none | | |
+| [`--deadline DURATION`](#-deadline-duration) | stop the whole run and write its reports | none | `deadline` | |
 | [`--durations-regress RATIO`](#-durations-regress-ratio) | fail on per-test duration regressions | off | | |
 | [`--require-baseline`](#-require-baseline) | missing duration baseline is an error | off | | |
 | [`--cache-remote URL`](#-cache-remote-urldir-cache-pull-cache-push) | shared cache location | none | | `RSTEST_CACHE_REMOTE` |
@@ -697,7 +697,8 @@ rstest --deadline 25m --junitxml junit.xml   # job timeout-minutes: 30
 With `-n 0` the pytest session gets a SIGINT and prints its own
 KeyboardInterrupt summary; a session that has not stopped 10 s later (a test
 stuck outside Python) is killed. On Windows the session is ended at once.
-Not with `--watch`.
+Not with `--watch`. Config `[tool.rstest] deadline` (`"25m"`, or whole
+seconds), which `--watch` does not apply.
 
 ## Durations and regression gates
 
@@ -1232,6 +1233,7 @@ dist = "loadfile"
 reruns = 2
 reruns-only-known-flaky = true
 worker-timeout = 300
+deadline = "25m"        # or whole seconds; not applied under --watch
 collect = "full"        # or "lazy"
 order = "throughput"    # or "fail-fast"
 output = "bar"          # dots|verbose|bar|github|gitlab|buildkite|teamcity|azure|tap|json (default: bar on a TTY, dots off-TTY; unset at -n 0/1 = pytest's own output)
@@ -1247,7 +1249,8 @@ xleak-strict = true     # a stale @pytest.mark.xleak fails the leak gate
 
 These are the only keys read (kebab-case); every other rstest flag
 (`--timeout`, `--html`, `--junitxml`, `--doctor-fail-on`, ...) is
-command-line only. `worker-timeout` takes whole seconds, like the flag.
+command-line only. `worker-timeout` takes whole seconds, like the flag; `deadline` takes the
+flag's durations (`"25m"`) or whole seconds.
 `quarantine` is resolved against the directory of the `pyproject.toml` that
 sets it, so it works from any subdirectory.
 
@@ -1272,7 +1275,8 @@ Expected types: a non-negative integer (`reruns`, `worker-timeout`,
 `auto-quarantine`), an integer from 0 to 100 (`auto-quarantine-max`), a
 non-negative integer or `"auto"` (`numprocesses`), `true` or `false`
 (`reruns-only-known-flaky`), a string (`dist`, `collect`,
-`order`, `output`, `quarantine`), a list of glob strings (`projects`), and a
+`order`, `output`, `quarantine`), a duration or whole seconds above 0
+(`deadline`), a list of glob strings (`projects`), and a
 list of hostnames or CIDRs (`network-allow`). `numprocesses` is checked in full: a
 string other than `"auto"` or a plain digit string (`"four"`, `"4 "`) gets
 the same warning and is ignored, where the same value as `-n` is a parse

@@ -575,6 +575,9 @@ pub struct RstestSettings {
     /// Gate reruns to tests with prior flaky history (`flakes.json`).
     pub reruns_only_known_flaky: Option<bool>,
     pub worker_timeout: Option<u64>,
+    /// `--deadline`, for runs that don't pass the flag: a valid duration
+    /// (`25m`, or whole seconds), more than zero.
+    pub deadline: Option<String>,
     /// Monorepo subproject globs (relative to the pyproject's dir);
     /// restricts/replaces auto-discovery.
     pub projects: Option<Vec<String>>,
@@ -608,6 +611,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "reruns",
     "reruns-only-known-flaky",
     "worker-timeout",
+    "deadline",
     "projects",
     "collect",
     "order",
@@ -725,6 +729,28 @@ pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
                 Some(v) => check.invalid("reruns-only-known-flaky", v, "true or false"),
             },
             worker_timeout: check.uint(tool, "worker-timeout"),
+            deadline: match tool.get("deadline") {
+                None => None,
+                Some(v) => {
+                    let spec = match v {
+                        toml::Value::String(s) => Some(s.trim().to_string()),
+                        toml::Value::Integer(n) => Some(n.to_string()),
+                        _ => None,
+                    };
+                    match spec {
+                        Some(spec)
+                            if crate::run::parse_duration_secs(&spec).is_ok_and(|n| n > 0) =>
+                        {
+                            Some(spec)
+                        }
+                        _ => check.invalid(
+                            "deadline",
+                            v,
+                            "a duration such as \"25m\", or whole seconds, more than 0",
+                        ),
+                    }
+                }
+            },
             projects: match tool.get("projects") {
                 None => None,
                 Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
@@ -810,6 +836,7 @@ numprocesses = 4
 dist = "loadfile"
 reruns = 2
 worker-timeout = 120
+deadline = "25m"
 "#,
         )
         .unwrap();
@@ -818,6 +845,36 @@ worker-timeout = 120
         assert_eq!(s.dist.as_deref(), Some("loadfile"));
         assert_eq!(s.reruns, Some(2));
         assert_eq!(s.worker_timeout, Some(120));
+        assert_eq!(s.deadline.as_deref(), Some("25m"));
+    }
+
+    #[test]
+    fn settings_deadline_takes_a_duration_or_seconds() {
+        let read = |name: &str, value: &str| {
+            let d = tmpdir(name);
+            std::fs::write(
+                d.join("pyproject.toml"),
+                format!("[tool.rstest]\ndeadline = {value}\n"),
+            )
+            .unwrap();
+            let mut err = Vec::new();
+            let s = rstest_settings(&d, &mut err);
+            (s.deadline, String::from_utf8_lossy(&err).into_owned())
+        };
+        assert_eq!(read("dl-secs", "1500").0.as_deref(), Some("1500"));
+        assert_eq!(read("dl-str", "\" 90s \"").0.as_deref(), Some("90s"));
+        for (name, bad) in [
+            ("dl-zero", "0"),
+            ("dl-word", "\"soon\""),
+            ("dl-float", "1.5"),
+        ] {
+            let (got, err) = read(name, bad);
+            assert_eq!(got, None, "{bad}");
+            assert!(
+                err.contains(&format!("ignoring [tool.rstest] deadline = {bad}")),
+                "{err}"
+            );
+        }
     }
 
     #[test]
