@@ -50,7 +50,7 @@ pub fn watch_loop(cli: &Cli, base_args: &[String]) -> Result<()> {
     }
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(event) = res {
-            for path in event.paths {
+            for path in changed_paths(event) {
                 let _ = tx.send(Event::Changed(path));
             }
         }
@@ -111,6 +111,17 @@ pub fn watch_loop(cli: &Cli, base_args: &[String]) -> Result<()> {
         crate::scheduling::worker::drop_stale_template();
         status = execute(cli, &args)?;
     }
+}
+
+/// The paths a watcher event changed. Access events (inotify `IN_OPEN` /
+/// `IN_CLOSE_*`, on by default in notify 9) are reads, not edits: pytest or a
+/// worker opening `pyproject.toml` after the stale drain would otherwise
+/// trigger a spurious full rerun.
+fn changed_paths(event: notify::Event) -> Vec<PathBuf> {
+    if event.kind.is_access() {
+        return Vec::new();
+    }
+    event.paths
 }
 
 /// `--watch` keeps a warm template for the session by default on Unix
@@ -374,6 +385,26 @@ mod tests {
     use super::*;
 
     const NO_DEBOUNCE: Duration = Duration::from_millis(0);
+
+    #[test]
+    fn reading_a_file_is_not_a_change() {
+        use notify::event::{AccessKind, AccessMode, CreateKind, EventKind, ModifyKind};
+        let p = PathBuf::from("pyproject.toml");
+        let ev = |kind| notify::Event::new(kind).add_path(p.clone());
+        for read in [
+            EventKind::Access(AccessKind::Open(AccessMode::Any)),
+            EventKind::Access(AccessKind::Close(AccessMode::Read)),
+            EventKind::Access(AccessKind::Close(AccessMode::Write)),
+        ] {
+            assert!(changed_paths(ev(read)).is_empty(), "{read:?}");
+        }
+        for edit in [
+            EventKind::Modify(ModifyKind::Any),
+            EventKind::Create(CreateKind::File),
+        ] {
+            assert_eq!(changed_paths(ev(edit)), vec![p.clone()], "{edit:?}");
+        }
+    }
 
     #[test]
     fn watch_defaults_to_the_warm_template_on_unix() {
