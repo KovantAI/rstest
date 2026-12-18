@@ -127,8 +127,9 @@ full list is under [`--fork-pool`](../reference/cli.md#-fork-pool). If the
 template fails, that cycle spawns its workers the usual way, and after two
 failures in a row the session stops using it.
 
-It is off under coverage (`--cov`), which it doesn't support yet. To turn it
-off, pass `--fork-pool` (prewarm the pytest core only) or `--fork-pool=core`.
+Under `--cov` the template measures its own imports, so each cycle's
+coverage report still counts the lines that only run at import (see
+[`--fork-pool`](../reference/cli.md#-fork-pool)). To turn it off, pass `--fork-pool` (prewarm the pytest core only) or `--fork-pool=core`.
 Single-worker cycles (`-n 0`/`-n 1`) never use it.
 
 Selection is **incremental** across the session: the import graph stays warm,

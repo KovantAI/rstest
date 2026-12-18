@@ -396,6 +396,20 @@ def _gate(total: float, fail_under: float | int, precision: int) -> int:
     return status
 
 
+def _stage_template_data(cov: Any, path: str | None) -> None:
+    """Copy the `--fork-pool=app` template's data (the lines it ran importing
+    the app) in as one more suffixed data file, for the combine to merge. A
+    copy: a `--watch` template outlives the run, and every cycle merges it."""
+    if not path:
+        return
+    import shutil
+
+    try:
+        shutil.copyfile(path, os.path.abspath(cov.config.data_file) + ".rstest-warm")
+    except OSError as exc:
+        log.warning("warm template coverage not merged: %s", exc)
+
+
 def main(argv: list[str]) -> int:
     # coverage is provided by the user's project (pytest-cov / coverage), not a
     # declared worker dependency; imported lazily so the worker loads without it.
@@ -418,6 +432,7 @@ def main(argv: list[str]) -> int:
     cov = coverage.Coverage(config_file=_arg_value(argv, "--cov-config") or ".coveragerc")
     try:
         if not already_reported:
+            _stage_template_data(cov, _arg_value(argv, "--rstest-cov-template"))
             # Suffixed worker data files exist after a pool run.
             cov.combine(keep=False)
             cov.save()

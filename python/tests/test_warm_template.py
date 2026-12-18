@@ -637,3 +637,50 @@ def test_prewarm_without_a_result_path_or_with_an_unwritable_one(tmp_path):
     assert warm.prewarm(str(manifest), None)
     assert warm.prewarm(str(manifest), str(tmp_path / "no" / "such" / "dir.json"))
     assert not (tmp_path / "no").exists()
+
+
+# ── coverage (zygote) ───────────────────────────────────────────────────────
+
+
+def test_cov_sources_follow_pytest_cov():
+    assert warm.cov_sources(["--cov=a", "--cov", "b", "--cov-config", "c"]) == ["a", "b"]
+    # A bare `--cov` anywhere measures everything, as in pytest-cov.
+    assert warm.cov_sources(["--cov=a", "--cov"]) is None
+    assert warm.cov_sources(["--cov", "--cov-config", "c"]) is None
+    assert warm.cov_sources([]) is None
+
+
+def test_template_coverage_saves_import_time_lines(tmp_path, monkeypatch):
+    pytest.importorskip("coverage")
+    import coverage
+
+    pkg = tmp_path / "wt_covpkg.py"
+    pkg.write_text("def used(x):\n    return x * 2\n")
+    data = tmp_path / "warm.coverage"
+    data.write_text("stale")  # a previous template's file goes first
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(warm.COV_ENV, json.dumps({"data": str(data), "args": [f"--cov={tmp_path}"]}))
+    outer = coverage.Coverage.current()
+    if outer is not None:
+        outer.stop()  # this suite may itself run under --cov
+    try:
+        cov = warm.start_coverage()
+        assert cov is not None
+        __import__("wt_covpkg")  # written to tmp_path above, so not statically resolvable
+
+        warm.stop_coverage(cov, save=True)
+        assert coverage.Coverage.current() is None
+    finally:
+        sys.modules.pop("wt_covpkg", None)
+        if outer is not None:
+            outer.start()
+    got = coverage.CoverageData(str(data))
+    got.read()
+    assert got.lines(str(pkg)) == [1]
+
+
+def test_template_coverage_is_off_without_the_env(monkeypatch):
+    monkeypatch.delenv(warm.COV_ENV, raising=False)
+    assert warm.start_coverage() is None
+    warm.stop_coverage(None, save=True)  # no-op

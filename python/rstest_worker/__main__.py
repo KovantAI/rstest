@@ -115,7 +115,10 @@ def _fork_pool(argv: list[str]) -> None:
     if manifest:
         from rstest_worker._internal import warm
 
-        if not warm.prewarm(manifest, os.environ.get(warm.RESULT_ENV)):
+        cov = warm.start_coverage()
+        clean = warm.prewarm(manifest, os.environ.get(warm.RESULT_ENV))
+        warm.stop_coverage(cov, save=clean)
+        if not clean:
             # A guard fired: this process carries a side effect no child may
             # share. Start over as a plain core zygote (same pid, same
             # inherited pipe fds), and the next run skips the denied module.
@@ -184,7 +187,10 @@ def _template_server(argv: list[str]) -> None:
     if manifest:
         from rstest_worker._internal import warm
 
-        if not warm.prewarm(manifest, os.environ.get(warm.RESULT_ENV)):
+        cov = warm.start_coverage()
+        clean = warm.prewarm(manifest, os.environ.get(warm.RESULT_ENV))
+        warm.stop_coverage(cov, save=clean)
+        if not clean:
             os.environ.pop("RSTEST_WARM_MANIFEST")
             sys.stderr.flush()
             os.execv(

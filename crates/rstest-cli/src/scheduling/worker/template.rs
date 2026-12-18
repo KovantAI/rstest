@@ -529,6 +529,7 @@ mod tests {
             env.warm = Some(crate::scheduling::warm::WorkerWarm {
                 manifest: None,
                 result: crate::scratch::dir().join("tpl-test-result.json"),
+                coverage: None,
             });
             let mut server = TemplateServer::start(python, 2, &env).expect("template server");
             let seen = SeenStartupStderr::default();

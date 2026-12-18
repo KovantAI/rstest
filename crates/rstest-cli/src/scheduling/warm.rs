@@ -7,6 +7,10 @@
 //! guard rejects goes on the manifest's deny list and is imported per worker.
 //! A warm-template problem never fails a run: the zygote falls back to the
 //! plain core (`--fork-pool`) behavior.
+//!
+//! Under `--cov` the zygote measures its own imports too (their module-level
+//! lines never run again in a forked worker) and saves them to
+//! [`WarmCoverage::data`], which covtool merges with the workers' data.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -54,8 +58,10 @@ pub struct Manifest {
     /// Module -> why it is imported per worker instead of in the template.
     #[serde(default)]
     pub deny: BTreeMap<String, String>,
-    /// Set when a worker found coverage tracing (e.g. `--cov` from
-    /// `addopts`): template imports would lose their import-time lines.
+    /// Set when a worker found coverage tracing that the command line did not
+    /// ask for (`--cov` from `addopts`): the zygote can't measure what it
+    /// doesn't know about, so template imports would lose their import-time
+    /// lines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
 }
@@ -105,6 +111,36 @@ pub struct WorkerWarm {
     pub manifest: Option<PathBuf>,
     /// Where the zygote writes its [`Outcome`].
     pub result: PathBuf,
+    /// `--cov` on the command line: the zygote measures its imports.
+    pub coverage: Option<WarmCoverage>,
+}
+
+/// What the zygote needs to measure its imports the way pytest-cov measures a
+/// worker (`RSTEST_WARM_COV`, JSON).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct WarmCoverage {
+    /// Where the zygote saves the lines it ran; covtool merges this file.
+    pub data: PathBuf,
+    /// The `--cov`, `--cov-config` and `--cov-branch` args.
+    pub args: Vec<String>,
+}
+
+impl WarmCoverage {
+    /// Measure the template when the command line asks for coverage (and
+    /// doesn't turn it off with `--no-cov`).
+    fn of(args: &[String]) -> Option<Self> {
+        if !crate::coverage_skip::coverage_requested(args) || args.iter().any(|a| a == "--no-cov") {
+            return None;
+        }
+        let mut cov_args = crate::cov_scope::coverage_args(args);
+        if args.iter().any(|a| a == "--cov-branch") {
+            cov_args.push("--cov-branch".into());
+        }
+        Some(Self {
+            data: crate::scratch::dir().join("warm.coverage"),
+            args: cov_args,
+        })
+    }
 }
 
 /// A prepared `=app` run.
@@ -124,28 +160,34 @@ pub struct Stats {
 }
 
 /// Why this run can't use `=app` (it then runs as `=core`), or None.
-pub fn refusal(unix: bool, coverage: bool, prior: Option<&Manifest>) -> Option<String> {
+/// `cli_cov`: `--cov` on the command line, which the zygote measures; it also
+/// lifts a refusal recorded for `--cov` in `addopts`.
+pub fn refusal(
+    unix: bool,
+    inherited_cov: bool,
+    cli_cov: bool,
+    prior: Option<&Manifest>,
+) -> Option<String> {
     if !unix {
         return Some("--fork-pool=app needs fork (Unix); spawning workers as usual".into());
     }
-    if coverage {
+    if inherited_cov {
         return Some(
-            "--fork-pool=app does not support coverage yet (template imports would lose \
-             their import-time lines); using --fork-pool"
+            "--fork-pool=app does not support running under an outer pytest-cov (it \
+             would measure the template itself); using --fork-pool"
                 .into(),
         );
     }
     prior
         .and_then(|m| m.refused.as_ref())
+        .filter(|_| !cli_cov)
         .map(|why| format!("--fork-pool=app is off for this project: {why}; using --fork-pool"))
 }
 
-/// Coverage requested on the command line or inherited from a pytest-cov
-/// parent. `--cov` from `addopts` is caught by the workers instead (see
-/// [`Manifest::refused`]).
-pub fn coverage_requested(args: &[String]) -> bool {
-    args.iter().any(|a| a == "--cov" || a.starts_with("--cov="))
-        || std::env::var_os("COV_CORE_SOURCE").is_some()
+/// rstest itself runs under a pytest-cov parent, whose subprocess hook starts
+/// coverage in every Python process, the zygote included.
+pub fn inherited_coverage() -> bool {
+    std::env::var_os("COV_CORE_SOURCE").is_some()
 }
 
 pub(crate) fn load(path: &Path) -> Option<Manifest> {
@@ -157,7 +199,13 @@ pub(crate) fn load(path: &Path) -> Option<Manifest> {
 pub fn prepare(key: Key, args: &[String], sink: &mut Sink) -> Option<WarmRun> {
     let path = cache::file(FILE);
     let prior = load(&path);
-    if let Some(why) = refusal(cfg!(unix), coverage_requested(args), prior.as_ref()) {
+    let coverage = WarmCoverage::of(args);
+    if let Some(why) = refusal(
+        cfg!(unix),
+        inherited_coverage(),
+        coverage.is_some(),
+        prior.as_ref(),
+    ) {
         sink.warn(&format!("rstest: note: {why}"));
         return None;
     }
@@ -166,6 +214,7 @@ pub fn prepare(key: Key, args: &[String], sink: &mut Sink) -> Option<WarmRun> {
         env: WorkerWarm {
             manifest: usable.then(|| path.clone()),
             result: crate::scratch::dir().join("warm-result.json"),
+            coverage,
         },
         key,
         path,
@@ -221,9 +270,10 @@ pub fn finish(run: WarmRun, record: Record, sink: &mut Sink) -> Option<Stats> {
         },
         modules,
         deny,
-        refused: record
-            .coverage
-            .then(|| "coverage is active in the workers".to_string()),
+        // The zygote measured a command-line `--cov`; only coverage it was
+        // not told about (`addopts`) loses lines.
+        refused: (record.coverage && run.env.coverage.is_none())
+            .then(|| "--cov is set only in addopts (pass it on the command line)".to_string()),
     };
     // Written only when it changed: under `--watch` a rewrite would mark the
     // template server stale every cycle.
@@ -288,27 +338,51 @@ mod tests {
     }
 
     #[test]
-    fn refused_off_unix_under_coverage_and_when_the_manifest_says_so() {
-        assert!(refusal(false, false, None)
+    fn refused_off_unix_under_outer_coverage_and_when_the_manifest_says_so() {
+        assert!(refusal(false, false, false, None)
             .unwrap()
             .contains("needs fork (Unix)"));
-        assert!(refusal(true, true, None).unwrap().contains("coverage"));
+        assert!(refusal(true, true, false, None)
+            .unwrap()
+            .contains("outer pytest-cov"));
+        // Command-line coverage is measured by the zygote: no refusal.
+        assert_eq!(refusal(true, false, true, None), None);
         let m = Manifest {
-            refused: Some("coverage is active in the workers".into()),
+            refused: Some("--cov is set only in addopts".into()),
             ..Manifest::default()
         };
-        assert!(refusal(true, false, Some(&m))
+        assert!(refusal(true, false, false, Some(&m))
             .unwrap()
-            .contains("coverage is active"));
-        assert_eq!(refusal(true, false, Some(&Manifest::default())), None);
-        assert_eq!(refusal(true, false, None), None);
+            .contains("only in addopts"));
+        // Moving `--cov` to the command line lifts it.
+        assert_eq!(refusal(true, false, true, Some(&m)), None);
+        assert_eq!(
+            refusal(true, false, false, Some(&Manifest::default())),
+            None
+        );
+        assert_eq!(refusal(true, false, false, None), None);
     }
 
     #[test]
-    fn coverage_is_read_from_the_command_line() {
+    fn command_line_coverage_is_measured_by_the_zygote() {
         let a = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(coverage_requested(&a(&["--cov=pkg", "tests"])));
-        assert!(coverage_requested(&a(&["--cov"])));
+        let c = WarmCoverage::of(&a(&[
+            "--cov=pkg",
+            "--cov-branch",
+            "--cov-config",
+            "cfg.ini",
+            "-q",
+            "tests",
+        ]))
+        .unwrap();
+        assert_eq!(
+            c.args,
+            a(&["--cov=pkg", "--cov-config", "cfg.ini", "--cov-branch"])
+        );
+        assert!(c.data.ends_with("warm.coverage"));
+        assert!(WarmCoverage::of(&a(&["--cov"])).is_some());
+        assert_eq!(WarmCoverage::of(&a(&["--cov=pkg", "--no-cov"])), None);
+        assert_eq!(WarmCoverage::of(&a(&["tests"])), None);
     }
 
     #[test]
@@ -348,6 +422,7 @@ mod tests {
             env: WorkerWarm {
                 manifest: None,
                 result: dir.join("result.json"),
+                coverage: None,
             },
             key,
             path: dir.join("manifest.json"),
@@ -471,13 +546,23 @@ mod tests {
     }
 
     #[test]
-    fn coverage_in_the_workers_refuses_later_runs() {
+    fn coverage_in_the_workers_refuses_later_runs_only_from_addopts() {
         let dir = TmpDir::new();
         let mut record = Record::default();
         record.merge(vec!["a".into()], vec![], true);
         let (mut sink, _cap) = Sink::captured();
         finish(run_in(dir.path(), None, key("k")), record, &mut sink);
         let m = load(&dir.path().join("manifest.json")).unwrap();
-        assert!(refusal(true, false, Some(&m)).is_some());
+        assert!(refusal(true, false, false, Some(&m)).is_some());
+
+        // `--cov` on the command line: the zygote measured it, nothing latches.
+        let dir = TmpDir::new();
+        let mut record = Record::default();
+        record.merge(vec!["a".into()], vec![], true);
+        let mut run = run_in(dir.path(), None, key("k"));
+        run.env.coverage = WarmCoverage::of(&["--cov".to_string()]);
+        finish(run, record, &mut sink);
+        let m = load(&dir.path().join("manifest.json")).unwrap();
+        assert_eq!(m.refused, None);
     }
 }

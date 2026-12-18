@@ -7,6 +7,14 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **`--fork-pool=app` works with `--cov`.** The warm template now measures
+  its own imports, with the workers' `--cov` settings, and the combined
+  report merges them, so `def` and `class` lines and other module-level code
+  still count though no worker runs them again. `--cov` used to turn `app`
+  off, and `--watch` with `--cov` now keeps its warm template too. `--cov`
+  set only in `addopts` still turns `app` off: pass it on the command line.
+  See [`--fork-pool`](docs/reference/cli.md#-fork-pool).
+
 - **pytest-xdist's `-n logical`, `--dist worksteal` and `--dist no` are
   accepted**, so xdist CI lines run on rstest unchanged. `-n logical` runs
   as `-n auto`, `--dist worksteal` as `load`, and `--dist no` as `load` with
