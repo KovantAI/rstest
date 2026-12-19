@@ -74,6 +74,71 @@ def _ignored_by_recursion(session, path: str) -> bool:
     return False
 
 
+def _preload_conftests(session) -> dict:
+    """Import every conftest under the session's initial args before the
+    first test, as a full collection would. Returns the conftests whose
+    fixtures pytest deferred, by directory, for the caller to register when
+    that directory is collected (see `LazyDispatchPlugin`).
+
+    Eager collection walks the whole tree, so every conftest's import-time
+    code (`sys.path` edits, env defaults, a settings `reload()`) runs before
+    any test. Lazy collection reaches a directory only when a file in it is
+    assigned, so that code would run mid-session, after whatever state the
+    earlier tests left behind. Walk the tree the way `Dir.collect` does:
+    sorted, each directory's conftests loaded before its children are
+    checked against `pytest_ignore_collect` with that directory's hooks.
+
+    A conftest that fails or skips at import is left alone: the directory is
+    not descended into, and the normal per-file collection imports it again
+    and reports the error or skip where a full collection would.
+    """
+    config = getattr(session, "config", None)
+    invocation = getattr(getattr(config, "invocation_params", None), "dir", None)
+    args = getattr(config, "args", None)
+    if config is None or invocation is None or not args:
+        return {}
+    pm = config.pluginmanager
+    # pytest >= 9.1 holds a conftest's fixtures until its Directory is
+    # collected, and drops whatever is still held at `pytest_collection_finish`,
+    # which lazy reaches after every batch: a conftest preloaded for a
+    # directory a later batch collects would lose its fixtures.
+    pending = getattr(getattr(session, "_fixturemanager", None), "_pending_conftests", None)
+    held_before = set(pending) if pending is not None else set()
+    importmode = config.getoption("importmode")
+    rootpath = config.rootpath
+    namespace = config.getini("consider_namespace_packages")
+    initial = [(invocation / a.split("::", 1)[0]).absolute() for a in args]
+    stack = [p for p in reversed(initial) if p.is_dir()]
+    while stack:
+        directory = stack.pop()
+        try:
+            pm._loadconftestmodules(
+                directory, importmode, rootpath=rootpath, consider_namespace_packages=namespace
+            )
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException:  # incl. Skipped: collection reports it
+            continue
+        ihook = session.gethookproxy(directory)
+        try:
+            with os.scandir(directory) as it:
+                names = sorted(e.name for e in it if e.is_dir())
+        except OSError:
+            continue
+        children = []
+        for name in names:
+            path = directory / name
+            if path not in initial and ihook.pytest_ignore_collect(
+                collection_path=path, config=config
+            ):
+                continue
+            children.append(path)
+        stack.extend(reversed(children))
+    if pending is None:
+        return {}
+    return {d: pending.pop(d) for d in list(pending) if d not in held_before}
+
+
 # _DRAINED_NEXTITEM: an item that runs with nothing queued behind it gets the
 # Session as its `nextitem`, not pytest's "last item" None. The orchestrator
 # may still send a drained worker more work (the serial phase, reruns), and
@@ -458,6 +523,7 @@ class LazyDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
         session.testscollected = 0
         session.items = []
         _share_directory_nodes(session)
+        self._held_conftests = _preload_conftests(session)
         payload = {}
         # No `cache` attribute at all with `-p no:cacheprovider`.
         cache = getattr(session.config, "cache", None)
@@ -471,6 +537,20 @@ class LazyDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
             payload["maxfail"] = maxfail
         self._conn.send("lazy_ready", payload)
         return True
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_make_collect_report(self, collector):
+        """Register a preloaded conftest's fixtures on its Directory, as
+        pytest's FixtureManager does for a conftest it imports itself."""
+        report = yield
+        held = getattr(self, "_held_conftests", None)
+        if held and isinstance(collector, pytest.Directory):
+            plugin = held.pop(collector.path, None)
+            if plugin is not None:
+                session = collector.session
+                node = session if collector.path == session.config.rootpath else collector
+                session._fixturemanager.parsefactories(holder=plugin, node=node)
+        return report
 
     def _collect_by_path(self, session, paths):
         """Collect `paths` in ONE `perform_collect`, grouping items by the
