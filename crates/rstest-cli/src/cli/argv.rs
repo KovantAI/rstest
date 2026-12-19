@@ -5,29 +5,7 @@
 
 use std::path::Path;
 
-/// pytest short options that take a value. In a cluster (`-rA`, `-ksmoke`,
-/// `-pno:cov`) everything after one of these is its value, not more switches.
-const SHORT_VALUE_FLAGS: &[char] = &['k', 'm', 'p', 'c', 'o', 'W', 'r', 'n'];
-
-/// The short switches in one pytest argv token, the way argparse expands a
-/// cluster: `-sv` -> `['s', 'v']`, `-xrA` -> `['x', 'r']` (`A` is `-r`'s value).
-/// Empty for long options, a bare `-`, and positionals.
-pub(crate) fn short_switches(arg: &str) -> Vec<char> {
-    let Some(rest) = arg.strip_prefix('-') else {
-        return Vec::new();
-    };
-    if rest.starts_with('-') {
-        return Vec::new();
-    }
-    let mut out = Vec::new();
-    for c in rest.chars() {
-        out.push(c);
-        if SHORT_VALUE_FLAGS.contains(&c) {
-            break;
-        }
-    }
-    out
-}
+pub(crate) use crate::text::{short_switches, SHORT_VALUE_FLAGS};
 
 /// Does this argv token set short switch `c`, alone or clustered (`-x`, `-xv`)?
 pub(crate) fn has_short(arg: &str, c: char) -> bool {

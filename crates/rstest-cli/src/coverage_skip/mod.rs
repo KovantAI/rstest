@@ -676,10 +676,8 @@ pub fn coverage_requested(args: &[String]) -> bool {
 /// config change disables skipping (returns empty). Absent / corrupt / schema-
 /// mismatched store also yields empty (nothing skippable).
 pub fn load(scope: &Path, config_fp: &str) -> Baseline {
-    std::fs::read(cache::file_in(scope, FILE))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Outcomes>(&b).ok())
-        .filter(|o| o.schema == SCHEMA && o.config_fp == config_fp)
+    read_outcomes(scope)
+        .filter(|o| o.config_fp == config_fp)
         .map(|o| Baseline {
             green: o.green,
             test_file_hashes: o.test_file_hashes,
@@ -711,10 +709,14 @@ pub fn stored_index_cov(scope: &Path) -> Option<(Vec<String>, Option<String>)> {
 
 /// The stored record, when present and of the current schema.
 fn read_outcomes(scope: &Path) -> Option<Outcomes> {
-    std::fs::read(cache::file_in(scope, FILE))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Outcomes>(&b).ok())
-        .filter(|o| o.schema == SCHEMA)
+    cache::load_versioned(&cache::file_in(scope, FILE))
+}
+
+impl cache::Versioned for Outcomes {
+    const SCHEMA: u32 = SCHEMA;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
 }
 
 /// The last run's green set and per-nodeid def line, ungated by the config
@@ -722,10 +724,7 @@ fn read_outcomes(scope: &Path) -> Option<Outcomes> {
 /// `explain` reports *history* rather than skip-eligibility, so it wants the raw
 /// record regardless. Empty on absent / corrupt / schema-mismatched store.
 pub fn load_raw(scope: &Path) -> (HashSet<String>, HashMap<String, u64>) {
-    std::fs::read(cache::file_in(scope, FILE))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Outcomes>(&b).ok())
-        .filter(|o| o.schema == SCHEMA)
+    read_outcomes(scope)
         .map(|o| (o.green, o.test_lines))
         .unwrap_or_default()
 }
@@ -808,10 +807,7 @@ pub fn record(
         prev_store.as_ref(),
     );
     let inputs = next_inputs(
-        prev_store
-            .as_ref()
-            .filter(|o| o.schema == SCHEMA)
-            .and_then(|o| o.inputs.as_ref()),
+        prev_store.as_ref().and_then(|o| o.inputs.as_ref()),
         seen,
         &green,
         ran,
@@ -831,9 +827,7 @@ pub fn record(
         index_cov_args: config.index_cov_args.clone(),
         index_cov_cwd: config.index_cov_cwd.clone(),
     };
-    if let Ok(bytes) = serde_json::to_vec(&doc) {
-        let _ = cache::write_atomic(&cache::file_in(scope, FILE), &bytes);
-    }
+    let _ = cache::store_versioned(&cache::file_in(scope, FILE), &doc);
 }
 
 /// The [`RecordedInputs`] to store: this run's observations (`seen`, absolute
@@ -1262,9 +1256,7 @@ pub fn carry_forward_unrun(old: &CoverageIndex, new: &mut CoverageIndex, ran: &H
 /// Write the coverage index back to the local cache (same path covtool uses),
 /// after [`carry_forward`]. Best-effort.
 pub fn write_index(index: &CoverageIndex) {
-    if let Ok(bytes) = serde_json::to_vec(index) {
-        let _ = cache::write_atomic(&cache::file(COVERAGE_INDEX_FILE), &bytes);
-    }
+    let _ = cache::store_versioned(&cache::file(COVERAGE_INDEX_FILE), index);
 }
 
 /// Moves a line covered in the old content of a changed file (key `o`) onto

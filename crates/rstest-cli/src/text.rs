@@ -34,54 +34,29 @@ pub fn truncate_on_boundary(s: &mut String, max: usize) {
     s.truncate(cut);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{nodeid_file, truncate_on_boundary};
+/// pytest short options that take a value. In a cluster (`-rA`, `-ksmoke`,
+/// `-pno:cov`) everything after one of these is its value, not more switches.
+pub(crate) const SHORT_VALUE_FLAGS: &[char] = &['k', 'm', 'p', 'c', 'o', 'W', 'r', 'n'];
 
-    #[test]
-    fn nodeid_file_strips_at_first_colons() {
-        assert_eq!(
-            nodeid_file("tests/test_x.py::TestC::test_m[a::b]"),
-            "tests/test_x.py"
-        );
-        assert_eq!(nodeid_file("tests/test_x.py"), "tests/test_x.py");
-        assert_eq!(nodeid_file(""), "");
+/// The short switches in one pytest argv token, the way argparse expands a
+/// cluster: `-sv` -> `['s', 'v']`, `-xrA` -> `['x', 'r']` (`A` is `-r`'s value).
+/// Empty for long options, a bare `-`, and positionals.
+pub(crate) fn short_switches(arg: &str) -> Vec<char> {
+    let Some(rest) = arg.strip_prefix('-') else {
+        return Vec::new();
+    };
+    if rest.starts_with('-') {
+        return Vec::new();
     }
-
-    #[test]
-    fn shorter_than_max_untouched() {
-        let mut s = "hello".to_string();
-        truncate_on_boundary(&mut s, 20_000);
-        assert_eq!(s, "hello");
+    let mut out = Vec::new();
+    for c in rest.chars() {
+        out.push(c);
+        if SHORT_VALUE_FLAGS.contains(&c) {
+            break;
+        }
     }
-
-    #[test]
-    fn ascii_cuts_exactly() {
-        let mut s = "abcdef".to_string();
-        truncate_on_boundary(&mut s, 3);
-        assert_eq!(s, "abc");
-    }
-
-    #[test]
-    fn multibyte_at_boundary_does_not_panic() {
-        // "é" is 2 bytes (0xC3 0xA9). Cutting at byte 1 would split it.
-        let mut s = "aé".to_string(); // bytes: a(1) + é(2) = 3
-        truncate_on_boundary(&mut s, 2); // byte 2 is mid-'é'
-        assert_eq!(s, "a"); // backs up to the boundary at byte 1
-        assert!(s.len() <= 2);
-    }
-
-    #[test]
-    fn cut_on_exact_boundary_keeps_char() {
-        let mut s = "aé".to_string();
-        truncate_on_boundary(&mut s, 3); // exactly the full string
-        assert_eq!(s, "aé");
-    }
-
-    #[test]
-    fn multibyte_first_char_over_limit_yields_empty() {
-        let mut s = "€xyz".to_string(); // '€' is 3 bytes
-        truncate_on_boundary(&mut s, 2); // no boundary in (0,2] except 0
-        assert_eq!(s, "");
-    }
+    out
 }
+
+#[cfg(test)]
+mod tests;

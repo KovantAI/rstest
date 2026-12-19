@@ -21,12 +21,13 @@ use std::sync::mpsc;
 
 use anyhow::Result;
 
+use crate::proto::{self, Event};
 use crate::reporting::progress::Progress;
 use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
 use crate::scheduling::orchestrator::{self, Dedup, PoolCtl};
 use crate::scheduling::pool::PoolOutcome;
-use crate::scheduling::proto::{self, Event};
+use crate::scheduling::pool_run::{Next, PoolRun};
 use crate::scheduling::reruns::Reruns;
 use crate::scheduling::worker::Worker;
 
@@ -130,7 +131,7 @@ fn order_files(
     // totals by the file prefix.
     let mut totals: HashMap<String, f64> = HashMap::new();
     for (id, secs) in cache {
-        let file = id.split("::").next().unwrap_or(id);
+        let file = crate::text::nodeid_file(id);
         *totals.entry(file.to_string()).or_insert(0.0) += secs;
     }
     let mut weights: HashMap<String, f64> = HashMap::new();
@@ -201,40 +202,20 @@ pub fn run_lazy_pool(
         python,
         n,
         args,
-        mode,
         maxfail,
         reruns,
         only_rerun,
         worker_timeout,
         known_flaky,
         worker_env,
-        fork_prewarm,
         // Lazy never reorders by flake history; quarantine only shapes the
         // -x / --maxfail count.
         quarantine,
+        ..
     } = cfg;
-    let (tx, rx) = mpsc::channel::<(usize, Result<Event>)>();
-    // Fork-prewarm the initial pool off one warm zygote when asked (Unix);
-    // otherwise n independent spawns. Each worker then gets its lazy-session
-    // command + reader via start_into. Time the spawn for --doctor startup.
-    let spawn_start = std::time::Instant::now();
-    let workers =
-        crate::scheduling::worker::Worker::spawn_pool(python, n, worker_env, fork_prewarm)?;
-    // What actually happened, not what was asked: spawn_pool falls back to
-    // plain spawns when the zygote can't get its fds.
-    let fork_prewarmed = workers
-        .first()
-        .is_some_and(crate::scheduling::worker::Worker::is_forked);
-    let mut states = Vec::new();
-    for (idx, worker) in workers.into_iter().enumerate() {
-        let worker = start_into(worker, idx, args, &tx)?;
-        states.push(WorkerState::fresh(worker));
-    }
-    // "Pool ready" = every initial worker has emitted its first event; stamped
-    // in the event loop below. See run_pool for why spawn duration is not a fair
-    // startup metric.
-    let mut ready_workers: std::collections::HashSet<usize> = std::collections::HashSet::new();
-    let mut startup_seconds = 0.0f64;
+    let (mut pr, mut states) = PoolRun::start(cfg, track_durations, sink, |w, idx, tx| {
+        Ok(WorkerState::fresh(start_into(w, idx, args, tx)?))
+    })?;
 
     let cwd = std::env::current_dir()?;
     let (file_order, file_weights) =
@@ -243,32 +224,12 @@ pub fn run_lazy_pool(
 
     let continue_on_collect_errors = args.iter().any(|a| a == "--continue-on-collection-errors");
 
-    let mut run = Run::default();
-    run.track_phase_durations = track_durations;
-    let mut prog = Progress::default();
-    // Json mode keeps stdout pure NDJSON; the footer would corrupt it.
-    if mode != crate::reporting::progress::Mode::Json {
-        prog.enable_footer(n, sink.palette().live());
-    }
-    prog.set_mode(mode);
-    let mut fixtures: Vec<proto::FixtureStat> = Vec::new();
-    let mut warnings: Vec<proto::WarningEntry> = Vec::new();
-    let mut statuses = Vec::new();
-    let mut peak_rss: Option<u64> = None;
-    let mut warm_record = crate::scheduling::warm::Record::default();
-    let mut cache_dir: Option<String> = None;
-    let mut sources = crate::scheduling::durations::Collected::default();
     let mut requeued: VecDeque<String> = VecDeque::new();
     let mut serial: VecDeque<String> = VecDeque::new();
     let mut serial_active = false;
     let mut retry: Reruns<String> = Reruns::new(reruns, only_rerun, known_flaky);
     let mut ctl = PoolCtl::new(maxfail, quarantine);
     let mut collect_aborted = false;
-    let mut done_workers = 0usize;
-    let mut restarts_left = n.max(4);
-    // A worker died with the restart budget spent: its work moved to
-    // survivors, and anything left unrun at the end is reported as not run.
-    let mut lost_worker = false;
     // Replay journaling, as in run_pool: each worker's ordered item starts,
     // keyed by nodeid, so `rstest replay` can re-pin this schedule on the
     // eager pool. A one-worker run has no parallel schedule to reproduce.
@@ -287,31 +248,19 @@ pub fn run_lazy_pool(
     // in run_pool.
     let _interrupt = crate::scheduling::interrupt::Guard::install();
     loop {
-        let received = rx.recv_timeout(std::time::Duration::from_millis(500));
-        if let Some(sig) = crate::scheduling::interrupt::requested() {
-            orchestrator::interrupt_all(
-                sink,
-                &mut run,
-                &mut prog,
-                &mut states,
-                |_, s| s.running.clone(),
-                sig,
-            );
-            statuses.push(2); // pytest INTERRUPTED
-            break;
-        }
-        let (idx, event) = match received {
-            Ok(pair) => pair,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                prog.tick(sink);
-                orchestrator::watchdog_tick(sink, &mut states);
+        let (idx, event) = match pr.next(
+            std::time::Duration::from_millis(500),
+            sink,
+            &mut states,
+            |_, s| s.running.clone(),
+        ) {
+            Next::Event(idx, event) => (idx, event),
+            Next::Timeout => {
+                pr.tick(sink, &mut states);
                 continue;
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Next::Stop => break,
         };
-        if ready_workers.len() < n && ready_workers.insert(idx) && ready_workers.len() == n {
-            startup_seconds = spawn_start.elapsed().as_secs_f64();
-        }
         match event {
             Ok(Event::Report(r)) => {
                 if let Some(id) = &states[idx].running {
@@ -321,19 +270,12 @@ pub fn run_lazy_pool(
                         continue;
                     }
                 }
-                ctl.fail_count.record(&r);
-                prog.on_report(sink, Some(idx), &r);
-                sink.emit_report(Some(idx), &r);
-                run.record(Some(idx), r);
-                ctl.trip_maxfail(&mut run, &mut states);
+                pr.report(&mut ctl, &mut states, idx, r, sink, || {});
             }
             Ok(Event::CollectError { path, longrepr }) => {
                 // A file collected again elsewhere (steal / redistribution)
-                // reports the same error: show it once.
-                if run.collect_error(path.clone(), longrepr.clone()) {
-                    prog.on_collect_error(sink, &path, &longrepr);
-                    sink.emit_collect_error(&path, &longrepr);
-                }
+                // reports the same error: shown once.
+                pr.collect_error(path, longrepr, sink);
                 if !continue_on_collect_errors && !ctl.stopping {
                     // pytest aborts on collection errors; in lazy mode the
                     // error can surface mid-run - stop dispatching and wind
@@ -357,9 +299,9 @@ pub fn run_lazy_pool(
                     idx,
                     skipped: &mut collect_skipped,
                 },
-                &mut run,
-                &mut fixtures,
-                &mut warnings,
+                &mut pr.run,
+                &mut pr.fixtures,
+                &mut pr.warnings,
             ),
             Ok(Event::LazyReady {
                 cache_dir: cd,
@@ -373,10 +315,10 @@ pub fn run_lazy_pool(
                     ctl.maxfail = reported_maxfail;
                 }
                 if let Some(cd) = cd {
-                    cache_dir.get_or_insert(cd);
+                    pr.cache_dir.get_or_insert(cd);
                 }
                 if let Some(rd) = &rootdir {
-                    sources.set_rootdir(rd);
+                    pr.sources.set_rootdir(rd);
                 }
                 states[idx].ready = true;
             }
@@ -387,10 +329,10 @@ pub fn run_lazy_pool(
                 flaky,
                 deselected,
             }) => {
-                run.deselected += deselected;
+                pr.run.deselected += deselected;
                 ctl.total_items += ids.len();
-                prog.set_total(ctl.total_items);
-                sources.record(&ids);
+                pr.prog.set_total(ctl.total_items);
+                pr.sources.record(&ids);
                 let s = &mut states[idx];
                 if let Some(pos) = s.uncollected_files.iter().position(|f| *f == path) {
                     s.uncollected_files.remove(pos);
@@ -406,7 +348,7 @@ pub fn run_lazy_pool(
                 // auto-quarantine cap can settle the held failures.
                 if file_queue.is_empty() && states.iter().all(|s| s.uncollected_files.is_empty()) {
                     ctl.fail_count.set_total(ctl.total_items);
-                    ctl.trip_maxfail(&mut run, &mut states);
+                    ctl.trip_maxfail(&mut pr.run, &mut states);
                 }
             }
             Ok(Event::ItemStartId { id, timeout }) => {
@@ -416,7 +358,7 @@ pub fn run_lazy_pool(
                 if journaling && journaled.insert(id.clone()) {
                     recorder[idx].push(id.clone());
                 }
-                prog.item_started(sink, idx, id);
+                pr.prog.item_started(sink, idx, id);
             }
             Ok(Event::ItemDoneId { id }) => {
                 on_item_done_id(
@@ -426,8 +368,8 @@ pub fn run_lazy_pool(
                     &mut ctl,
                     &mut retry,
                     &mut requeued,
-                    &mut run,
-                    &mut prog,
+                    &mut pr.run,
+                    &mut pr.prog,
                     sink,
                 );
             }
@@ -456,29 +398,18 @@ pub fn run_lazy_pool(
                 s.running_since = None;
                 s.running_watchdog = None;
                 if let Some(id) = s.running.take() {
-                    run.forget_unfinished(&id);
+                    pr.run.forget_unfinished(&id);
                 }
-                run.session_exit
+                pr.run
+                    .session_exit
                     .get_or_insert(crate::reporting::report::SessionExit { reason, returncode });
                 if !ctl.stopping {
                     ctl.stopping = true;
                     orchestrator::stop_all(&mut states);
                 }
             }
-            Ok(Event::Done {
-                exitstatus,
-                peak_rss: peak,
-                imported,
-                sys_path,
-                coverage,
-                rewrite,
-                env,
-            }) => {
-                statuses.push(exitstatus);
-                peak_rss = peak_rss.max(peak);
-                warm_record.merge(imported, sys_path, coverage);
-                warm_record.rewrite.extend(rewrite);
-                warm_record.env.extend(env);
+            Ok(done @ Event::Done { .. }) => {
+                let all_done = pr.on_done(done);
                 let s = &mut states[idx];
                 s.dead = true;
                 // A session that ended on its own never ran what reached it
@@ -494,8 +425,7 @@ pub fn run_lazy_pool(
                         file_queue.push_front(f);
                     }
                 }
-                done_workers += 1;
-                if done_workers == states.len() {
+                if all_done {
                     break;
                 }
             }
@@ -533,56 +463,24 @@ pub fn run_lazy_pool(
                 for f in states[idx].uncollected_files.drain(..) {
                     file_queue.push_front(f);
                 }
-                let restartable = states[idx].ready && restarts_left > 0;
+                let restartable = pr.restartable(states[idx].ready);
                 let report_crash = retry_crashed(crashed, restartable, &mut retry, &mut requeued);
                 if let Some(id) = report_crash {
                     let fab = orchestrator::fabricate_crash_report(id, killed_by, idx, &e);
-                    orchestrator::record_fabricated(sink, &mut run, &mut prog, Some(idx), fab);
+                    orchestrator::record_fabricated(sink, &mut pr.run, &mut pr.prog, Some(idx), fab);
                 }
                 // With or without a replacement, the rest is redistributed by
                 // the dispatch below; if no worker is left to run it, it is
                 // swept up as not run after the loop.
                 requeued.extend(orphaned);
                 if restartable {
-                    restarts_left -= 1;
-                    sink.warn(&format!(
-                        "rstest: worker gw{idx} crashed; respawning \
-                         ({restarts_left} restarts left)"
-                    ));
-                    // Reap the old worker in place BEFORE spawning its
-                    // replacement. This arm also fires on a decode error (the
-                    // child may still be alive, running tests against a closed
-                    // pipe) and on watchdog kills; `Child`'s drop neither kills
-                    // nor waits, so an alive child would orphan and an exited one
-                    // become a `<defunct>` zombie. Reaping first (not after the
-                    // spawn) means a `spawn_into` error `?`-returning can't leave
-                    // the old child un-reaped.
-                    states[idx].worker.reap();
-                    let worker = spawn_into(python, idx, states.len(), args, &tx, worker_env)?;
-                    states[idx] = WorkerState::fresh(worker);
-                } else {
-                    lost_worker = true;
-                    run.collect_error(
-                        format!("<worker gw{idx}>"),
-                        format!("worker terminated unexpectedly: {e:#}"),
-                    );
-                    statuses.push(3);
-                    states[idx].dead = true;
-                    // Reap now (a decode error can leave the child alive) rather
-                    // than letting it linger as a zombie until the end-of-run
-                    // wait(). The slot stays in the vec, so reap in place.
-                    states[idx].worker.reap();
-                    done_workers += 1;
-                    if idx == ctl.designate {
-                        // Promote the lowest worker still listening; with none
-                        // left the serial ids are swept up after the loop.
-                        if let Some(next) = states.iter().position(|s| !s.dead && !s.ended) {
-                            ctl.designate = next;
-                        }
-                    }
-                    if done_workers == states.len() {
-                        break;
-                    }
+                    pr.respawn(idx, &mut states, sink, |tx| {
+                        Ok(WorkerState::fresh(spawn_into(python, idx, n, args, tx, worker_env)?))
+                    })?;
+                } else if pr.retire(idx, &e, &mut states, &mut ctl.designate, |s| {
+                    !s.dead && !s.ended
+                }) {
+                    break;
                 }
             }
         }
@@ -620,7 +518,7 @@ pub fn run_lazy_pool(
     // collection-error stop, where unrun is expected. On a clean finish
     // every queue is empty and this records nothing.
     if !ctl.stopping {
-        let reason = if lost_worker {
+        let reason = if pr.lost_worker {
             orchestrator::LOST_NO_WORKER
         } else {
             orchestrator::LOST_SESSION_ENDED
@@ -632,7 +530,7 @@ pub fn run_lazy_pool(
             .collect();
         for id in unrun {
             let fab = orchestrator::fabricate_lost_report(id, reason);
-            orchestrator::record_fabricated(sink, &mut run, &mut prog, None, fab);
+            orchestrator::record_fabricated(sink, &mut pr.run, &mut pr.prog, None, fab);
         }
         let uncollected: Vec<String> = file_queue
             .iter()
@@ -644,7 +542,7 @@ pub fn run_lazy_pool(
             )
             .collect();
         for f in uncollected {
-            run.collect_error(f, format!("not collected: {reason}"));
+            pr.run.collect_error(f, format!("not collected: {reason}"));
         }
     }
     // Files left uncollected (-x/--maxfail or a collection error stopped the
@@ -652,27 +550,9 @@ pub fn run_lazy_pool(
     // replay's size-drift check instead of flagging a suite change.
     let fully_collected =
         file_queue.is_empty() && states.iter().all(|s| s.uncollected_files.is_empty());
-    // Reaped by the caller after the post-run saves (see run_pool).
-    let mut exiting: Vec<_> = states.into_iter().map(|s| s.worker).collect();
-    for w in &mut exiting {
-        let _ = w.send(&proto::Command::Shutdown);
-    }
-    let retried = reruns > 0 || !run.flaky.is_empty();
-    let exitstatus = orchestrator::finalize_exit(
-        &statuses,
-        run.all_passed(),
-        retried,
-        collect_aborted,
-        run.stopped_after.is_some(),
-    );
     // -x can stop the run before every file is collected, leaving the count
     // unsettled: the collected files still bound it better than what reported.
-    run.cap_total = Some(ctl.fail_count.total.unwrap_or(ctl.total_items));
-    // pytest.exit(): its returncode is the run's exit code, as under pytest.
-    let exitstatus = run
-        .session_exit
-        .as_ref()
-        .map_or(exitstatus, |x| x.returncode);
+    pr.run.cap_total = Some(ctl.fail_count.total.unwrap_or(ctl.total_items));
     // Persist the schedule for `rstest replay`. Best-effort, like run_pool. No
     // collection hash: lazy never agrees on one ordered nodeid list, so replay's
     // drift check falls back to the collected count (when it is complete).
@@ -692,32 +572,16 @@ pub fn run_lazy_pool(
             recorder,
         ));
     }
-    Ok(PoolOutcome {
-        fixture_groups: Vec::new(),
-        run,
-        prog,
-        fixtures,
-        warnings,
-        cache_dir,
-        exitstatus,
-        // Lazy collection shards at file granularity with no global nodeid
-        // hash, so shard-verify does not cover lazy runs (no shard meta stamped).
-        collection_hash: None,
-        collection_size: 0,
-        startup_seconds,
-        fork_prewarmed,
-        warm_record,
-        warm: None,
-        sources,
-        peak_rss,
-        // Not recorded here: per-file collection timed under every worker's
-        // contention sums to far more than one eager worker's collection (2x
-        // on pandas at -n 14), and lazy runs refreshing it would ratchet the
-        // auto-lazy budget up. Only eager runs measure what lazy saves.
-        collect_seconds: None,
-        lazy: true,
-        exiting,
-    })
+    let workers = states.into_iter().map(|s| s.worker).collect();
+    let mut out = pr.finish(workers, reruns, collect_aborted);
+    // Lazy collection shards at file granularity with no global nodeid hash,
+    // so shard-verify does not cover lazy runs (no collection hash), and it
+    // records no `collect_seconds`: per-file collection timed under every
+    // worker's contention sums to far more than one eager worker's collection
+    // (2x on pandas at -n 14), and lazy runs refreshing it would ratchet the
+    // auto-lazy budget up. Only eager runs measure what lazy saves.
+    out.lazy = true;
+    Ok(out)
 }
 
 /// File assignment: a worker takes a batch of files (see
@@ -1010,183 +874,4 @@ fn start_into(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{file_batch, order_files, wants_files};
-    use std::collections::{HashMap, VecDeque};
-    use std::path::{Path, PathBuf};
-
-    fn queue(n: usize) -> VecDeque<String> {
-        (0..n).map(|i| format!("t{i}.py")).collect()
-    }
-
-    #[test]
-    fn file_batch_without_timings_takes_a_quarter_share_and_at_least_one() {
-        let none = HashMap::new();
-        assert_eq!(file_batch(&queue(1000), &none, 8), 32);
-        assert_eq!(file_batch(&queue(1000), &none, 1), 250);
-        assert_eq!(file_batch(&queue(3), &none, 8), 1);
-        assert_eq!(file_batch(&queue(0), &none, 8), 0);
-    }
-
-    #[test]
-    fn file_batch_deals_heavy_files_one_per_batch() {
-        // Heaviest first, as `order_files` leaves it: 8 files hold 90% of the
-        // seconds. Counting files, the first worker to ask took all 8.
-        let q = queue(1000);
-        let weights: HashMap<String, f64> = q
-            .iter()
-            .enumerate()
-            .map(|(i, f)| (f.clone(), if i < 8 { 100.0 } else { 0.1 }))
-            .collect();
-        assert_eq!(file_batch(&q, &weights, 8), 1);
-        // The light tail goes back to the count cap.
-        let tail: VecDeque<String> = q.into_iter().skip(8).collect();
-        assert_eq!(file_batch(&tail, &weights, 8), 31);
-    }
-
-    #[test]
-    fn wants_files_only_when_idle_enough() {
-        assert!(wants_files(0, 0, 0, 64));
-        assert!(wants_files(0, 64, 64, 64)); // at the limit
-        assert!(!wants_files(1, 0, 0, 64)); // still collecting
-        assert!(!wants_files(0, 0, 65, 64)); // enough in flight
-                                             // Plenty queued but little in flight: took files before, piling the
-                                             // heaviest files on one worker.
-        assert!(!wants_files(0, 78_000, 10, 64));
-    }
-
-    #[test]
-    fn order_files_sorts_known_by_total_then_unknown_in_path_order() {
-        let cwd = Path::new("/proj");
-        let files = vec![
-            PathBuf::from("/proj/test_a.py"),
-            PathBuf::from("/proj/test_b.py"),
-            PathBuf::from("/proj/test_c.py"),
-        ];
-        // Nodeid keys group by the file prefix (before `::`); test_a sums to 3.0.
-        let cache = HashMap::from([
-            ("test_a.py::t1".to_string(), 1.0),
-            ("test_a.py::t2".to_string(), 2.0),
-            ("test_b.py::t".to_string(), 5.0),
-            // test_c.py absent => unknown, ordered last in input order.
-        ]);
-        let ordered = order_files(files, &cache, cwd, cwd, 1).0;
-        assert_eq!(ordered, vec!["test_b.py", "test_a.py", "test_c.py"]);
-    }
-
-    #[test]
-    fn order_files_matches_backslash_paths_to_slash_cache_keys() {
-        // Windows paths carry `\`, cached nodeids `/`: they must still match.
-        let cwd = Path::new("/proj");
-        let files = vec![
-            PathBuf::from("/proj/tests\\test_a.py"),
-            PathBuf::from("/proj/tests\\test_b.py"),
-        ];
-        let cache = HashMap::from([
-            ("tests/test_a.py::t".to_string(), 1.0),
-            ("tests/test_b.py::t".to_string(), 5.0),
-        ]);
-        let ordered = order_files(files, &cache, cwd, cwd, 1).0;
-        assert_eq!(ordered, vec!["tests/test_b.py", "tests/test_a.py"]);
-    }
-
-    #[test]
-    fn order_files_matches_cache_keyed_on_a_rootdir_below_cwd() {
-        // pandas from the corpus: cwd is the venv's parent, pytest's rootdir
-        // the installed package, so cached nodeids read `tests/...` while the
-        // walked files read `pkg/tests/...`. Workers still get cwd paths.
-        let cwd = Path::new("/proj");
-        let files = vec![
-            PathBuf::from("pkg/tests/test_a.py"),
-            PathBuf::from("pkg/tests/test_b.py"),
-        ];
-        let cache = HashMap::from([
-            ("tests/test_a.py::t".to_string(), 1.0),
-            ("tests/test_b.py::t".to_string(), 5.0),
-        ]);
-        let ordered = order_files(files, &cache, cwd, Path::new("/proj/pkg"), 1).0;
-        assert_eq!(ordered, vec!["pkg/tests/test_b.py", "pkg/tests/test_a.py"]);
-    }
-
-    #[test]
-    fn order_files_puts_only_long_poles_first_and_keeps_path_order() {
-        // agent-platform-backend: one flat tests/ dir whose neighbouring files
-        // share imports and fixtures. Sorting every file by weight scattered
-        // them over the workers (65.1s against 52.7s); only a long pole
-        // (total / (POLE_SHARE * workers) or more) jumps the queue.
-        let cwd = Path::new("/proj");
-        let names = [
-            "test_a.py",
-            "test_b.py",
-            "test_big.py",
-            "test_c.py",
-            "test_d.py",
-        ];
-        let files: Vec<PathBuf> = names.iter().map(|n| cwd.join(n)).collect();
-        let cache = HashMap::from([
-            ("test_a.py::t".to_string(), 0.5),
-            ("test_b.py::t".to_string(), 0.1),
-            ("test_big.py::t".to_string(), 20.0),
-            ("test_c.py::t".to_string(), 0.4),
-            ("test_d.py::t".to_string(), 0.2),
-        ]);
-        // 21.2s over 2 workers: the pole cut is 21.2 / (16 * 2) = 0.66s, so
-        // only test_big leads; the light files keep path order, not weight
-        // order.
-        let ordered = order_files(files, &cache, cwd, cwd, 2).0;
-        assert_eq!(
-            ordered,
-            vec![
-                "test_big.py",
-                "test_a.py",
-                "test_b.py",
-                "test_c.py",
-                "test_d.py"
-            ]
-        );
-    }
-
-    #[test]
-    fn order_files_all_unknown_keeps_input_order() {
-        let cwd = Path::new("/proj");
-        let files = vec![PathBuf::from("/proj/z.py"), PathBuf::from("/proj/a.py")];
-        let ordered = order_files(files, &HashMap::new(), cwd, cwd, 1).0;
-        assert_eq!(ordered, vec!["z.py", "a.py"]); // no cache => unchanged
-    }
-
-    #[test]
-    fn order_files_keeps_full_path_when_outside_cwd() {
-        // A file that isn't under cwd can't be stripped; it stays absolute and,
-        // unmatched by the cwd-relative cache keys, lands in the unknown tail.
-        let cwd = Path::new("/proj");
-        let files = vec![PathBuf::from("/other/test_x.py")];
-        let ordered = order_files(files, &HashMap::new(), cwd, cwd, 1).0;
-        assert_eq!(ordered, vec!["/other/test_x.py"]);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn order_files_strips_a_cwd_spelled_differently_from_the_walk() {
-        // Windows CI: the walk yields canonical `\\?\C:\...` paths while the
-        // cwd is GitHub's 8.3 `RUNNER~1` spelling. Unstripped, workers got
-        // absolute paths outside pytest's rootdir, every file's nodeids came
-        // back as `::test_x[i]`, and 4 files x 500 tests ran as 500. A
-        // symlinked cwd is the same split on unix.
-        let base = std::env::temp_dir().join(format!("rstest-lazy-alias-{}", std::process::id()));
-        let real = base.join("real");
-        std::fs::create_dir_all(&real).unwrap();
-        let alias = base.join("alias");
-        let _ = std::fs::remove_file(&alias);
-        std::os::unix::fs::symlink(&real, &alias).unwrap();
-        let real = real.canonicalize().unwrap();
-        for f in ["test_a.py", "test_b.py"] {
-            std::fs::write(real.join(f), "").unwrap();
-        }
-        let files = vec![real.join("test_a.py"), real.join("test_b.py")];
-        let cache = HashMap::from([("test_b.py::t".to_string(), 5.0)]);
-        let (ordered, weights) = order_files(files, &cache, &alias, &alias, 1);
-        std::fs::remove_dir_all(&base).unwrap();
-        assert_eq!(ordered, vec!["test_b.py", "test_a.py"]);
-        assert_eq!(weights.get("test_b.py"), Some(&5.0));
-    }
-}
+mod tests;

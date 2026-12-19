@@ -9,7 +9,7 @@ path below is byte-for-byte wire-identical and fully sufficient on its own.
 Scope is deliberately narrow: only the msgpack types this protocol puts on the
 wire — nil, bool, int, float (as float64), str, bin, array, map. No ext, no
 timestamp, no float32 on encode. The Rust orchestrator (`rmp_serde`, see
-`crates/rstest-cli/src/scheduling/proto.rs`) is the other end of every frame, so
+`crates/rstest-cli/src/proto.rs`) is the other end of every frame, so
 this MUST stay byte-compatible with canonical msgpack; the round-trip and
 cross-backend parity tests in `tests/test_mpack.py` guard that.
 

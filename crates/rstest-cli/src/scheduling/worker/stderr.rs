@@ -7,7 +7,7 @@ use std::process::ExitStatus;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use crate::scheduling::proto;
+use crate::proto;
 
 use super::DEATH_GRACE;
 

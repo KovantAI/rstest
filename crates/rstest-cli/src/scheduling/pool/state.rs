@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 
-use crate::scheduling::proto;
+use crate::proto;
 use crate::scheduling::worker::Worker;
 
 pub(super) struct WorkerState {

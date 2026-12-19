@@ -6,10 +6,11 @@ use anyhow::Result;
 use super::lazy::{lazy_roots, lazy_should_steal, DurationCache};
 use super::RunConfig;
 use crate::cli::{parse_maxfail, Cli};
+use crate::proto;
 use crate::reporting::sink::Sink;
 use crate::reporting::{progress, report};
 use crate::scheduling::orchestrator::{self, Dedup};
-use crate::scheduling::{lazy, pool, proto, shard, worker};
+use crate::scheduling::{lazy, pool, shard, worker};
 use crate::{collect, config, incremental, select};
 
 /// Dispatch-time selection modifiers, bundled so [`dispatch_run`] stays within
@@ -31,7 +32,6 @@ pub(super) struct DispatchSelection<'a> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn dispatch_run(
     cfg: &RunConfig,
-    cli: &Cli,
     settings: &config::RstestSettings,
     args: &[String],
     skip_ids: &std::collections::HashSet<String>,
@@ -81,11 +81,12 @@ pub(super) fn dispatch_run(
     let watchdog = worker_timeout.map(std::time::Duration::from_secs);
     // Compiled once and shared by both pool paths (a config-struct field, so it
     // must outlive the borrow); the passthrough path below ignores it.
-    let only_rerun = cli
+    let only_rerun = cfg
         .only_rerun
         .iter()
         .map(|p| regex::Regex::new(p))
         .collect::<Result<Vec<_>, _>>()?;
+    let dist_flag = cfg.dist_flag.as_deref();
     let base_cfg = pool::PoolConfig {
         python,
         n,
@@ -97,7 +98,7 @@ pub(super) fn dispatch_run(
         worker_timeout: watchdog,
         known_flaky,
         worker_env,
-        fork_prewarm: cli.fork_pool.is_some(),
+        fork_prewarm: cfg.fork_pool.is_some(),
         quarantine,
     };
     let path = if passthrough {
@@ -109,9 +110,7 @@ pub(super) fn dispatch_run(
     } else {
         RunPath::Pool
     };
-    if let Some(w) =
-        order_ignored_warning(order, order_explicit, cli.order.is_some(), dist_name, path)
-    {
+    if let Some(w) = order_ignored_warning(order, order_explicit, cfg.order_flag, dist_name, path) {
         sink.warn(&w);
     }
     Ok(
@@ -249,7 +248,7 @@ pub(super) fn dispatch_run(
         } else if path == RunPath::Lazy {
             // Auto-picked (neither --collect nor the setting present)? Say so once,
             // here at the single dispatch site, so the choice is observable.
-            if cli.collect.is_none() && settings.collect.is_none() {
+            if cfg.collect.is_none() && settings.collect.is_none() {
                 sink.warn(&format!(
                     "rstest: auto-selected lazy collection ({} known tests x {n} workers); \
                      pass --collect full to force eager collection",
@@ -288,7 +287,7 @@ pub(super) fn dispatch_run(
                 // Steal (split files across workers) only on an EXPLICIT --dist
                 // load: lazy defaults to strict file affinity, since stealing
                 // exposes cross-file/in-file order dependence affinity doesn't.
-                lazy_should_steal(cli.dist.as_deref(), settings.dist.as_deref()),
+                lazy_should_steal(dist_flag, settings.dist.as_deref()),
                 // A shard is a partial suite: no journal (same as run_pool).
                 shard.is_none().then_some(dist_name.as_str()),
                 sink,
@@ -314,15 +313,17 @@ pub(super) fn dispatch_run(
             };
             pool::run_pool(
                 &base_cfg,
-                dist,
-                order,
-                durations.is_some(),
-                shuffle_seed,
-                shard,
-                skip_ids,
-                near,
-                budget,
-                pinned,
+                pool::PoolPlan {
+                    dist,
+                    order,
+                    track_durations: durations.is_some(),
+                    shuffle: shuffle_seed,
+                    shard,
+                    skip_ids,
+                    near_changes: near,
+                    budget,
+                    pinned,
+                },
                 sink,
             )?
         },

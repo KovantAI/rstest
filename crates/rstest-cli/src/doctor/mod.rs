@@ -19,9 +19,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::Serialize;
 
 use crate::config::ProjectConfig;
+use crate::proto::FixtureStat;
+pub use crate::reporting::report::Leak;
 use crate::reporting::report::Run;
 use crate::scheduling::pool::FixtureGroup;
-use crate::scheduling::proto::FixtureStat;
 use crate::select::{CoverageFile, CoverageIndex};
 
 /// Bump when the JSON shape changes incompatibly.
@@ -56,7 +57,7 @@ pub struct DoctorReport {
     fork_prewarm: bool,
     /// `--fork-pool=app`: what the warm template imported. Text report only.
     #[serde(skip)]
-    warm: Option<crate::scheduling::warm::Stats>,
+    warm: Option<crate::reporting::report::WarmStats>,
     /// Tests with a recorded call duration (tests skipped before their call
     /// phase drop out): the population every time figure is computed over.
     tests: usize,
@@ -519,7 +520,7 @@ impl DoctorReport {
     }
 
     /// Add what the `--fork-pool=app` template imported.
-    pub fn with_warm(mut self, warm: Option<crate::scheduling::warm::Stats>) -> Self {
+    pub fn with_warm(mut self, warm: Option<crate::reporting::report::WarmStats>) -> Self {
         self.warm = warm;
         self
     }
@@ -529,31 +530,6 @@ impl DoctorReport {
         self.fixture_grouping = fixture_grouping(run, groups);
         self
     }
-}
-
-/// A test that ended with more threads / open fds than it started: a resource
-/// it opened and never released (its own teardown included). Or a class,
-/// module or package fixture whose resources outlived its scope end in at
-/// least two of its setups (`scope` set).
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Leak {
-    /// The test that leaked, or the fixture (`baseid::name`) when `scope` is
-    /// set.
-    pub nodeid: String,
-    /// The fixture's scope (`class`, `module`, `package`); absent for a test.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scope: Option<String>,
-    /// Threads the test created that outlived its teardown (0 if only fds
-    /// leaked).
-    pub threads: i64,
-    /// Fds the test opened that are still open after its teardown (0 if only
-    /// threads leaked).
-    pub fds: i64,
-    /// Why the leak is expected (`xfail: <reason>` for an xfailed test), so
-    /// `--fail-on-leak` does not gate on it; absent for an unexpected leak.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub allowed: Option<String>,
 }
 
 impl Leak {

@@ -29,7 +29,7 @@ fn record_leak(
     threads: Option<i64>,
     fds: Option<i64>,
 ) {
-    let rep = |when: &str, td: Option<i64>, fd: Option<i64>| crate::scheduling::proto::Report {
+    let rep = |when: &str, td: Option<i64>, fd: Option<i64>| crate::proto::Report {
         start: None,
         stop: None,
         nodeid: nodeid.into(),
@@ -248,7 +248,7 @@ fn xleak_patterns_expect_matching_test_and_fixture_leaks() {
         Some(1),
         None,
     );
-    run.add_fixture_leaks(vec![crate::scheduling::proto::FixtureLeak {
+    run.add_fixture_leaks(vec![crate::proto::FixtureLeak {
         fixture: "tests/red_team::pool".into(),
         scope: "module".into(),
         threads: 1,
@@ -286,7 +286,7 @@ fn detect_leaks_includes_fixture_leaks_summed_over_workers() {
     // labelled as a fixture; workers' reports of it add up.
     let mut run = Run::default();
     teardown_with_leak(&mut run, "t.py::one_fd", None, Some(1));
-    let leak = |threads, fds| crate::scheduling::proto::FixtureLeak {
+    let leak = |threads, fds| crate::proto::FixtureLeak {
         fixture: "tests::server".into(),
         scope: "module".into(),
         threads,
@@ -311,7 +311,7 @@ fn record_phases(run: &mut Run, nodeid: &str, worker: usize, phases: [(f64, f64)
     for (when, (duration, cpu)) in ["setup", "call", "teardown"].into_iter().zip(phases) {
         run.record(
             Some(worker),
-            crate::scheduling::proto::Report {
+            crate::proto::Report {
                 start: None,
                 stop: None,
                 nodeid: nodeid.into(),
@@ -692,7 +692,7 @@ fn a_skipped_test_is_not_a_coverer() {
     for when in ["setup", "call", "teardown"] {
         run.record(
             Some(0),
-            crate::scheduling::proto::Report {
+            crate::proto::Report {
                 start: None,
                 stop: None,
                 nodeid: "tests/test_a.py::test_skip".into(),
@@ -874,14 +874,14 @@ mod grouping_tests {
         assert!(fixture_grouping(&Run::default(), &[]).is_none());
         let mut run = Run::default();
         run.add_scope_costs(vec![
-            crate::scheduling::proto::ScopeCost {
+            crate::proto::ScopeCost {
                 key: "db.py".into(),
                 total: 0.6,
                 count: 1,
             },
             // Set up more often than chunking would have (reruns): no saving,
             // never a negative one.
-            crate::scheduling::proto::ScopeCost {
+            crate::proto::ScopeCost {
                 key: "m.py::T".into(),
                 total: 3.0,
                 count: 3,
@@ -1060,7 +1060,7 @@ pub(crate) mod testutil {
     /// Record one completed test (setup/call/teardown) on `worker` with the
     /// given call duration, mirroring what the pool feeds `Run::record`.
     pub fn record_test(run: &mut Run, nodeid: &str, worker: usize, dur: f64) {
-        let r = |when: &str, duration: f64| crate::scheduling::proto::Report {
+        let r = |when: &str, duration: f64| crate::proto::Report {
             start: None,
             stop: None,
             nodeid: nodeid.into(),
@@ -1316,7 +1316,7 @@ mod timeout_tests {
     fn record_marked(run: &mut Run, nodeid: &str, marker: f64) {
         run.record(
             Some(0),
-            crate::scheduling::proto::Report {
+            crate::proto::Report {
                 start: None,
                 stop: None,
                 nodeid: nodeid.into(),

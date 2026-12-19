@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::io::{feed, seed_list};
 use super::state::WorkerState;
+use crate::proto;
 use crate::reporting::sink::Sink;
-use crate::scheduling::proto;
 
 /// Replay state for translating the recorded assignment into this run's
 /// indices and reporting drift/missing once.
