@@ -7,8 +7,8 @@ use super::dispatch::{
 };
 use super::incremental::{incremental_config, resolve_budget, warn_incremental_conflicts};
 use super::lazy::{
-    auto_lazy, collect_lazy, lazy_layout_fits, lazy_measured_slower, lazy_should_steal,
-    requests_doctests, DurationCache, AUTO_LAZY_MIN_TESTS,
+    auto_lazy, collect_lazy, lazy_layout_fits, lazy_measured_slower, lazy_steal, requests_doctests,
+    DurationCache, AUTO_LAZY_MIN_TESTS,
 };
 use super::workers::{
     cap_workers_by_files, cap_workers_by_time, names_existing_path, parse_numprocesses,
@@ -24,6 +24,7 @@ use crate::proto;
 use crate::remote;
 use crate::reporting::sink::Sink;
 use crate::reporting::{progress, report};
+use crate::scheduling::lazy::Steal;
 use crate::scheduling::pool;
 use clap::Parser;
 
@@ -701,7 +702,8 @@ fn lazy_layout_fits_an_even_suite_the_walk_reproduces() {
         &cache,
         &walked(&["tests/test_a.py", "tests/test_b.py"]),
         2,
-        None
+        None,
+        Steal::None,
     ));
 }
 
@@ -714,7 +716,8 @@ fn lazy_layout_rejects_items_the_walk_cannot_see() {
         &cache,
         &walked(&["tests/test_a.py"]),
         1,
-        None
+        None,
+        Steal::None,
     ));
 }
 
@@ -727,7 +730,8 @@ fn lazy_layout_accepts_walked_files_without_timings() {
         &cache,
         &walked(&["tests/test_a.py", "tests/test_skipped_on_linux.py"]),
         1,
-        None
+        None,
+        Steal::None,
     ));
 }
 
@@ -739,7 +743,8 @@ fn lazy_layout_rejects_a_file_longer_than_a_worker_share() {
         &cache,
         &walked(&["test_a.py", "test_b.py"]),
         8,
-        None
+        None,
+        Steal::None,
     ));
     // A fast suite's noisy millisecond skew is below the slack: fine.
     let cache = timings(&[("test_a.py::t", 0.03), ("test_b.py::t", 0.001)]);
@@ -747,7 +752,8 @@ fn lazy_layout_rejects_a_file_longer_than_a_worker_share() {
         &cache,
         &walked(&["test_a.py", "test_b.py"]),
         8,
-        None
+        None,
+        Steal::None,
     ));
     // One dominant file among many: the long pole serialises the run.
     let cache = timings(&[
@@ -759,7 +765,33 @@ fn lazy_layout_rejects_a_file_longer_than_a_worker_share() {
         &cache,
         &walked(&["test_big.py", "test_c.py", "test_d.py"]),
         2,
-        None
+        None,
+        Steal::None,
+    ));
+}
+
+#[test]
+fn lazy_layout_ignores_a_long_pole_lazy_can_split() {
+    // The dominant file above: under the default (and `--dist load`) lazy
+    // splits it across workers, so it sets no floor; only an explicit
+    // `--dist loadfile` keeps it whole and keeps auto on full collection.
+    let cache = timings(&[
+        ("test_big.py::t", 50.0),
+        ("test_c.py::t", 1.0),
+        ("test_d.py::t", 1.0),
+    ]);
+    let files = walked(&["test_big.py", "test_c.py", "test_d.py"]);
+    assert!(lazy_layout_fits(&cache, &files, 2, None, Steal::OverShare));
+    assert!(lazy_layout_fits(&cache, &files, 2, None, Steal::All));
+    assert!(!lazy_layout_fits(&cache, &files, 2, None, Steal::None));
+    // Stealing can't bring back items the walk misses: still full.
+    let partial = walked(&["test_big.py", "test_c.py"]);
+    assert!(!lazy_layout_fits(
+        &cache,
+        &partial,
+        2,
+        None,
+        Steal::OverShare
     ));
 }
 
@@ -825,7 +857,7 @@ fn lazy_layout_weighs_files_by_test_count_too() {
         "tests/test_markers.py",
         "tests/test_specifiers.py",
     ]);
-    assert!(!lazy_layout_fits(&cache, &files, 14, None));
+    assert!(!lazy_layout_fits(&cache, &files, 14, None, Steal::None));
 }
 
 #[test]
@@ -841,10 +873,22 @@ fn lazy_layout_lets_the_long_pole_use_the_collection_lazy_saves() {
         .keys()
         .map(|id| id.split("::").next().unwrap().to_string())
         .collect();
-    assert!(!lazy_layout_fits(&cache, &files, 14, None));
-    assert!(lazy_layout_fits(&cache, &files, 14, Some(10.0)));
+    assert!(!lazy_layout_fits(&cache, &files, 14, None, Steal::None));
+    assert!(lazy_layout_fits(
+        &cache,
+        &files,
+        14,
+        Some(10.0),
+        Steal::None
+    ));
     // A cheap-to-collect suite saves too little to cover the same pole.
-    assert!(!lazy_layout_fits(&cache, &files, 14, Some(2.0)));
+    assert!(!lazy_layout_fits(
+        &cache,
+        &files,
+        14,
+        Some(2.0),
+        Steal::None
+    ));
 }
 
 #[test]
@@ -1276,14 +1320,16 @@ fn network_guard_only_records_under_doctor() {
 }
 
 #[test]
-fn lazy_should_steal_only_on_explicit_load() {
-    assert!(lazy_should_steal(Some("load"), None));
-    assert!(lazy_should_steal(None, Some("load")));
-    // Default (no explicit load) keeps strict file affinity.
-    assert!(!lazy_should_steal(None, None));
-    assert!(!lazy_should_steal(Some("loadfile"), Some("loadscope")));
-    // Either source's `load` enables it; a CLI `loadfile` doesn't veto.
-    assert!(lazy_should_steal(Some("loadfile"), Some("load")));
+fn lazy_steal_all_on_load_none_on_loadfile_else_over_share() {
+    assert_eq!(lazy_steal(Some("load"), None), Steal::All);
+    assert_eq!(lazy_steal(None, Some("load")), Steal::All);
+    // Default (no --dist): split only a file over the fair share.
+    assert_eq!(lazy_steal(None, None), Steal::OverShare);
+    // Explicit loadfile from either source keeps strict file affinity.
+    assert_eq!(lazy_steal(Some("loadfile"), Some("loadscope")), Steal::None);
+    assert_eq!(lazy_steal(None, Some("loadfile")), Steal::None);
+    // Either source's `load` wins; a CLI `loadfile` doesn't veto.
+    assert_eq!(lazy_steal(Some("loadfile"), Some("load")), Steal::All);
 }
 
 #[test]

@@ -3,7 +3,7 @@
 
 use anyhow::Result;
 
-use super::lazy::{lazy_roots, lazy_should_steal, DurationCache};
+use super::lazy::{lazy_roots, lazy_steal, DurationCache};
 use super::RunConfig;
 use crate::cli::{parse_maxfail, Cli};
 use crate::proto;
@@ -284,10 +284,9 @@ pub(super) fn dispatch_run(
                 files,
                 duration_cache.get(),
                 durations.is_some(),
-                // Steal (split files across workers) only on an EXPLICIT --dist
-                // load: lazy defaults to strict file affinity, since stealing
-                // exposes cross-file/in-file order dependence affinity doesn't.
-                lazy_should_steal(dist_flag, settings.dist.as_deref()),
+                // Explicit --dist load splits any file, loadfile none; the
+                // default splits only a file over the fair share.
+                lazy_steal(dist_flag, settings.dist.as_deref()),
                 // A shard is a partial suite: no journal (same as run_pool).
                 shard.is_none().then_some(dist_name.as_str()),
                 sink,

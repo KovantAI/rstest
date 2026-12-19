@@ -363,11 +363,13 @@ def gate_rootdir_matches_pytest(g, args, binary):
 
 def gate_auto_lazy_long_pole_budget(g, args, binary):
     print("== auto-lazy long-pole budget ==")
-    # Auto-lazy keeps full collection when one file would run long past its
-    # per-worker share, unless lazy saves more than that: every eager worker
-    # re-collects the whole suite, which collect.json records. 2,000 tests x
-    # 8 workers clears the size gate; the seeded timings put test_big.py ~31s
-    # past its share. Every run rewrites both caches, so each check re-seeds.
+    # Under --dist loadfile (no stealing) auto-lazy keeps full collection when
+    # one file would run long past its per-worker share, unless lazy saves
+    # more than that: every eager worker re-collects the whole suite, which
+    # collect.json records. By default lazy splits such a file, so the pole
+    # sets no floor and auto picks lazy. 2,000 tests x 8 workers clears the
+    # size gate; the seeded timings put test_big.py ~31s past its share.
+    # Every run rewrites both caches, so each check re-seeds.
     proj = g.tmp / "autolazy"
     shutil.rmtree(proj, ignore_errors=True)
     g.write("autolazy/pytest.ini", "")
@@ -395,9 +397,17 @@ def gate_auto_lazy_long_pole_budget(g, args, binary):
         if mode_walls is not None:
             (cache / "mode_wall.json").write_text(json.dumps(mode_walls), encoding="utf-8")
 
-    def picked_lazy():
-        r = g.run("-n", "8", cwd=proj)
+    def picked_lazy(*extra):
+        r = g.run("-n", "8", *extra, cwd=proj)
         return r.returncode == 0 and "auto-selected lazy" in r.stderr, r
+
+    seed(None)
+    lazy, r = picked_lazy()
+    check(
+        "auto-lazy: default dist splits the long pole: lazy with nothing recorded",
+        lazy and r.returncode == 0,
+        f"rc={r.returncode} " + r.stderr[-300:],
+    )
 
     for collect, want, label in [
         (None, False, "no collection recorded: the 1s floor keeps full"),
@@ -405,9 +415,9 @@ def gate_auto_lazy_long_pole_budget(g, args, binary):
         (5.0, False, "too little collection saved: full"),
     ]:
         seed(collect)
-        lazy, r = picked_lazy()
+        lazy, r = picked_lazy("--dist", "loadfile")
         check(
-            f"auto-lazy: {label}",
+            f"auto-lazy: loadfile, {label}",
             lazy == want and r.returncode == 0,
             f"rc={r.returncode} " + r.stderr[-300:],
         )

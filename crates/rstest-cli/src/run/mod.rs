@@ -34,8 +34,8 @@ use cache::{preflight_cache, pull_shared_cache, run_cache_compact};
 use dispatch::{dispatch_run, resolve_order, DispatchSelection};
 use incremental::resolve_incremental;
 use lazy::DurationCache;
-pub(crate) use workers::check_workers;
 use workers::parse_numprocesses;
+pub(crate) use workers::{check_workers, PER_TEST_OVERHEAD_SECS};
 
 /// Resolve the effective `--changed` base rev: the flag's value, or `HEAD` when
 /// `--changed-strict` implies it, run through git rev resolution. `None` = no

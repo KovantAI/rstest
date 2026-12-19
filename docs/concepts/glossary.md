@@ -319,7 +319,7 @@ the suite that `--shard K/N` splits the collection into; shard `K` runs bucket
 `K`. See [Sharding](../guides/sharding.md).
 
 **Work-stealing**{ #work-stealing }: under
-[lazy collection](lazy-collection.md) with an explicit `--dist load`, an idle
-worker with no files left to take grabs half of the busiest worker's
-undispatched tests, re-collecting that file. Off by default: lazy otherwise
-keeps each file on one worker.
+[lazy collection](lazy-collection.md), an idle worker with no files left to
+take grabs half of the busiest worker's undispatched tests, re-collecting
+that file. By default only from a file over an even per-worker share; from
+any file with an explicit `--dist load`; never with `--dist loadfile`.

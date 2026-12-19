@@ -37,9 +37,12 @@ strategy automatically. rstest picks `lazy` when all of these hold, and
   items.
 - **File walk:** every cached test's file is found by the lazy walk; a
   missing one means lazy would lose tests.
-- **Balance:** no file's cached time exceeds an even per-worker share
-  (`total time / workers`) by more than lazy saves each worker. Lazy runs
-  each file whole on one worker, so such a file holds up the run; but every
+- **Balance**, only under `--dist loadfile`: no file's cached time exceeds
+  an even per-worker share (`total time / workers`) by more than lazy saves
+  each worker. By default lazy splits such a file across workers (see
+  [When it doesn't](#when-it-doesnt)), so it holds nothing up and this
+  check is skipped. With `loadfile` each file runs whole on one worker, so
+  such a file holds up the run; but every
   worker under full collection collects the whole suite, and lazy spares it
   all but its own share of that. The allowance is the per-worker collection
   time the last full-collection parallel run recorded
@@ -47,9 +50,6 @@ strategy automatically. rstest picks `lazy` when all of these hold, and
   `1 - 1/workers`, and at least one second (all of it before anything is
   recorded). pandas at `-n 14`: its heaviest file runs 7.8s past its share,
   inside the roughly 10s each worker saves, and lazy takes 28s against 55s.
-  The check assumes no stealing, so it applies even under an explicit
-  `--dist load` (which could split the file; see
-  [When it doesn't](#when-it-doesnt)).
 - **Outcome:** the last lazy run here wasn't more than 5% slower than the
   last full one. rstest records each parallel run's wall time per mode
   (`.rstest_cache/mode_wall.json`), and once both modes have run at this
@@ -100,26 +100,31 @@ collection work scales with what you select, not with worker count.
 ## When it doesn't
 
 **Suites with a few giant files.** Under lazy collection the unit of
-dispatch is the file, not the test, even with the default `--dist load`.
-A file with thousands of parametrized tests pins one worker while the rest
-idle (aiohttp's full run is ~2× slower under lazy
-affinity; packaging's 61k-in-30-files similar). Two options:
+dispatch is the file, not the test. A file heavier than an even per-worker
+share would pin one worker while the rest idle, so by default lazy
+**steals** from that file alone: once the file queue is empty, an idle
+worker takes half of the rest of its undispatched tests, paying one extra
+collection of the file. A file counts when its cached time, plus about
+0.2ms per test for the hooks and reporting the cache doesn't time, is more
+than a second over `total / workers`. Every other file keeps strict file
+affinity: its tests run on one worker, in file order. One 4s file among
+twelve small ones at `-n 4` runs in 2.4s this way, against 4.4s whole.
 
-- stay with `--collect full` (the right call for full runs of such
-  suites), or
-- set `--dist load` explicitly (on the command line or as
-  `[tool.rstest] dist = "load"`), which enables **stealing** however lazy
-  was chosen (the implicit default does not): when the
-  file queue is empty, an idle worker takes half of the busiest
-  worker's undispatched items, paying one extra collection of that
-  file. This restores balance (packaging matches full mode) but
-  reorders execution more aggressively (see below).
+The split file's tests no longer all run in order on one worker, and its
+module and class fixtures are set up once more on each worker that takes
+part of it. Three ways to choose differently:
 
-Without an explicit `load`, lazy keeps strict file affinity (with the
-default dist or `--dist loadfile` alike): a file's tests run on one worker,
-in file order. A `load` from either source turns stealing on, so a
-command-line `--dist loadfile` does not switch off a `dist = "load"` in
-`[tool.rstest]`; remove it from the config for strict affinity.
+- `--dist loadfile` (or `[tool.rstest] dist = "loadfile"`) keeps every
+  file whole, the giant one included;
+- `--dist load` (or `dist = "load"`) lets an idle worker steal from any
+  file, not only a giant one, which balances best but reorders more (see
+  below);
+- `--collect full` (often the right call for full runs of suites with
+  giant files) dispatches tests, not files.
+
+A `load` from either source wins, so a command-line `--dist loadfile` does
+not switch off a `dist = "load"` in `[tool.rstest]`; remove it from the
+config for strict affinity.
 
 Files go out in path order, so neighbouring files, which tend to share
 imports and fixtures, reach the same worker and pay that setup once. Only
@@ -147,8 +152,8 @@ anything runs. Some suites depend on that, usually without knowing:
   `box.ASCII` singleton and never restores it; any scheduler that runs
   it before `test_box.py` (including plain pytest with the files
   reordered) sees the breakage. Lazy's long-poles-first file queue and
-  (with `--dist load`) stealing produce orders the default scheduler
-  doesn't.
+  stealing (from a giant file by default, from any file with `--dist load`)
+  produce orders the default scheduler doesn't.
 
 Every divergence we found in the public-suite corpus reproduces under
 plain pytest with the same isolation or ordering: lazy doesn't break

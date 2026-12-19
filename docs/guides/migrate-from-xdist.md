@@ -320,8 +320,8 @@ and drop it from your dependency lists. See
   late in collection order starts late (`loadfile` / `loadscope` pin files
   outright). rstest's default mode dispatches slowest-first from the
   duration cache and splits slow files across workers (when auto picks lazy
-  collection it dispatches whole files, slowest first, and only does so when
-  no file would be the long pole). On wait-heavy
+  collection it dispatches whole files, slowest first, and splits only a
+  file that would be the long pole). On wait-heavy
   suites this more than halves the wall time vs xdist (see
   [Benchmarks](../reference/benchmarks.md)).
 - **One merged output**: summary, `--lf` cache, junitxml, and coverage, with
