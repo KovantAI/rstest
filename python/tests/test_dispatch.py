@@ -17,6 +17,8 @@ from rstest_worker._internal.dispatch import (
     _session_roots,
 )
 
+pytest_plugins = ["pytester"]
+
 
 @pytest.fixture(autouse=True)
 def _frozen_collect_clock(monkeypatch):
@@ -637,6 +639,109 @@ def test_lazy_collection_reuses_a_directory_listing_within_a_batch():
     session._collect_one_node(_fake_dir("tests"), False)
     session._collect_one_node(SimpleNamespace(nodeid="tests/test_a.py"), False)
     assert asked == [True, False]
+
+
+def _conftest_tree(pytester):
+    """A rootdir whose conftest ignores `build/`; `a/` defines a fixture,
+    `zz_skip/` skips at import and hides a conftest below it."""
+    pytester.makeini("[pytest]\n")
+    pytester.makeconftest("collect_ignore = ['build']\n")
+    files = {
+        "a/conftest.py": "import pytest\n\n@pytest.fixture\ndef a_fx():\n    return 'a'\n",
+        "build/conftest.py": "WALKED = True\n",  # loads cleanly: a walk would show
+        "zz_skip/conftest.py": "import pytest\n\npytest.importorskip('rstest_no_such_module')\n",
+        "zz_skip/deeper/conftest.py": "raise RuntimeError('skipped dir descended')\n",
+    }
+    for rel, src in files.items():
+        path = pytester.path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(src)
+
+
+def _real_session(pytester, *, started=True):
+    config = pytester.parseconfigure(pytester.path)
+    session = pytest.Session.from_config(config)
+    if started:  # builds the FixtureManager
+        config.hook.pytest_sessionstart(session=session)
+    return session
+
+
+def _loaded_conftest_dirs(session):
+    root = session.config.rootpath
+    return {
+        Path(p.__file__).parent.relative_to(root).as_posix()
+        for p in session.config.pluginmanager.get_plugins()
+        if str(getattr(p, "__file__", "")).endswith("conftest.py")
+    }
+
+
+def test_preload_conftests_imports_the_tree_and_holds_their_fixtures(pytester):
+    _conftest_tree(pytester)
+    session = _real_session(pytester)
+    held = dispatch._preload_conftests(session)
+    # Ignored `build/` and the failed `zz_skip/` subtree are never imported.
+    assert _loaded_conftest_dirs(session) == {".", "a"}
+    # Only conftests this walk imported are held; the root one was already
+    # registered when the config loaded.
+    assert set(held) == {pytester.path / "a"}
+
+
+def test_preload_conftests_without_a_fixture_manager_holds_nothing(pytester):
+    _conftest_tree(pytester)
+    session = _real_session(pytester, started=False)
+    assert dispatch._preload_conftests(session) == {}
+    assert _loaded_conftest_dirs(session) == {".", "a"}
+
+
+def test_preload_conftests_skips_a_directory_it_cannot_list(pytester, monkeypatch):
+    _conftest_tree(pytester)
+    session = _real_session(pytester)
+
+    def scandir(path):
+        raise PermissionError(path)
+
+    monkeypatch.setattr(dispatch.os, "scandir", scandir)
+    assert dispatch._preload_conftests(session) == {}
+    assert _loaded_conftest_dirs(session) == {"."}
+
+
+def test_preload_conftests_needs_config_and_args():
+    assert dispatch._preload_conftests(SimpleNamespace()) == {}
+    config = SimpleNamespace(invocation_params=SimpleNamespace(dir=Path.cwd()), args=[])
+    assert dispatch._preload_conftests(SimpleNamespace(config=config)) == {}
+
+
+def _collect_report(plugin, collector, report):
+    gen = plugin.pytest_make_collect_report(collector)
+    next(gen)
+    with pytest.raises(StopIteration) as stop:
+        gen.send(report)
+    return stop.value.value
+
+
+def test_lazy_collect_report_registers_a_held_conftest_on_its_directory(pytester):
+    _conftest_tree(pytester)
+    session = _real_session(pytester)
+    plugin = LazyDispatchPlugin(FakeConn())
+    plugin._held_conftests = dispatch._preload_conftests(session)
+    fm = session._fixturemanager
+    sub = pytest.Dir.from_parent(session, path=pytester.path / "a")
+    report = object()
+
+    other = pytest.Dir.from_parent(session, path=pytester.path / "zz_skip")
+    held_a = plugin._held_conftests[sub.path]
+
+    assert not fm.getfixturedefs("a_fx", sub)
+    # Non-directory collectors pass through and leave the held set alone.
+    assert _collect_report(plugin, SimpleNamespace(path=sub.path), report) is report
+    assert _collect_report(plugin, sub, report) is report
+    assert fm.getfixturedefs("a_fx", sub)
+    assert not fm.getfixturedefs("a_fx", other)  # scoped to a/
+    assert plugin._held_conftests == {}
+    # A conftest held for the rootdir registers on the session: every node sees it.
+    plugin._held_conftests = {pytester.path: held_a}
+    _collect_report(plugin, pytest.Dir.from_parent(session, path=pytester.path), report)
+    assert fm.getfixturedefs("a_fx", other)
 
 
 _CWD_CONFIG = SimpleNamespace(invocation_params=SimpleNamespace(dir=Path.cwd()))
