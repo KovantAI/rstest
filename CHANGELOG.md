@@ -7,6 +7,14 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **`rstest evaluate`: the adoption benchmark as one command.** Runs the
+  suite under pytest (serial), pytest-xdist `-n auto` when installed, and
+  rstest `-n auto` cold (empty private cache) then warm, and prints one
+  markdown table of wall time, speedup and per-test parity against pytest,
+  ready to paste into a pull request. The project's `.rstest_cache` is left
+  alone. Exits 1 when rstest's outcomes differ from pytest's. See
+  [`evaluate`](docs/reference/cli-commands.md#evaluate).
+
 - **Salvage hung and cancelled jobs.** `--deadline 25m` stops the whole run
   when the time passes, names and fails each running test, and writes the
   summary, replay journal and reports before exiting 2. Set it under the CI

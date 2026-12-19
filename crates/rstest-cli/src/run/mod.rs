@@ -1065,6 +1065,8 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
         Command::VerifyVendor => python().and_then(|py| crate::vendor::run_verify(&py)),
         // Zero-config "should I switch?" proof: pytest baseline vs rstest -n auto.
         Command::Try => python().and_then(|py| migrate::run_try(&py, args, &mut sink)),
+        // Adoption benchmark: try plus the xdist and cold/warm legs.
+        Command::Evaluate => python().and_then(|py| migrate::run_evaluate(&py, args, &mut sink)),
         // Parallel-readiness preflight: its own collect-twice path, not a run.
         Command::MigrateCheck => python().and_then(|py| {
             migrate::run_migrate_check(
@@ -1122,6 +1124,7 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
     let verdict = matches!(
         command,
         Command::Try
+            | Command::Evaluate
             | Command::MigrateCheck
             | Command::XdistRemovalCheck
             | Command::Audit

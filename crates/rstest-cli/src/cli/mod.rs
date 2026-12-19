@@ -28,6 +28,12 @@ pub(crate) enum Command {
     /// serial pytest run plus one rstest run).
     Try,
 
+    /// Adoption benchmark: run the suite under pytest (serial), pytest-xdist
+    /// (-n auto, when installed), and rstest -n auto cold (empty private
+    /// cache) then warm, and print a markdown table of wall time, speedup and
+    /// per-test parity against pytest, ready to paste. Costs all of those runs.
+    Evaluate,
+
     /// Parallel-readiness preflight: collect twice and report tests with
     /// unstable ids, then run in parallel and classify any parallel-only failure
     /// (polluter bisected). Exits non-zero on any such finding. Combine with

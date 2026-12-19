@@ -78,6 +78,7 @@ Flags and subcommands that gate CI have exit semantics beyond the table above:
 
 | Flag or subcommand | Exit codes |
 |---|---|
+| [`evaluate`](cli-commands.md#evaluate) | `0` both rstest legs (cold and warm) match pytest, `1` either differs, `2` couldn't run pytest, nothing to compare (a collection error or no tests), or an rstest leg produced no comparable run; the pytest-xdist leg never sets it |
 | [`try`](cli-commands.md#try) | `0` outcomes identical to pytest, `1` they differ, `2` nothing to compare (either side hit a collection error or ran no tests), couldn't run pytest, rstest refused to dispatch, or an error |
 | [`migrate-check`](cli-commands.md#migrate-check) / `--migrate-check-json` | `0` ready, `1` any WILL-bail unstable id **or** parallel-only failure, `2` the parallel pass produced no outcomes or an error |
 | [`xdist-removal-check`](cli-commands.md#xdist-removal-check) / `--xdist-removal-json` | `0` ready to uninstall pytest-xdist, `1` a blocking finding not allowed by `--migrate-allow`, or a `--xdist-trial` session that didn't start or regressed, `2` an error |
