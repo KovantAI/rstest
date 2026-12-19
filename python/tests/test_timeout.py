@@ -25,6 +25,8 @@ class FakeConn:
     def send(self, kind, payload):
         self.sent.append((kind, payload))
 
+    hold = send
+
 
 def _item(nodeid, marker=None):
     """Duck-typed item. `marker` is what get_closest_marker('timeout') returns."""
@@ -49,7 +51,7 @@ def _plugin(monkeypatch, *, timeout=None, doctor=False):
 
 def _drive_call(plugin, item, retval="RESULT"):
     """Drive the pytest_runtest_call wrapper hook to completion (no timer fire)."""
-    gen = plugin.pytest_runtest_call(item)
+    gen = plugin._per_test.pytest_runtest_call(item)
     next(gen)  # arm timer / take t0, run up to the yield
     try:
         gen.send(retval)  # resume; runs the finally (cancel + cpu record)
@@ -270,7 +272,12 @@ def _config(**option_kwargs):
     """Duck-typed pytest config recording addinivalue_line + marker lines."""
     markers = []
     option = SimpleNamespace(**option_kwargs)
-    pluginmanager = SimpleNamespace(get_plugins=lambda: [], get_plugin=lambda name: None)
+    pluginmanager = SimpleNamespace(
+        get_plugins=lambda: [],
+        get_plugin=lambda name: None,
+        is_registered=lambda plugin: False,
+        register=lambda plugin, name=None: None,
+    )
     return SimpleNamespace(
         option=option,
         addinivalue_line=lambda kind, line: markers.append((kind, line)),
@@ -386,7 +393,7 @@ def _report_through(plugin, item, when):
         sections=[],
         longrepr=None,
     )
-    gen = plugin.pytest_runtest_makereport(item, SimpleNamespace(excinfo=None))
+    gen = plugin.pytest_runtest_makereport(item, SimpleNamespace(excinfo=None, when=when))
     next(gen)
     with pytest.raises(StopIteration):
         gen.send(report)

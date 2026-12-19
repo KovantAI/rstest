@@ -141,6 +141,8 @@ class FakeConn:
     def send(self, kind, payload):
         self.sent.append((kind, payload))
 
+    hold = send
+
 
 def _plugin(net):
     p = StreamPlugin(FakeConn())
@@ -169,7 +171,7 @@ def _item():
 
 def test_stream_scopes_guard_to_the_test_and_ships_destinations_on_teardown():
     p = _plugin(NetGuard([]))
-    gen = p.pytest_runtest_protocol(_item(), None)
+    gen = p._per_test.pytest_runtest_protocol(_item(), None)
     next(gen)
     assert p._net.current == "t.py::test_x"
     with pytest.raises(StopIteration):
@@ -186,7 +188,7 @@ def test_stream_scopes_guard_to_the_test_and_ships_destinations_on_teardown():
 
 def test_stream_stops_guard_when_the_test_protocol_raises():
     p = _plugin(NetGuard([]))
-    gen = p.pytest_runtest_protocol(_item(), None)
+    gen = p._per_test.pytest_runtest_protocol(_item(), None)
     next(gen)
     with pytest.raises(KeyboardInterrupt):
         gen.throw(KeyboardInterrupt())
@@ -197,7 +199,7 @@ def test_stream_guard_off_without_env(monkeypatch):
     monkeypatch.delenv("RSTEST_NETWORK", raising=False)
     p = StreamPlugin(FakeConn())
     assert p._net is None
-    gen = p.pytest_runtest_protocol(_item(), None)
+    gen = p._per_test.pytest_runtest_protocol(_item(), None)
     next(gen)
     with pytest.raises(StopIteration):
         gen.send(None)

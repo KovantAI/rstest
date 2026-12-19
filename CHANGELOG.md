@@ -30,6 +30,20 @@ between 0.x releases and are listed here.
   `-n` or single-worker mode without it (as in xdist). All three used to be
   rejected. See [Migrating from pytest-xdist](docs/guides/migrate-from-xdist.md#flag-map).
 
+### Performance
+
+- **Less per-test overhead in the workers.** A passed test now costs one
+  pipe write instead of four: its reports go out with `item_done`, while a
+  failure, a skip and anything a live stream (`--stream-json`, `--output
+  json`) shows still go out at once. Passed setup and teardown reports carry
+  only their outcome and duration. The per-test hooks for `--timeout`, the
+  network guard, input tracking and doctor CPU times are dropped after
+  collection when none of those is on. The orchestrator reads a busy worker's
+  pipe without a `poll()` before every read. 10,000 trivial tests: `-n 1`
+  2.21s to 2.05s, `-n 4` 0.78s to 0.76s. A worker killed while its test is
+  in teardown (a hang under `--timeout`) no longer reports that test's
+  passed call phase: the test shows as the crash.
+
 ## 0.14.0 (2026-12-11)
 
 ### Features

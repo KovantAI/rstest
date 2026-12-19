@@ -318,6 +318,48 @@ def longrepr_text(report: Any, tbstyle: str = "auto") -> str | None:
     return text or None
 
 
+class _PerTestHooks:
+    """`StreamPlugin`'s per-test wrappers, a plugin of their own so a session
+    that uses none of their features can drop them: each registered per-test
+    hook costs every test a call. Needed for the network guard, the input
+    tracker, doctor / live-stream CPU times and `--timeout` / the `timeout`
+    marker; dropped after a full collection that has none of them."""
+
+    def __init__(self, stream: StreamPlugin) -> None:
+        self._stream = stream
+
+    def pytest_collection_finish(self, session):
+        stream = self._stream
+        if stream._prune_per_test and not stream._per_test_needed(session):
+            session.config.pluginmanager.unregister(self)
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_runtest_protocol(self, item, nextitem):
+        return (yield from self._stream._runtest_protocol(item))
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_runtest_call(self, item):
+        # A process spawned in the call phase is this test's alone (see
+        # inputs.InputTracker).
+        tracker = inputs.TRACKER
+        if tracker is not None:
+            tracker.in_call = True
+        try:
+            return (yield from self._stream._call_phase(item))
+        finally:
+            if tracker is not None:
+                tracker.in_call = False
+
+    def pytest_runtest_logstart(self, nodeid, location):
+        stream = self._stream
+        stream._wide_setup = 0.0
+        # Doctor CPU for the setup / teardown phases: a phase's CPU is the delta
+        # since the previous mark (this one, then after each sent report), so
+        # fixture work is counted as computing, not waiting.
+        if stream._measure_cpu:
+            stream._cpu_mark = _cpu_now()
+
+
 class StreamPlugin:
     """Translate pytest report hooks into wire events."""
 
@@ -344,6 +386,7 @@ class StreamPlugin:
         # default so plain --report-json stays byte-comparable to the pytest
         # baseline (`rstest try`), whose recorder emits no cpu.
         self._measure_cpu = self._doctor or self._stream_output
+        self._per_test = _PerTestHooks(self)
         self._cpu: dict[str, float] = {}  # nodeid -> call-phase CPU delta (self + children)
         # Setup/teardown CPU: _cpu_now() at the last phase boundary (None until
         # the first test starts, or when CPU is not measured).
@@ -538,6 +581,8 @@ class StreamPlugin:
                 self._net.install()
         if self._leaks is not None and not config.pluginmanager.is_registered(self._leaks):
             config.pluginmanager.register(self._leaks, "rstest-leakcheck")
+        if not config.pluginmanager.is_registered(self._per_test):
+            config.pluginmanager.register(self._per_test, "rstest-per-test")
         worker_id = os.environ.get("RSTEST_WORKER_ID")
         if worker_id is None:
             return  # standalone run: nothing pool-specific to set up
@@ -825,10 +870,20 @@ class StreamPlugin:
 
         return cancel
 
-    @pytest.hookimpl(wrapper=True)
-    def pytest_runtest_protocol(self, item, nextitem):
-        self._uses[item.nodeid] = _declared_fixtures(item)
-        return (yield from self._runtest_protocol(item))
+    # Whether a full collection is known when it finishes, so the per-test
+    # hooks can be dropped then (see `_PerTestHooks`). Not in a lazy session,
+    # which collects file by file.
+    _prune_per_test = True
+
+    def _per_test_needed(self, session) -> bool:
+        """Any feature of the per-test hooks on for this session."""
+        return (
+            self._net is not None
+            or inputs.TRACKER is not None
+            or self._measure_cpu
+            or self._timeout is not None
+            or any("timeout" in item.keywords for item in session.items)
+        )
 
     def _runtest_protocol(self, item):
         # Connections are checked, and directory listings and spawns tied to
@@ -850,6 +905,9 @@ class StreamPlugin:
 
     @pytest.hookimpl(wrapper=True)
     def pytest_runtest_makereport(self, item, call):
+        if call.when == "setup":
+            # The setup report (logged next) ships them.
+            self._uses[item.nodeid] = _declared_fixtures(item)
         # The exception is only reachable here; the report logged next carries
         # its cause to pytest_runtest_logreport.
         report = yield
@@ -860,19 +918,6 @@ class StreamPlugin:
         if report.when == "call" and closest_marker(item, "timeout") is not None:
             report._rstest_marker_timeout = self._effective_timeout(item)
         return report
-
-    @pytest.hookimpl(wrapper=True)
-    def pytest_runtest_call(self, item):
-        # A process spawned in the call phase is this test's alone (see
-        # inputs.InputTracker).
-        tracker = inputs.TRACKER
-        if tracker is not None:
-            tracker.in_call = True
-        try:
-            return (yield from self._call_phase(item))
-        finally:
-            if tracker is not None:
-                tracker.in_call = False
 
     def _call_phase(self, item):
         # Layers two per-call-phase concerns: the --timeout interrupt (outer)
@@ -891,14 +936,6 @@ class StreamPlugin:
                 cancel()
             if self._measure_cpu:
                 self._cpu[item.nodeid] = _cpu_now() - t0
-
-    def pytest_runtest_logstart(self, nodeid, location):
-        self._wide_setup = 0.0
-        # Doctor CPU for the setup / teardown phases: a phase's CPU is the delta
-        # since the previous mark (this one, then after each sent report), so
-        # fixture work is counted as computing, not waiting.
-        if self._measure_cpu:
-            self._cpu_mark = _cpu_now()
 
     @pytest.hookimpl(wrapper=True)
     def pytest_fixture_setup(self, fixturedef, request):
@@ -1134,6 +1171,39 @@ class StreamPlugin:
         return str(getattr(option, "tbstyle", "auto") or "auto")
 
     def pytest_runtest_logreport(self, report):
+        if report.when == "teardown":
+            # Wide-fixture setup time belongs to the next test's setup report;
+            # anything counted after this one's (a module fixture fetched in
+            # its call phase) is not that.
+            self._wide_setup = 0.0
+        if (
+            report.outcome == "passed"
+            and report.when != "call"
+            and not report.sections
+            and not self._stream_output
+            and self._cpu_mark is None
+            and self._leaks is None
+            and self._net is None
+            and inputs.TRACKER is None
+            and not (report.when == "setup" and self._wide_setup)
+        ):
+            # A plain passed setup or teardown: nothing but the outcome and
+            # its duration to say (the orchestrator fills in the rest), and
+            # every extra below is off. Two of every test's three reports.
+            lean: m.ReportPayload = {
+                "nodeid": report.nodeid,
+                "when": report.when,
+                "outcome": "passed",
+                "duration": report.duration,
+                "longrepr": None,
+                "wasxfail": False,
+            }
+            if report.when == "setup":
+                uses = self._uses.pop(report.nodeid, None)
+                if uses is not None:
+                    lean["fixtures"] = uses
+            self._conn.hold("report", lean)
+            return
         payload: m.ReportPayload = {
             "nodeid": report.nodeid,
             "when": report.when,
@@ -1239,7 +1309,14 @@ class StreamPlugin:
         cause = getattr(report, "_rstest_cause", None)
         if cause is not None and not is_subtest_report(report):
             payload["cause"] = cause
-        self._conn.send("report", payload)
+        # A passed report waits for the item's next frame (the next report or
+        # `item_done`), so a test costs one pipe write. Anything the
+        # orchestrator acts on (a failure for -x / --maxfail, a skip's reason)
+        # or shows live goes out at once.
+        if payload["outcome"] == "passed" and not self._stream_output:
+            self._conn.hold("report", payload)
+        else:
+            self._conn.send("report", payload)
         if self._cpu_mark is not None:
             self._cpu_mark = _cpu_now()
 

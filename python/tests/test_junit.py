@@ -22,6 +22,8 @@ class FakeConn:
     def send(self, kind: str, payload: Any) -> None:
         self.sent.append((kind, payload))
 
+    hold = send
+
 
 SRC = """
 import pytest

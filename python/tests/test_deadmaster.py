@@ -227,6 +227,12 @@ class _PM:
     def get_name(self, plugin):
         return "foo"
 
+    def is_registered(self, plugin):
+        return plugin in self._plugins
+
+    def register(self, plugin, name=None):
+        self._plugins.append(plugin)
+
 
 _CRASH = 'port = config.workerinput["my_port"]\n'
 

@@ -23,6 +23,8 @@ class FakeConn:
     def send(self, kind, payload):
         self.sent.append((kind, payload))
 
+    hold = send
+
 
 def _item(nodeid, xleak=None):
     """A test item; `xleak` is the `@pytest.mark.xleak` on it, if any."""

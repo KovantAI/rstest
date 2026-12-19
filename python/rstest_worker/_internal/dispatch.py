@@ -450,6 +450,8 @@ class LazyDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
     boundaries. Item identity on the wire is the NODEID (no shared index space).
     """
 
+    _prune_per_test = False  # collects file by file
+
     @pytest.hookimpl(tryfirst=True)
     def pytest_collection(self, session):
         # Replace the initial full collection: work arrives as files.

@@ -75,6 +75,10 @@ class Connection:
         self._cmd_fd = cmd_fd
         self._evt_fd = evt_fd
         self._unpacker = mpack.Unpacker(max_buffer_size=_MAX_FRAME_BYTES)
+        # Frames `hold` packed and not yet written: the next `send` writes them
+        # ahead of its own frame in one `os.write` (concatenated msgpack frames
+        # are what the orchestrator reads anyway).
+        self._held: list[bytes] = []
 
     def commands(self) -> Iterator[m.Command]:
         """Yield command messages until EOF."""
@@ -83,6 +87,13 @@ class Connection:
             if msg is None:
                 return
             yield msg
+
+    def hold(self, kind: str, payload: object) -> None:
+        """Queue a frame for the next `send` instead of writing it now: one
+        write (and one orchestrator wakeup) per test instead of four. Only for
+        news nothing waits on (a passed report): a worker that dies first loses
+        it, and the orchestrator reports the item as crashed."""
+        self._held.append(mpack.packb({"kind": kind, "payload": payload}))
 
     def recv_one(self) -> m.Command | None:
         """Block until one command message is available (None on EOF)."""
@@ -167,6 +178,11 @@ class Connection:
         # os.write on a pipe may short-write (a large ids/locations/marks
         # payload can exceed the pipe buffer), so loop until every byte drains;
         # a partial frame would desync the orchestrator's msgpack stream.
-        buf = memoryview(mpack.packb({"kind": kind, "payload": payload}))
+        frame = mpack.packb({"kind": kind, "payload": payload})
+        if self._held:
+            self._held.append(frame)
+            frame = b"".join(self._held)
+            self._held.clear()
+        buf = memoryview(frame)
         while buf:
             buf = buf[os.write(self._evt_fd, buf) :]

@@ -47,6 +47,8 @@ class FakeConn:
     def send(self, kind: str, payload: Any) -> None:
         self.sent.append((kind, payload))
 
+    hold = send
+
     def recv_one(self) -> dict[str, Any] | None:
         return self._incoming.pop(0) if self._incoming else None
 

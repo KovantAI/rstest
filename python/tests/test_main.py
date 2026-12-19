@@ -31,6 +31,8 @@ class _FakeConn:
     def send(self, kind, payload):
         self.sent.append((kind, payload))
 
+    hold = send
+
 
 def test_serve_dispatches_run_tests(monkeypatch):
     monkeypatch.setattr(worker_main, "_peak_rss", lambda: None)
