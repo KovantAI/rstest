@@ -27,14 +27,14 @@ For the narrative version see [Migrating from pytest-xdist](../guides/migrate-fr
 |---|---|---|
 | `-n <N>` | `-n <N>` | Same. |
 | `-n auto` | `-n auto` (**differs**) | rstest's `auto` is the logical core count (as reported by the OS, which honors CPU affinity and, on Linux, a cgroup CPU quota), then capped by the selected work (test files on a cold cache, tests once timings are cached) and by the cached suite time; it is the default. xdist's `auto` is the **physical** core count when psutil is installed. On a machine with SMT the two can differ by 2x: while comparing the runners, pin `-n` to the count your xdist job used. `PYTEST_XDIST_AUTO_NUM_WORKERS` is ignored: pass `-n` or set `[tool.rstest] numprocesses`. |
-| `-n logical` | none | **rstest parse error, exit 2** (`invalid value 'logical' for '--numprocesses <NUMPROCESSES>': expected a non-negative integer or "auto"`). Use `-n auto` or an explicit number. |
+| `-n logical` | `-n auto` (**differs**) | Accepted and runs as `-n auto`: logical cores like xdist's `logical`, but capped by the selected work and cached suite time (see the `-n auto` row). |
 | `-n 1` | `-n 1` (**differs**) | xdist's `-n 1` runs one `gw0` worker **with** `workerinput`; rstest's `-n 1` (like `-n 0`) is plain single-worker mode with **no worker identity**. |
 | `--dist load` | `--dist load` (default) | Same, plus [duration-aware scheduling](../concepts/glossary.md#duration-aware-scheduling). When auto picks [lazy collection](../concepts/lazy-collection.md) (large suite, warm cache), files are dispatched whole unless `--dist load` is given explicitly. |
 | `--dist loadfile` | `--dist loadfile` | Same. File affinity, in-file order. |
 | `--dist loadscope` / `loadgroup` | same names | Supported, incl. `@pytest.mark.xdist_group`; rejected under `--collect lazy` (needs full collection), and auto never picks lazy for them. See [`--dist`](cli.md). |
 | `--dist each` | `--dist each` (**partial**) | Full suite per worker, but every worker uses the **same** interpreter. Heterogeneous `--tx` gateways have no equivalent. `--reruns` rejected in this mode, and so is `--collect lazy`. |
-| `--dist no` / `--dist=no` | none | **rstest error, exit 1** (`no` is not a valid `--dist` mode); single-worker mode is `-n 0`. |
-| `--dist worksteal` | none | **rstest error, exit 1** (`unknown --dist mode: worksteal`). Use `--dist load` (the default). It doesn't steal work either; it balances by dispatching tests with a cached duration of 1s or more first, longest first, one at a time (see [Scheduling](../concepts/scheduling.md#dispatch-order)). |
+| `--dist no` / `--dist=no` | `--dist load` / `-n 0` | Accepted, as in xdist: with `-n` it runs as `--dist load`; without `-n` it runs single-worker mode (`-n 0`). |
+| `--dist worksteal` | `--dist load` (**differs**) | Accepted and runs as `--dist load` (the default). It doesn't steal work; it balances by dispatching tests with a cached duration of 1s or more first, longest first, one at a time (see [Scheduling](../concepts/scheduling.md#dispatch-order)). |
 | `-p no:xdist` | `-p no:xdist` | Forwarded to the vendored pytest, which then doesn't load pytest-xdist. rstest's own parallelism and `worker_id` / `testrun_uid` fixtures are unaffected. But a leftover `-n` in `addopts` is then an unknown option: the run exits 4 (`unrecognized arguments: -n`). Remove `-n` from `addopts` before disabling or uninstalling xdist. |
 | `-d` | `--dist load` | `-d` is xdist's load-balancing shorthand, which is rstest's default. Forwarded verbatim (see below), no effect. |
 | `--maxprocesses` | none | Use `-n` (no separate cap). Forwarded verbatim, no effect. |
@@ -43,8 +43,7 @@ For the narrative version see [Migrating from pytest-xdist](../guides/migrate-fr
 | `--rsyncdir` / `--rsync` | none | No equivalent: rstest runs local workers, no remote sync. |
 | `-p xdist.looponfail` / `--looponfail` | `--watch` | With import-graph selection. See [`--watch`](cli.md). On rstest's command line, `--looponfail` / `-f` is refused (exit 1) with a pointer to `--watch`; from ini `addopts` it is switched off inside the workers. |
 
-**What happens to an unsupported xdist flag?** `--dist no`/`--dist=no` and `--dist worksteal` are consumed by rstest's own `--dist` and rejected as invalid modes (exit 1); `-n logical` is rejected by the
-argument parser (exit 2). `--looponfail` / `-f` is refused on the command line and switched off from `addopts` (see its row above). The rest (`--tx`, `--rsync*`, `-d`, `--max-worker-restart`, `--maxprocesses`) are **forwarded to the vendored pytest session verbatim**, so the outcome depends on whether pytest-xdist is installed:
+**What happens to an unsupported xdist flag?** `--looponfail` / `-f` is refused on the command line and switched off from `addopts` (see its row above). The rest (`--tx`, `--rsync*`, `-d`, `--max-worker-restart`, `--maxprocesses`) are **forwarded to the vendored pytest session verbatim**, so the outcome depends on whether pytest-xdist is installed:
 
 - **pytest-xdist installed** (usual mid-migration): the flag *parses* but has **no effect**, because rstest keeps xdist's session inert (`dist = no`) and nothing acts on it. Silently ignored, no error, no warning.
 - **pytest-xdist not installed**: pytest doesn't recognize the option, so the vendored core exits with a usage error (exit 4).

@@ -37,7 +37,8 @@ Most xdist flags carry over unchanged. The ones people actually touch:
   many workers. Pin `-n` to the count your xdist job actually used while you
   shadow-run both, so timing and load differences are not a worker-count
   difference.
-- **`-n logical`**: not supported (a parse error, exit 2). Use `-n auto` or an explicit `-n N`.
+- **`-n logical`**: accepted, and runs as `-n auto` (which starts from logical
+  cores and caps for small suites, unlike xdist's uncapped `logical`).
 - **`--dist load` / `loadfile` / `loadscope` / `loadgroup`**: same names and
   semantics, including `@pytest.mark.xdist_group`. `load` (the default) adds
   duration-aware slowest-first scheduling. Pass the mode on the rstest command
@@ -56,10 +57,10 @@ Most xdist flags carry over unchanged. The ones people actually touch:
 - **`-n 1`**: differs. xdist's `-n 1` is one `gw0` worker with `workerinput`;
   rstest's `-n 1`, like `-n 0`, is
   [single-worker mode](../concepts/glossary.md#single-worker-mode), with no worker identity.
-- **`--dist no`**: rejected (exit 1). Use `-n 0` for a single worker.
-- **`--dist worksteal`**: rejected (exit 1, `unknown --dist mode`). Use
-  `load`, the default: it already dispatches slowest-first from the duration
-  cache.
+- **`--dist no`**: accepted, as in xdist: with `-n` it runs as `load`,
+  without `-n` it runs single-worker mode (`-n 0`).
+- **`--dist worksteal`**: accepted, and runs as `load`, the default: it
+  already dispatches slowest-first from the duration cache.
 - **`--dist each`**: supported, partially. Every worker runs the full suite,
   all on the same interpreter (xdist's heterogeneous `--tx` gateways have no
   equivalent), and rstest's `--reruns` is rejected in this mode. See the

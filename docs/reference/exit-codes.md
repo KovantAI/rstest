@@ -6,7 +6,7 @@ rstest uses pytest's exit-code vocabulary:
 |---|---|
 | 0 | All tests passed |
 | 1 | Some tests failed; a gating flag fired (table below); or rstest itself rejected the run before or after dispatch (see below) |
-| 2 | Interrupted (e.g. collection errors abort the run, as in pytest); also a **parse error from rstest's argument parser**: a missing flag value (`--python` with no argument), an unexpected argument (`-n -5`), or a `-n` value that is not a worker count (`-n logical`, `-n 4.0`) |
+| 2 | Interrupted (e.g. collection errors abort the run, as in pytest); also a **parse error from rstest's argument parser**: a missing flag value (`--python` with no argument), an unexpected argument (`-n -5`), or a `-n` value that is not a worker count (`-n abc`, `-n 4.0`) |
 | 3 | Internal error (including a worker lost beyond the restart budget) |
 | 4 | **Usage error from the vendored pytest core**: an unrecognized argument forwarded to it, or a bad pytest option |
 | 5 | No tests collected |
@@ -18,7 +18,7 @@ itself exits **1**, the same code as a test failure. The verdict subcommands
 exception: their errors exit 2 (see
 [below](#gating-flags-and-their-exit-codes)). Errors that exit 1 include:
 
-- a bad value or combination for an rstest flag: `--dist no`,
+- a bad value or combination for an rstest flag: `--dist bogus`,
   `--order bogus`, `--shard 1/2` with `-n 0` (or an `-n auto` that resolves
   to one worker), `--collect lazy` with `--dist loadscope`, and
   pytest-xdist's `--looponfail` / `-f` (use `--watch`);
