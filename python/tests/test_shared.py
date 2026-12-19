@@ -200,3 +200,77 @@ def test_a_dead_workers_user_file_does_not_hold_up_teardown(tmp_path):
         assert subprocess.run([sys.executable, "-c", child], env=env).returncode == 0
     finally:
         shared._release(fd)
+
+
+def test_from_env_needs_names_and_basetemp(monkeypatch, tmp_path):
+    monkeypatch.delenv(shared.ENV, raising=False)
+    monkeypatch.setenv("RSTEST_BASETEMP", str(tmp_path))
+    assert shared.SharedFixtures.from_env("gw0") is None
+    monkeypatch.setenv(shared.ENV, "stack\n \ndb\n")
+    monkeypatch.setenv("RSTEST_RUN_UID", "abc")
+    plugin = shared.SharedFixtures.from_env("gw0")
+    assert plugin is not None
+    assert plugin._names == {"stack", "db"}
+    assert plugin._root == tmp_path / "shared-abc"
+    monkeypatch.delenv("RSTEST_BASETEMP")
+    assert shared.SharedFixtures.from_env("gw0") is None
+
+
+def test_outcome_maps_skip_and_xfail_only():
+    with pytest.raises(pytest.skip.Exception) as skip:
+        pytest.skip("x")
+    with pytest.raises(pytest.xfail.Exception) as xfail:
+        pytest.xfail("x")
+    assert shared._outcome(skip.value) == "skip"
+    assert shared._outcome(xfail.value) == "xfail"
+    assert shared._outcome(RuntimeError()) is None
+
+
+def test_retire_without_scratch_dir_still_tears_down(tmp_path):
+    done = []
+
+    def fixture():
+        yield 1
+        done.append(True)
+
+    it = fixture()
+    next(it)
+    assert shared._retire(tmp_path / "gone", fixture, it)
+    assert done == [True]
+
+
+class _Def:
+    def __init__(self, func, argname="stack", params=None):
+        self.argname, self.func, self.params = argname, func, params
+        self.scope, self.baseid = "session", ""
+
+
+async def _async_fixture():
+    return 1
+
+
+@pytest.mark.parametrize(
+    ("fixturedef", "problem"),
+    [
+        (_Def(lambda: 1, params=[1, 2]), "is parametrized"),
+        (_Def(_async_fixture), "is async"),
+    ],
+)
+def test_unshareable_fixtures_fail(tmp_path, fixturedef, problem):
+    plugin = shared.SharedFixtures({"stack"}, tmp_path, "gw0")
+    with pytest.raises(pytest.fail.Exception, match=problem):
+        plugin.pytest_fixture_setup(fixturedef, None)
+
+
+def test_only_listed_fixtures_are_wrapped_and_only_once(tmp_path):
+    plugin = shared.SharedFixtures({"stack"}, tmp_path, "gw0")
+    other = _Def(lambda: 1, argname="other")
+    func = other.func
+    plugin.pytest_fixture_setup(other, None)
+    assert other.func is func
+    listed = _Def(lambda: 1)
+    plugin.pytest_fixture_setup(listed, None)
+    wrapped = listed.func
+    assert wrapped._rstest_shared
+    plugin.pytest_fixture_setup(listed, None)
+    assert listed.func is wrapped
