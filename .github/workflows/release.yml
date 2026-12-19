@@ -204,9 +204,13 @@ jobs:
             git tag "$TAG" && git push origin "$TAG"
           fi
           cp "$BUNDLE" "rstest-$TAG.sigstore.json"
+          # Same bundle (DSSE-wrapped SLSA in-toto statement) under the
+          # extension OpenSSF Scorecard's Signed-Releases check counts as
+          # provenance; it only matches `.intoto.jsonl` asset names.
+          cp "$BUNDLE" "rstest-$TAG.intoto.jsonl"
           gh release create "$TAG" \
             --draft \
             --title "rstest $TAG" \
             --notes "All assets are signed with GitHub artifact attestations (Sigstore). Verify: \`gh attestation verify <file> --repo ${GITHUB_REPOSITORY}\`, or offline with \`--bundle rstest-$TAG.sigstore.json\`. PyPI files carry PEP 740 attestations. CycloneDX SBOMs (\`sbom.python.cdx.json\`, \`sbom.rust.cdx.json\`) are attached. See CHANGELOG.md." \
             wheels/*.whl wheels/SHA256SUMS sbom.python.cdx.json sbom.rust.cdx.json \
-            "rstest-$TAG.sigstore.json"
+            "rstest-$TAG.sigstore.json" "rstest-$TAG.intoto.jsonl"
