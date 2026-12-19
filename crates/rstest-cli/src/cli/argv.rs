@@ -327,6 +327,7 @@ pub(super) const SUBCOMMANDS: &[&str] = &[
     "since-green",
     "report",
     "install-skills",
+    "mcp",
 ];
 
 /// The `--output` styles rstest renders. `--output` with any other value is a
@@ -641,6 +642,7 @@ pub(crate) fn split_args(argv: impl IntoIterator<Item = String>) -> (Vec<String>
             | "since-green"
             | "report"
             | "install-skills"
+            | "mcp"
     );
     own.push(sub);
     if consumes_all {

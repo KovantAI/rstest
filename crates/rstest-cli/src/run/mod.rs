@@ -1026,6 +1026,8 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
             force,
         } => crate::skills::target_dir(dir.as_deref(), *user, *agents)
             .and_then(|target| crate::skills::run_install(&mut sink, &target, *force)),
+        // Agent-facing stdio server; every tool call is a child rstest.
+        Command::Mcp => crate::mcp::run_mcp(),
         // Verify the vendored pytest tree against the packaged manifest.
         Command::VerifyVendor => python().and_then(|py| crate::vendor::run_verify(&py)),
         // Zero-config "should I switch?" proof: pytest baseline vs rstest -n auto.

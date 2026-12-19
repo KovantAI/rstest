@@ -30,7 +30,7 @@ what each one accepts.
 - **Adoption and parallel safety:** [`try`](#try), [`migrate-check`](#migrate-check), [`xdist-removal-check`](#xdist-removal-check), [`audit`](#audit), [`bisect <nodeid>`](#bisect-nodeid), [`replay`](#replay)
 - **CI and the shared cache:** [`shard-verify`](#shard-verify), [`cache-compact`](#cache-compact)
 - **Inspection and integrity:** [`explain`](#explain), [`flaky`](#flaky), [`report`](#report), [`since-green`](#since-green), [`verify-vendor`](#verify-vendor)
-- **Agent skills:** [`install-skills`](#install-skills)
+- **Agent skills:** [`install-skills`](#install-skills), [`mcp`](#mcp)
 
 ## Adoption and parallel safety
 
@@ -889,6 +889,7 @@ $ rstest install-skills
   migrate-to-rstest: installed
   rstest-triage: installed
 rstest 0.14.0 skills in /path/to/project/.claude/skills. Claude Code picks up project and user skills live; if they don't show up, start a new session.
+The skills use rstest's MCP tools when connected: claude mcp add rstest -- rstest mcp
 ```
 
 | Flag | Effect |
@@ -904,3 +905,18 @@ whose files differ is left alone and the command exits `1`, unless `--force`.
 `--force` overwrites only the files rstest ships; files you added to a skill
 directory are kept. Installing as a Claude Code plugin instead, and what to do
 when the skills don't appear: [Agent skills](../guides/agent-skills.md).
+
+### `mcp`
+
+Serve rstest to a coding agent over the Model Context Protocol, on stdin and
+stdout. The agent calls `run`, `explain`, `flaky`, `bisect` and `replay` as
+tools and gets JSON results: `run` returns the counts and only the failures,
+with their failure text. Each tool call runs rstest in the server's directory.
+It runs until the agent closes stdin and exits `0`.
+
+```bash
+claude mcp add rstest -- rstest mcp
+```
+
+The Claude Code plugin registers it for you. Tools, arguments and result
+shapes: [MCP server](../guides/mcp.md).

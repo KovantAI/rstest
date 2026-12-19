@@ -18,6 +18,7 @@ mod doctor;
 mod explain;
 mod flaky;
 mod incremental;
+mod mcp;
 mod migrate;
 mod mono;
 mod remote;

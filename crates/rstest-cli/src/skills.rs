@@ -109,6 +109,10 @@ fn status(target: &Path, skill: &str) -> Status {
 /// Install the bundled skills into `target`. Returns the exit code: 0 when
 /// every skill is installed or already up to date, 1 when one was skipped
 /// because it differs and `--force` was not given.
+/// How to register `rstest mcp` with Claude Code; the same server the plugin's
+/// `.mcp.json` declares.
+const MCP_ADD: &str = "claude mcp add rstest -- rstest mcp";
+
 pub fn run_install(sink: &mut Sink, target: &Path, force: bool) -> Result<i32> {
     if target.exists() && !target.is_dir() {
         bail!("{} exists and is not a directory", target.display());
@@ -147,6 +151,11 @@ pub fn run_install(sink: &mut Sink, target: &Path, force: bool) -> Result<i32> {
         "rstest {version} skills in {}. Claude Code picks up project and user \
          skills live; if they don't show up, start a new session.",
         target.display()
+    ));
+    // The plugin registers the MCP server through its `.mcp.json`; a skills-only
+    // install does not, so say how.
+    sink.out_line(&format!(
+        "The skills use rstest's MCP tools when connected: {MCP_ADD}"
     ));
     Ok(if skipped > 0 { 1 } else { 0 })
 }
@@ -242,6 +251,28 @@ mod tests {
             Some(env!("CARGO_PKG_VERSION")),
             "bump `version` in plugins/rstest/.claude-plugin/plugin.json"
         );
+    }
+
+    #[test]
+    fn install_points_at_the_same_mcp_server_as_the_plugin() {
+        let dir = tempdir();
+        let (mut sink, cap) = Sink::captured();
+        run_install(&mut sink, &dir, false).unwrap();
+        assert!(cap.out().contains(MCP_ADD), "{}", cap.out());
+        // The hint and the plugin's `.mcp.json` must launch the same command.
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/rstest/.mcp.json");
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(manifest).unwrap()).unwrap();
+        let server = &doc["mcpServers"]["rstest"];
+        let mut launch = vec![server["command"].as_str().unwrap().to_string()];
+        launch.extend(
+            server["args"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|a| a.as_str().unwrap().to_string()),
+        );
+        assert_eq!(MCP_ADD.split_once(" -- ").unwrap().1, launch.join(" "));
     }
 
     #[test]

@@ -54,6 +54,14 @@ after spending runs to find out.
 
 ## Step 2: pick the tool by what the user has
 
+If the rstest MCP server is connected (tools named `run`, `explain`, `flaky`,
+`bisect`, `replay` from server `rstest`), call those instead of the matching
+commands below: they return the JSON results directly, so there is no terminal
+output to parse. `run` returns only the failures, with `failure_groups` and
+`collect_error_reprs` when present; pass `doctor: true` for the `--doctor`
+analysis. The commands with no tool (`audit`, `--shuffle`, `since-green`,
+`--timeout`) still run in the shell.
+
 | The user has... | Start with | Why |
 |---|---|---|
 | A red CI run that passes locally | `rstest replay --journal <latest.json>` | Pins the exact per-worker assignment and order CI used; recreating it by hand is guesswork |

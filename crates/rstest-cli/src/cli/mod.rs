@@ -186,6 +186,13 @@ pub(crate) enum Command {
         #[arg(long)]
         force: bool,
     },
+
+    /// Serve rstest to a coding agent over the Model Context Protocol (stdio):
+    /// `run`, `explain`, `flaky`, `bisect` and `replay` as tools with
+    /// structured results. Register it with the agent, e.g.
+    /// `claude mcp add rstest -- rstest mcp`; it runs until the agent closes
+    /// stdin. Each tool call runs rstest in the current directory.
+    Mcp,
 }
 
 // Unrecognized flags are split off by our own argv pre-scan: clap can't mirror

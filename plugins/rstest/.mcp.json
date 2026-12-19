@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rstest": {
+      "command": "rstest",
+      "args": ["mcp"]
+    }
+  }
+}
