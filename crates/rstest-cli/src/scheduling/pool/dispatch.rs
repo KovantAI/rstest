@@ -13,8 +13,23 @@ pub(crate) fn chunk_size(total: usize, workers: usize) -> usize {
     (total / (workers * 16)).clamp(1, 64)
 }
 
+/// [`chunk_size`] for a `--dist load` run with no recorded duration for any
+/// of its tests (a first run): ~256 refills per worker instead of ~16. With
+/// costs unknown every chunk is a blind bet, and one that lands a file of slow
+/// tests on one worker sets the wall time (aiohttp cold: its 34 proxy tests,
+/// 153s, went out as one chunk to one worker; 150s against 67s warm). Smaller
+/// chunks spread them, for a few more round-trips. Replaying the corpus'
+/// recorded durations at `-n 8`: aiohttp 145s -> 58s, sqlalchemy 124s -> 46s,
+/// fastapi 14s -> 6s, urllib3 17s -> 6s, none slower by more than ~0.5s.
+pub(crate) fn cold_chunk_size(total: usize, workers: usize) -> usize {
+    (total / (workers * 256)).clamp(1, 64)
+}
+
 /// Dispatch queue, built from the designated worker's id list.
 pub(super) struct Dispatch {
+    /// Items per dispatch outside the long-pole prefix: [`chunk_size`], or
+    /// [`cold_chunk_size`] on a first run.
+    pub(super) chunk: usize,
     /// Parallel-phase indices in dispatch order: cached long-poles first.
     pub(super) order: Vec<u64>,
     /// Length of the long-pole prefix (dispatched one at a time).
@@ -340,7 +355,16 @@ pub(super) fn build_dispatch(
         // the same permutation pattern as the parallel one.
         shuffle_slice(&mut serial, seed.wrapping_add(1));
     }
+    // A first run (no test of this run has a recorded duration): load mode's
+    // order is plain collection order, so keep chunks small.
+    let cold = matches!(dist, Dist::Load) && !ids.iter().any(|id| cache.contains_key(id));
+    let chunk = if cold {
+        cold_chunk_size(ids.len(), workers)
+    } else {
+        chunk_size(ids.len(), workers)
+    };
     Some(Dispatch {
+        chunk,
         order,
         slow_count,
         cursor: 0,
@@ -562,6 +586,41 @@ mod tests {
         assert_eq!(chunk_size(4, 8), 1);
         assert_eq!(chunk_size(1600, 2), 50);
         assert_eq!(chunk_size(1_000_000, 4), 64);
+    }
+
+    #[test]
+    fn a_first_run_dispatches_small_chunks() {
+        // aiohttp cold: 4469 tests at -n 8 went out 34 at a time, and its 34
+        // slow proxy tests (153s) landed on one worker as one chunk.
+        let ids: Vec<String> = (0..4469).map(|i| format!("t.py::t{i}")).collect();
+        let at = |cache: &HashMap<String, f64>, dist| {
+            build_dispatch(
+                &ids,
+                vec![],
+                HashMap::new(),
+                cache,
+                &Default::default(),
+                &HashMap::new(),
+                8,
+                dist,
+                super::super::Order::Throughput,
+                None,
+                None,
+            )
+            .unwrap()
+            .chunk
+        };
+        let none = HashMap::new();
+        assert_eq!(at(&none, Dist::Load), 2);
+        // Durations recorded only for tests this run doesn't have: still cold.
+        let other = HashMap::from([("gone.py::t".to_string(), 3.0)]);
+        assert_eq!(at(&other, Dist::Load), 2);
+        // One recorded duration in this run: the warm chunk.
+        let warm = HashMap::from([("t.py::t0".to_string(), 0.01)]);
+        assert_eq!(at(&warm, Dist::Load), chunk_size(4469, 8));
+        assert_eq!(chunk_size(4469, 8), 34);
+        // Affinity modes keep their chunk: their order is the point.
+        assert_eq!(at(&none, Dist::Loadfile), 34);
     }
 
     #[test]

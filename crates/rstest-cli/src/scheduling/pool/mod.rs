@@ -519,7 +519,7 @@ pub fn run_pool(
                 {
                     if let Some(d) = dispatch.as_mut() {
                         seed_round_open = false;
-                        let chunk = chunk_size(ctl.total_items, states.len());
+                        let chunk = d.chunk;
                         release_lookahead(&mut states, d, chunk, ctl.designate, ctl.stopping)?;
                     }
                 }
@@ -1031,6 +1031,7 @@ pub fn run_pool(
                  falling back to collection order (serial marks unknown)",
             );
             dispatch = Some(Dispatch {
+                chunk: chunk_size(ctl.total_items, states.len()),
                 order: (0..ctl.total_items as u64).collect(),
                 slow_count: 0,
                 lead_ends: Vec::new(),
@@ -1058,7 +1059,7 @@ pub fn run_pool(
                 && !states[ctl.designate].dead
             {
                 d.serial_active = true;
-                let chunk = chunk_size(ctl.total_items, states.len());
+                let chunk = d.chunk;
                 // Kick the (idle, held-open) designate: two dispatches so
                 // the first serial item has a known successor.
                 let s = &mut states[ctl.designate];
@@ -1105,7 +1106,6 @@ pub fn run_pool(
             seed_new_workers(
                 d,
                 &mut states,
-                ctl.total_items,
                 ctl.designate,
                 ctl.stopping,
                 &mut seed_round_open,
@@ -1114,7 +1114,7 @@ pub fn run_pool(
         }
 
         if let Some(d) = dispatch.as_mut().filter(|_| !ctl.stopping) {
-            kick_idle_for_requeued(d, &mut states, ctl.total_items, ctl.designate)?;
+            kick_idle_for_requeued(d, &mut states, ctl.designate)?;
         }
 
         if let Some(d) = dispatch.as_ref() {
@@ -1290,7 +1290,9 @@ fn on_item_done(
     sink: &mut Sink,
 ) -> Result<()> {
     prog.item_finished(sink, idx);
-    let chunk = chunk_size(ctl.total_items, states.len());
+    let chunk = dispatch
+        .as_ref()
+        .map_or_else(|| chunk_size(ctl.total_items, states.len()), |d| d.chunk);
     let s = &mut states[idx];
     s.running = None;
     s.running_since = None;
@@ -1377,13 +1379,12 @@ fn on_item_done(
 fn seed_new_workers(
     d: &mut Dispatch,
     states: &mut [WorkerState],
-    total_items: usize,
     designate: usize,
     stopping: bool,
     seed_round_open: &mut bool,
     seed_round_deadline: &mut Option<std::time::Instant>,
 ) -> Result<()> {
-    let chunk = chunk_size(total_items, states.len());
+    let chunk = d.chunk;
     let mut unseeded = states.iter().filter(|s| !s.seeded && !s.dead).count();
     for (i, s) in states
         .iter_mut()
@@ -1429,10 +1430,9 @@ fn seed_new_workers(
 fn kick_idle_for_requeued(
     d: &mut Dispatch,
     states: &mut [WorkerState],
-    total_items: usize,
     designate: usize,
 ) -> Result<()> {
-    let chunk = chunk_size(total_items, states.len());
+    let chunk = d.chunk;
     for (i, s) in states.iter_mut().enumerate() {
         if d.requeued.is_empty() {
             break;
@@ -1748,6 +1748,7 @@ mod tests {
 
     fn queue(len: u64, cursor: usize, slow_count: usize, groups: bool) -> Dispatch {
         Dispatch {
+            chunk: 1,
             order: (0..len).collect(),
             slow_count,
             lead_ends: Vec::new(),
