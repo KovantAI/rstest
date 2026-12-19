@@ -749,10 +749,14 @@ Feature: Daily local developer
       And stderr does not contain "--fork-pool=app:"
 
     @posix_only
-    Scenario: DV-19 coverage turns the template off
-      When I run "rstest -n 4 --fork-pool=app --cov=slowapp --cov-report="
+    Scenario: DV-19 coverage keeps the template and counts its import-time lines
+      # slowapp is all module-level: imported once in the template, never in a
+      # worker, so it reads 100% only if the template's own data is merged.
+      Given I have run "rstest -n 4 --fork-pool=app --cov=slowapp --cov-report=term"
+      When I run "rstest -n 4 --fork-pool=app --cov=slowapp --cov-report=term"
       Then the run succeeds
-      And stderr contains "--fork-pool=app does not support coverage yet"
+      And stderr does not contain "does not support coverage"
+      And the stdout line containing "slowapp.py" matches "100%"
 
     @posix_only
     Scenario: DV-19 under --watch the template outlives a cycle and rebuilds on a source edit

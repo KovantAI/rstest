@@ -778,6 +778,30 @@ def gate_fork_pool_app(g, args, binary):
         and "warm template:" in second.stdout + second.stderr,
         f"rc={first.returncode},{second.returncode} " + (second.stdout + second.stderr)[-300:],
     )
+    # --cov under the template: the template imports the package, so its
+    # `def` line runs there and never in a worker. The template measures its
+    # own imports and covtool merges them: still 100%, not refused.
+    g.write("fpc/pytest.ini", "")
+    g.write("fpc/covpkg/__init__.py", "def used(x):\n    return x * 2\n")
+    g.write(
+        "fpc/test_c.py",
+        "import covpkg\n"
+        + "".join(f"def test_{i}():\n    assert covpkg.used(2) == 4\n" for i in range(3)),
+    )
+    cwd = g.tmp / "fpc"
+    shutil.rmtree(cwd / ".rstest_cache", ignore_errors=True)
+    cov = ("-n", "2", "--fork-pool=app", "--cov=covpkg", "--cov-fail-under=100", "--doctor")
+    first = g.run(*cov, cwd=cwd, env_extra={"PYTHONPATH": str(cwd)})
+    second = g.run(*cov, cwd=cwd, env_extra={"PYTHONPATH": str(cwd)})
+    out = second.stdout + second.stderr
+    check(
+        "fork-pool=app --cov: the template is used and its import-time lines are merged",
+        first.returncode == second.returncode == 0
+        and "warm template:" in out
+        and "does not support" not in out
+        and "100%" in second.stdout,
+        f"rc={first.returncode},{second.returncode} " + out[-600:],
+    )
     # A template every forked worker dies under (here: an app module that
     # remembers the pid that imported it; agent-platform-backend on macOS: an
     # Objective-C fork-safety abort). Nothing ran, so rstest runs the suite

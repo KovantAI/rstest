@@ -177,12 +177,21 @@ instead (and named once in an `rstest: note:` line) when its import:
 - is one pytest rewrites for assertions (test files, conftests, pytest
   plugins, `register_assert_rewrite`).
 
-A module that imports one of these is imported per worker too. Known limits:
+A module that imports one of these is imported per worker too. Known limit:
 a module that copied `os.environ` before the template started is not
-checked, and coverage is not supported yet (`--cov` turns `app` off; under
-`--watch` the default is then the plain spawn path). On Windows, which has
-no fork, `app` falls back to plain spawns with a note (see
+checked. On Windows, which has no fork, `app` falls back to plain spawns with a note (see
 [Running on Windows](../guides/windows.md#worker-startup)).
+
+**Coverage under `app`.** With `--cov` on the command line the template
+measures its own imports, with the same `--cov`, `--cov-branch` and
+`--cov-config` settings as the workers, and the combined report includes
+them. Lines that only run at import (`def` and `class` statements,
+module-level code) still count, though no worker runs them again. Under
+`--cov-context=test` they carry no test context, like the lines a conftest
+runs before the session. `--cov` set only in `addopts` turns `app` off for the
+project, since the template can't see it (and rstest doesn't combine that
+coverage anyway): pass it on the command line. Under an outer pytest-cov
+(`COV_CORE_SOURCE` set) `app` falls back to `core`.
 
 **When the template breaks the run.** A module that fails partway through
 its import is denied, and if it left other modules imported (its code ran

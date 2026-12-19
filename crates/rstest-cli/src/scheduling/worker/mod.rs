@@ -1968,11 +1968,16 @@ mod tests {
         env.warm = Some(crate::scheduling::warm::WorkerWarm {
             manifest: Some("/c/warm/manifest.json".into()),
             result: "/t/warm-result.json".into(),
+            coverage: Some(crate::scheduling::warm::WarmCoverage {
+                data: "/t/warm.coverage".into(),
+                args: vec!["--cov=pkg".into()],
+            }),
         });
         let cmd = build_worker_command(Path::new("python3"), None, Stdio::Null, &env, 3, 4);
         let envs = envs_of(&cmd);
         assert_eq!(envs["RSTEST_WARM_RECORD"], "1");
         assert!(!envs.contains_key("RSTEST_WARM_MANIFEST"));
+        assert!(!envs.contains_key("RSTEST_WARM_COV"));
         #[cfg(unix)]
         {
             let mut cmd = Command::new("python");
@@ -1981,6 +1986,10 @@ mod tests {
             assert_eq!(envs["RSTEST_WARM_RECORD"], "1");
             assert_eq!(envs["RSTEST_WARM_MANIFEST"], "/c/warm/manifest.json");
             assert_eq!(envs["RSTEST_WARM_RESULT"], "/t/warm-result.json");
+            assert_eq!(
+                envs["RSTEST_WARM_COV"],
+                r#"{"data":"/t/warm.coverage","args":["--cov=pkg"]}"#
+            );
         }
         let cmd = build_worker_command(Path::new("python3"), None, Stdio::Null, &base_env(), 3, 4);
         assert!(!envs_of(&cmd).contains_key("RSTEST_WARM_RECORD"));

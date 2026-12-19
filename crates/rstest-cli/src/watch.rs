@@ -27,7 +27,7 @@ enum Event {
 }
 
 pub fn watch_loop(cli: &Cli, base_args: &[String]) -> Result<()> {
-    let session_cli = with_watch_default(cli, base_args, cfg!(unix));
+    let session_cli = with_watch_default(cli, cfg!(unix));
     let cli = &session_cli;
     let cwd = std::env::current_dir()?;
     let mut sink = Sink::stdio(Palette::detect(base_args));
@@ -116,11 +116,12 @@ pub fn watch_loop(cli: &Cli, base_args: &[String]) -> Result<()> {
 /// `--watch` keeps a warm template for the session by default on Unix
 /// (`--fork-pool=app`): each cycle then forks workers that already imported the
 /// app instead of importing it again. An explicit `--fork-pool[=core]` wins.
-/// Not under coverage, which the template doesn't support: there the default
-/// stays the plain spawn path rather than a note every cycle.
-fn with_watch_default(cli: &Cli, args: &[String], unix: bool) -> Cli {
+/// `--cov` included: the template measures its own imports. Not under an outer
+/// pytest-cov, which the template refuses: there the default stays the plain
+/// spawn path rather than a note every cycle.
+fn with_watch_default(cli: &Cli, unix: bool) -> Cli {
     let mut cli = cli.clone();
-    if cli.fork_pool.is_none() && unix && !crate::scheduling::warm::coverage_requested(args) {
+    if cli.fork_pool.is_none() && unix && !crate::scheduling::warm::inherited_coverage() {
         cli.fork_pool = Some(crate::scheduling::warm::ForkPool::App);
     }
     cli
@@ -378,23 +379,19 @@ mod tests {
     fn watch_defaults_to_the_warm_template_on_unix() {
         use crate::scheduling::warm::ForkPool;
         use clap::Parser;
-        let none: &[String] = &[];
         let plain = Cli::parse_from(["rstest", "--watch"]);
         assert_eq!(
-            with_watch_default(&plain, none, true).fork_pool,
+            with_watch_default(&plain, true).fork_pool,
             Some(ForkPool::App)
         );
         // Not on Windows: no fork.
-        assert_eq!(with_watch_default(&plain, none, false).fork_pool, None);
+        assert_eq!(with_watch_default(&plain, false).fork_pool, None);
         // An explicit choice wins.
         let core = Cli::parse_from(["rstest", "--watch", "--fork-pool"]);
         assert_eq!(
-            with_watch_default(&core, none, true).fork_pool,
+            with_watch_default(&core, true).fork_pool,
             Some(ForkPool::Core)
         );
-        // Coverage: the plain spawn path, not a refusal note every cycle.
-        let cov = ["--cov=pkg".to_string()];
-        assert_eq!(with_watch_default(&plain, &cov, true).fork_pool, None);
     }
 
     #[test]

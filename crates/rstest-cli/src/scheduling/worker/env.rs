@@ -100,6 +100,7 @@ pub(super) const INTERNAL_ENV: &[&str] = &[
     "RSTEST_WARM_RECORD",
     "RSTEST_WARM_MANIFEST",
     "RSTEST_WARM_RESULT",
+    "RSTEST_WARM_COV",
     "RSTEST_DEAD_MASTER_SCAN",
     "RSTEST_DEBUGPY_PORT",
     "RSTEST_STREAM_OUTPUT",
@@ -280,6 +281,11 @@ pub(super) fn apply_shared_worker_env(command: &mut Command, n: usize, env: &Wor
             .env("RSTEST_WARM_RESULT", &warm.result);
         if let Some(manifest) = &warm.manifest {
             command.env("RSTEST_WARM_MANIFEST", manifest);
+        }
+        if let Some(cov) = &warm.coverage {
+            if let Ok(json) = serde_json::to_string(cov) {
+                command.env("RSTEST_WARM_COV", json);
+            }
         }
     }
     if env.dead_master_scan {

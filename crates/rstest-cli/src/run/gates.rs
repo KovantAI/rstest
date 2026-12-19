@@ -669,6 +669,18 @@ fn gate_coverage(
     if n <= 1 && !single_worker_reruns && mode == progress::Mode::Pytest {
         cmd.arg("--rstest-cov-reported");
     }
+    // `--fork-pool=app`: the lines the warm template ran importing the app,
+    // which no forked worker runs again. Absent when the template ran cold.
+    if let Some(data) = cfg
+        .worker_env
+        .warm
+        .as_ref()
+        .and_then(|w| w.coverage.as_ref())
+        .map(|c| &c.data)
+        .filter(|d| d.exists())
+    {
+        cmd.arg("--rstest-cov-template").arg(data);
+    }
     if let Some((lp, op)) = &diff_paths {
         cmd.arg("--rstest-diff-lines")
             .arg(lp)

@@ -11,6 +11,11 @@ Two halves:
   import side effect would be shared wrongly by every forked worker (a per-worker
   env read, a thread, a socket or other fd, a macOS system framework). A module
   that trips a guard is denied for next time, and this zygote starts over cold.
+
+Under `--cov` (`RSTEST_WARM_COV`) the zygote also measures its imports: their
+module-level lines never run again in a forked worker, so without this the
+report would miss every `def`, `class` and import line of the app. The data
+goes to its own file, which covtool merges with the workers' data.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from typing import Any
 RECORD_ENV = "RSTEST_WARM_RECORD"
 MANIFEST_ENV = "RSTEST_WARM_MANIFEST"
 RESULT_ENV = "RSTEST_WARM_RESULT"
+COV_ENV = "RSTEST_WARM_COV"
 
 # Top-level packages the zygote already has (or that are rstest's own), plus
 # what the template's own guards import (`ctypes` for the macOS probes, and
@@ -514,6 +520,94 @@ def _write(path: str | None, result: dict[str, Any], t0: float) -> None:
             json.dump(result, f)
     except OSError:
         pass
+
+
+# ── coverage (zygote) ───────────────────────────────────────────────────────
+
+
+def cov_sources(args: list[str]) -> list[str] | None:
+    """pytest-cov's source list: a bare `--cov` measures everything (None)."""
+    out: list[str] = []
+    for i, a in enumerate(args):
+        if a == "--cov":
+            if i + 1 < len(args) and not args[i + 1].startswith("-"):
+                out.append(args[i + 1])
+            else:
+                return None
+        elif a.startswith("--cov="):
+            out.append(a.split("=", 1)[1])
+    return out or None
+
+
+def start_coverage() -> Any:
+    """Start measuring the template's imports the way pytest-cov measures a
+    worker (same sources, `--cov-branch` and config file), or None when not
+    asked for or coverage can't start: the workers still measure, only the
+    template's import-time lines are missing then.
+
+    The previous data file goes first: a `--watch` template that restarts
+    after an edit must not leave the old file's line numbers to be merged."""
+    raw = os.environ.get(COV_ENV)
+    if not raw:
+        return None
+    try:
+        spec = json.loads(raw)
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(spec["data"])
+        import warnings
+
+        import coverage
+
+        from rstest_worker._internal.runner_pytest import _cov_config
+
+        args = list(spec["args"])
+        cov = coverage.Coverage(
+            data_file=spec["data"],
+            # False, not None: `[run] parallel = true` would add a suffix and
+            # covtool would not find the file.
+            data_suffix=False,
+            source=cov_sources(args),
+            branch=True if "--cov-branch" in args else None,
+            config_file=_cov_config(args),
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            cov.start()
+        return cov
+    except Exception as e:
+        print(
+            f"rstest: note: --fork-pool=app: not measuring the template's imports ({e}); "
+            "their import-time lines are missing from coverage",
+            file=sys.stderr,
+            flush=True,
+        )
+        return None
+
+
+def stop_coverage(cov: Any, save: bool) -> None:
+    """Stop measuring before the fork (a child must not inherit the tracer),
+    and save unless the template is about to start over cold. The data file is
+    closed so no child inherits its SQLite descriptor."""
+    if cov is None:
+        return
+    import warnings
+
+    try:
+        with warnings.catch_warnings():
+            # "No data was collected" is normal: nothing the template imported
+            # is under `--cov`.
+            warnings.simplefilter("ignore")
+            cov.stop()
+            if save:
+                cov.save()
+    except Exception as e:
+        print(
+            f"rstest: note: --fork-pool=app: could not save the template's coverage ({e})",
+            file=sys.stderr,
+            flush=True,
+        )
+    with contextlib.suppress(Exception):
+        cov.get_data().close(force=True)
 
 
 # ── forked child ─────────────────────────────────────────────────────────────
