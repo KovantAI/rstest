@@ -243,3 +243,130 @@ fn sigterm_to_rstest_is_passed_on_to_the_single_session() {
 fn sigint_to_rstest_alone_stops_a_hung_single_session() {
     signal_stops_the_single_session("n0-sigint-pid-hang", "-INT", false);
 }
+
+/// `--deadline`: with nobody sending a signal, a hung run still stops when the
+/// deadline passes, names the hung test and writes its reports. `hang` is the
+/// hung test's body; `journal` whether a replay journal is expected (a pool
+/// run); `from_settings` sets it in `[tool.rstest]` instead of the flag.
+/// Returns the combined output.
+fn deadline_stops(
+    tag: &str,
+    extra: &[&str],
+    hang: &str,
+    journal: bool,
+    from_settings: bool,
+) -> Option<String> {
+    let venv = pytest_env()?;
+    let dir = fresh_dir(tag);
+    std::fs::write(
+        dir.join("test_hang.py"),
+        format!("import signal, time\n\ndef test_hang():\n    {hang}\n"),
+    )
+    .unwrap();
+    // Sorts first, so `-n 0` runs it before the hang.
+    std::fs::write(dir.join("test_a_ok.py"), "def test_ok():\n    pass\n").unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rstest"));
+    if from_settings {
+        std::fs::write(
+            dir.join("pyproject.toml"),
+            "[tool.rstest]\ndeadline = \"4s\"\n",
+        )
+        .unwrap();
+    } else {
+        cmd.args(["--deadline", "4s"]);
+    }
+    cmd.args(["--junitxml", "j.xml", "--report-json", "r.json"])
+        .args(extra)
+        .current_dir(&dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(v) = &venv {
+        let path = std::env::var("PATH").unwrap_or_default();
+        cmd.env("VIRTUAL_ENV", v)
+            .env("PATH", format!("{}:{path}", v.join("bin").display()));
+    }
+    let start = Instant::now();
+    let mut child = cmd.spawn().expect("spawn rstest");
+    let exited = wait_for(Duration::from_secs(60), || {
+        child.try_wait().is_ok_and(|s| s.is_some())
+    });
+    if !exited {
+        let _ = child.kill();
+        panic!("rstest did not stop at its --deadline");
+    }
+    let took = start.elapsed();
+    let out = child.wait_with_output().unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let junit = std::fs::read_to_string(dir.join("j.xml")).unwrap_or_default();
+    let report = std::fs::read_to_string(dir.join("r.json")).unwrap_or_default();
+    let has_journal = dir.join(".rstest_cache/replay/latest.json").is_file();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(out.status.code(), Some(2), "{text}");
+    assert!(
+        took >= Duration::from_secs(4),
+        "stopped before the deadline ({took:?})\n{text}"
+    );
+    assert!(text.contains("interrupted by --deadline 4s"), "{text}");
+    assert!(junit.contains("test_ok"), "{junit}");
+    let report: serde_json::Value = serde_json::from_str(&report).expect("--report-json");
+    assert_eq!(report["meta"]["exitstatus"], 2, "{report}");
+    assert_eq!(has_journal, journal, "replay journal\n{text}");
+    Some(text)
+}
+
+const SLEEP: &str = "time.sleep(300)";
+
+/// [`deadline_stops`] with `--deadline` on the command line.
+fn deadline_stops_the_run(tag: &str, extra: &[&str], hang: &str, journal: bool) -> Option<String> {
+    deadline_stops(tag, extra, hang, journal, false)
+}
+
+#[test]
+fn deadline_from_settings_stops_the_pool() {
+    if let Some(text) = deadline_stops("dl-settings", &["-n", "2"], SLEEP, true, true) {
+        assert!(text.contains("test_hang.py::test_hang"), "{text}");
+    }
+}
+
+#[test]
+fn deadline_stops_the_eager_pool_and_keeps_the_artifacts() {
+    if let Some(text) =
+        deadline_stops_the_run("dl-eager", &["-n", "2", "--collect", "full"], SLEEP, true)
+    {
+        assert!(text.contains("test_hang.py::test_hang"), "{text}");
+    }
+}
+
+#[test]
+fn deadline_stops_the_lazy_pool_and_keeps_the_artifacts() {
+    if let Some(text) =
+        deadline_stops_the_run("dl-lazy", &["-n", "2", "--collect", "lazy"], SLEEP, true)
+    {
+        assert!(text.contains("test_hang.py::test_hang"), "{text}");
+    }
+}
+
+/// `-n 0`: the session gets a SIGINT and prints pytest's own summary.
+#[test]
+fn deadline_interrupts_the_single_session() {
+    if let Some(text) = deadline_stops_the_run("dl-n0", &["-n", "0"], SLEEP, false) {
+        assert!(text.contains("KeyboardInterrupt"), "{text}");
+    }
+}
+
+/// `-n 0`, a test that ignores SIGINT (stuck outside Python, in effect): the
+/// session is killed after the grace, so the deadline still holds.
+#[test]
+fn deadline_kills_a_single_session_that_ignores_sigint() {
+    deadline_stops_the_run(
+        "dl-n0-ignore",
+        &["-n", "0"],
+        "signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(300)",
+        false,
+    );
+}

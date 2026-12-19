@@ -192,6 +192,18 @@ pub(super) fn dispatch_run(
                     break code;
                 }
             };
+            // The deadline stopped a session that still wound down on its own:
+            // say why, as the pools do.
+            if !session_died
+                && interrupts.is_some()
+                && crate::scheduling::interrupt::requested()
+                    == Some(crate::scheduling::interrupt::DEADLINE)
+            {
+                sink.warn(&format!(
+                    "rstest: interrupted by {}; stopped the pytest session",
+                    crate::scheduling::interrupt::name(crate::scheduling::interrupt::DEADLINE)
+                ));
+            }
             // Stop forwarding before the child is reaped (its pid is then free
             // for reuse), and restore the default handlers.
             drop(interrupts);
@@ -366,36 +378,95 @@ pub(super) struct SingleWorkerInterrupts {
 #[cfg(unix)]
 pub(super) const SIGINT_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 
+/// How long the session has to stop after the deadline's SIGINT before it is
+/// killed: enough for pytest's summary, short of a CI job limit.
+#[cfg(unix)]
+pub(super) const DEADLINE_KILL_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Signal the single session. The pid is our unreaped child (the caller drops
+/// [`SingleWorkerInterrupts`], joining its thread, before reaping it), so it
+/// cannot have been recycled.
+#[cfg(unix)]
+fn signal_child(pid: u32, sig: libc::c_int) {
+    // SAFETY: sending a signal touches no memory.
+    unsafe { libc::kill(pid as libc::pid_t, sig) };
+}
+
+/// End the single session (Windows has no SIGINT to send it). Same pid
+/// guarantee as [`signal_child`].
+#[cfg(windows)]
+fn terminate_child(pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+    // SAFETY: the handle is checked, used once and closed.
+    unsafe {
+        let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if !h.is_null() {
+            TerminateProcess(h, 1);
+            CloseHandle(h);
+        }
+    }
+}
+
 impl SingleWorkerInterrupts {
     pub(super) fn install(child: Option<u32>) -> Self {
         use std::sync::atomic::AtomicBool;
         let guard = crate::scheduling::interrupt::Guard::install();
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let got_sigint = std::sync::Arc::new(AtomicBool::new(false));
-        #[cfg(unix)]
         let forwarder = child.map(|pid| {
             let stop = std::sync::Arc::clone(&stop);
             let got_sigint = std::sync::Arc::clone(&got_sigint);
             std::thread::spawn(move || {
+                use crate::scheduling::interrupt::{requested, DEADLINE};
                 use std::sync::atomic::Ordering::SeqCst;
+                #[cfg(not(unix))]
+                let _ = &got_sigint;
                 // When our SIGINT was seen; None until one arrives.
+                #[cfg(unix)]
                 let mut sigint: Option<std::time::Instant> = None;
+                // When the deadline's SIGINT went to the session.
+                #[cfg(unix)]
+                let mut nudged: Option<std::time::Instant> = None;
                 while !stop.load(SeqCst) {
-                    let forward = match crate::scheduling::interrupt::requested() {
-                        Some(libc::SIGTERM) => true,
+                    match requested() {
+                        // A test stuck outside Python ignores SIGINT: past the
+                        // grace, kill the session so the deadline holds.
+                        #[cfg(unix)]
+                        Some(DEADLINE) => match nudged {
+                            None => {
+                                signal_child(pid, libc::SIGINT);
+                                nudged = Some(std::time::Instant::now());
+                            }
+                            Some(at) if at.elapsed() >= DEADLINE_KILL_GRACE => {
+                                signal_child(pid, libc::SIGKILL);
+                                return;
+                            }
+                            Some(_) => {}
+                        },
+                        // No SIGINT to send on Windows: end the session, and
+                        // the caller winds down from what it reported.
+                        #[cfg(windows)]
+                        Some(DEADLINE) => {
+                            terminate_child(pid);
+                            return;
+                        }
+                        #[cfg(unix)]
+                        Some(libc::SIGTERM) => {
+                            signal_child(pid, libc::SIGINT);
+                            return;
+                        }
+                        #[cfg(unix)]
                         Some(libc::SIGINT) => {
                             let at = sigint.get_or_insert_with(std::time::Instant::now);
-                            at.elapsed() >= SIGINT_GRACE && !got_sigint.load(SeqCst)
+                            if at.elapsed() >= SIGINT_GRACE && !got_sigint.load(SeqCst) {
+                                signal_child(pid, libc::SIGINT);
+                                return;
+                            }
                         }
-                        _ => false,
-                    };
-                    if forward {
-                        // SAFETY: sending a signal touches no memory. The pid
-                        // is our unreaped child (the caller drops this guard,
-                        // joining the thread, before reaping it), so it cannot
-                        // have been recycled.
-                        unsafe { libc::kill(pid as libc::pid_t, libc::SIGINT) };
-                        return;
+                        // Windows Ctrl+C / Ctrl+Break reach the session
+                        // through the shared console on their own.
+                        _ => {}
                     }
                     // Parked, not slept: Drop unparks so its join returns at once
                     // instead of waiting out the tick after the run.
@@ -403,11 +474,6 @@ impl SingleWorkerInterrupts {
                 }
             })
         });
-        #[cfg(not(unix))]
-        let forwarder = {
-            let _ = child;
-            None
-        };
         Self {
             _guard: guard,
             stop,

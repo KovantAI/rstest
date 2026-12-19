@@ -350,12 +350,13 @@ refuses a monorepo root with an error that names the subprojects.
   and a job-level cap such as `timeout-minutes:`. When that cap cancels the
   job, a parallel run names the test each worker was running, reports it
   failed, writes the replay journal and any `--junitxml`/`--report-json`, and
-  exits 2.
+  exits 2. Better, set [`--deadline`](../reference/cli.md#-deadline-duration)
+  a few minutes under the cap: rstest then stops on its own schedule, before
+  the runner's kill can cut the wind-down short.
 - **Colors** are disabled automatically when output is not a terminal;
   force with `--color=yes` (or `FORCE_COLOR=1`) if your CI renders ANSI.
 - **Platform.** These recipes work on `macos-latest` and `windows-latest`.
-  On Windows, `--timeout` is enforced only by the hang watchdog, a cancelled
-  job writes no journal or reports, and bash-syntax `run:` steps need
+  On Windows, `--timeout` is enforced only by the hang watchdog, and bash-syntax `run:` steps need
   `shell: bash` ([Running on Windows: CI tips](windows.md#ci)).
 
 ## Go deeper

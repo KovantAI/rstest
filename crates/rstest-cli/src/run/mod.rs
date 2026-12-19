@@ -583,6 +583,39 @@ pub fn execute(cli: &Cli, args: &[String]) -> Result<i32> {
     execute_inner(cli, args, None)
 }
 
+pub(crate) use cache::parse_duration_secs;
+
+/// Arm the run's deadline (see [`crate::scheduling::interrupt`]), counted from
+/// now, i.e. rstest's start: `--deadline`, else `[tool.rstest] deadline`. The
+/// flag is refused under `--watch`; the setting, meant for CI runs, is not
+/// applied there.
+pub(crate) fn arm_deadline(cli: &Cli) -> Result<()> {
+    let spec = match &cli.deadline {
+        Some(spec) => spec.clone(),
+        None if cli.watch => return Ok(()),
+        None => {
+            let cwd = std::env::current_dir()?;
+            match config::rstest_settings(&cwd, &mut std::io::stderr()).deadline {
+                Some(spec) => spec,
+                None => return Ok(()),
+            }
+        }
+    };
+    let secs = deadline_secs(&spec, cli.watch)?;
+    crate::scheduling::interrupt::set_deadline(std::time::Duration::from_secs(secs), spec.trim());
+    Ok(())
+}
+
+fn deadline_secs(spec: &str, watch: bool) -> Result<u64> {
+    if watch {
+        anyhow::bail!("--deadline is not supported with --watch (it bounds one run)");
+    }
+    match anyhow::Context::context(cache::parse_duration_secs(spec), "--deadline")? {
+        0 => anyhow::bail!("--deadline must be more than 0"),
+        secs => Ok(secs),
+    }
+}
+
 /// pytest counts every -v, clustered (`-sv`) or repeated (`-v -v`).
 fn verbosity<'a>(opts: impl Iterator<Item = &'a str>) -> usize {
     opts.map(|a| {
@@ -2382,6 +2415,16 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("need --cache-remote"), "got {err}");
+    }
+
+    #[test]
+    fn deadline_secs_parses_and_refuses_watch_and_zero() {
+        assert_eq!(super::deadline_secs("25m", false).unwrap(), 1500);
+        assert_eq!(super::deadline_secs("90", false).unwrap(), 90);
+        let err = |spec, watch| format!("{:#}", super::deadline_secs(spec, watch).unwrap_err());
+        assert!(err("25m", true).contains("--watch"));
+        assert!(err("0s", false).contains("more than 0"));
+        assert!(err("soon", false).starts_with("--deadline: invalid duration"));
     }
 
     #[test]

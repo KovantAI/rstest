@@ -84,6 +84,7 @@ pub fn run() -> Result<i32> {
     {
         cache::disable_for_run();
     }
+    run::arm_deadline(&cli)?;
     if cli.watch {
         if cli.budget.is_some() {
             anyhow::bail!(

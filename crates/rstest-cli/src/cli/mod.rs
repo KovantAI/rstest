@@ -427,6 +427,15 @@ pub struct Cli {
     #[arg(long, value_name = "SECS")]
     pub(crate) timeout: Option<f64>,
 
+    /// Whole-run deadline (`25m`, `90s`, `1h`; a bare number is seconds),
+    /// counted from rstest's start. When it passes, rstest stops the run as a
+    /// first Ctrl+C would: it names and fails each running test, then writes
+    /// the summary, the replay journal and the reports, and exits 2. Set it a
+    /// few minutes under the CI job limit so a hung run still leaves its
+    /// artifacts. Not with `--watch`.
+    #[arg(long, value_name = "DURATION")]
+    pub(crate) deadline: Option<String>,
+
     /// Run only tests affected by changed files. Coverage-aware when a warm
     /// coverage map is present (any prior `--cov --cov-context=test` run writes
     /// it): changed lines map to the exact covering tests, and the run reports
