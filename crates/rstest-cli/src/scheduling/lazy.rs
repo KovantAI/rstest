@@ -9,8 +9,9 @@
 //! RunIds; a worker re-collects the relevant FILE for an unseen nodeid.
 //!
 //! DISPATCH: chunks go back via RunIds, normally to the owner (items cached
-//! there). Once files run out an idle worker STEALS the longest queue (one
-//! re-collection); else giant parametrize-heavy files pin single workers.
+//! there). Once files run out an idle worker STEALS from the longest queue
+//! (one re-collection; see [`Steal`]); else giant parametrize-heavy files pin
+//! single workers.
 //!
 //! --dist loadscope/loadgroup need cross-file consolidation over a global
 //! id list, which lazy mode never builds; they are rejected at the CLI.
@@ -118,38 +119,75 @@ const POLE_SHARE: usize = 16;
 /// same worker. A long pole is a file whose cached total is at least
 /// `total / (POLE_SHARE * workers)`. Sorting every file by weight scattered
 /// related files over all workers, so each paid their one-time setup.
-/// Returns cwd-relative paths (what workers are sent) and the known totals by
-/// path.
+/// Returns cwd-relative paths (what workers are sent), the known totals by
+/// path, and the over-share files (see [`Steal::OverShare`]) as nodeid file
+/// parts (rootdir-relative, what the ids workers collect start with).
 fn order_files(
     files: Vec<PathBuf>,
     cache: &HashMap<String, f64>,
     cwd: &Path,
     root: &Path,
     workers: usize,
-) -> (Vec<String>, HashMap<String, f64>) {
+) -> (Vec<String>, HashMap<String, f64>, HashSet<String>) {
     // The duration cache keys on nodeids relative to the rootdir; group
     // totals by the file prefix.
     let mut totals: HashMap<String, f64> = HashMap::new();
+    // The same plus the per-test cost the cache doesn't time, for the
+    // over-share check: packaging's 61k sub-millisecond tests in one file
+    // are ~0.4s of call time but ~10s on the one worker that runs them.
+    let mut costs: HashMap<&str, f64> = HashMap::new();
     for (id, secs) in cache {
         let file = crate::text::nodeid_file(id);
         *totals.entry(file.to_string()).or_insert(0.0) += secs;
+        *costs.entry(file).or_insert(0.0) += secs + crate::run::PER_TEST_OVERHEAD_SECS;
     }
     let mut weights: HashMap<String, f64> = HashMap::new();
     let mut walked: Vec<String> = Vec::new();
+    let mut by_key: Vec<(String, f64)> = Vec::new();
     for f in files {
         let rel = crate::scheduling::durations::file_key(&f, cwd, cwd);
-        if let Some(&t) = totals.get(&crate::scheduling::durations::file_key(&f, cwd, root)) {
+        let key = crate::scheduling::durations::file_key(&f, cwd, root);
+        if let Some(&t) = totals.get(&key) {
             weights.insert(rel.clone(), t);
+            by_key.push((key.clone(), costs[key.as_str()]));
         }
         walked.push(rel);
     }
+    let share = by_key.iter().map(|(_, c)| c).sum::<f64>() / workers.max(1) as f64;
+    let over_share = by_key
+        .into_iter()
+        .filter(|&(_, t)| t - share >= OVER_SHARE_MIN_EXCESS_SECS)
+        .map(|(key, _)| key)
+        .collect();
     let cut = weights.values().sum::<f64>() / (POLE_SHARE * workers.max(1)) as f64;
     let is_pole = |f: &String| weights.get(f).is_some_and(|&w| w > 0.0 && w >= cut);
     let mut poles: Vec<String> = walked.iter().filter(|f| is_pole(f)).cloned().collect();
     poles.sort_by(|a, b| weights[b].total_cmp(&weights[a]));
     let rest = walked.into_iter().filter(|f| !is_pole(f));
     let order = poles.into_iter().chain(rest).collect();
-    (order, weights)
+    (order, weights, over_share)
+}
+
+/// How far over the fair share a file's cached time must be before
+/// [`Steal::OverShare`] splits it: a fast suite's millisecond timings are
+/// noise, and splitting a file costs one more collection of it.
+const OVER_SHARE_MIN_EXCESS_SECS: f64 = 1.0;
+
+/// When an idle worker may take collected ids from another worker's queue
+/// (only once no files are left to assign). Taking ids moves part of a file
+/// to a worker that collects it again, which breaks file affinity for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Steal {
+    /// Any file (explicit `--dist load`).
+    All,
+    /// Only files whose cached time is over the fair share (total / workers)
+    /// by at least [`OVER_SHARE_MIN_EXCESS_SECS`], the default: one such file
+    /// would otherwise set the run's wall time on the worker that collected
+    /// it, while every other file keeps strict affinity.
+    OverShare,
+    /// Never (explicit `--dist loadfile`): strict file affinity, the remedy
+    /// for order-dependent suites.
+    None,
 }
 
 /// Files per RunFiles: a quarter of a fair share of what's left, by cached
@@ -177,7 +215,7 @@ fn file_batch(queue: &VecDeque<String>, weights: &HashMap<String, f64>, workers:
 /// Whether a worker takes another file batch: nothing left to collect and
 /// little left to run, counting its collected-but-undispatched ids. A busy
 /// worker must not hoard files an idle one could collect: lazy keeps file
-/// affinity by default, so nothing moves them later (pandas: one worker sat
+/// affinity for all but over-share files, so nothing moves them later (pandas: one worker sat
 /// on 78k queued ids and kept taking files).
 fn wants_files(uncollected: usize, own_queue: usize, outstanding: usize, chunk: usize) -> bool {
     uncollected == 0 && own_queue <= chunk && outstanding <= chunk
@@ -190,9 +228,8 @@ pub fn run_lazy_pool(
     duration_cache: &HashMap<String, f64>,
     // `--durations N` asked for: record per-phase timings for the report.
     track_durations: bool,
-    // --dist loadfile => steal=false: strict file affinity, the remedy
-    // for order-dependent suites (same contract as the full pool).
-    steal: bool,
+    // Which files an idle worker may split off another worker's queue.
+    steal: Steal,
     // `--dist` name to record in the replay journal, or `None` to write none
     // (a shard: partial suite, same rule as the full pool).
     journal_dist: Option<&str>,
@@ -218,7 +255,7 @@ pub fn run_lazy_pool(
     })?;
 
     let cwd = std::env::current_dir()?;
-    let (file_order, file_weights) =
+    let (file_order, file_weights, over_share) =
         order_files(files, duration_cache, &cwd, &crate::cache::base_dir(), n);
     let mut file_queue: VecDeque<String> = file_order.into();
 
@@ -497,7 +534,14 @@ pub fn run_lazy_pool(
         // in order: requeued (reruns/redistribution), the worker's own
         // queue, then STEAL from the longest queue (only when no files left).
         if !ctl.stopping {
-            dispatch_ids(&mut states, &mut requeued, &file_queue, steal, chunk);
+            dispatch_ids(
+                &mut states,
+                &mut requeued,
+                &file_queue,
+                steal,
+                &over_share,
+                chunk,
+            );
         }
 
         release_or_end(
@@ -616,14 +660,21 @@ fn assign_files(
 
 /// Id dispatch: top up any worker below the refill threshold. Sources
 /// in order: requeued (reruns/redistribution), the worker's own
-/// queue, then STEAL from the longest queue (only when no files left).
+/// queue, then STEAL from the longest queue (only when no files left; under
+/// [`Steal::OverShare`] only ids of `over_share` files).
 fn dispatch_ids(
     states: &mut [WorkerState],
     requeued: &mut VecDeque<String>,
     file_queue: &VecDeque<String>,
-    steal: bool,
+    steal: Steal,
+    over_share: &HashSet<String>,
     chunk: usize,
 ) {
+    let stealable = |id: &String| match steal {
+        Steal::All => true,
+        Steal::OverShare => over_share.contains(crate::text::nodeid_file(id)),
+        Steal::None => false,
+    };
     for i in 0..states.len() {
         if !states[i].ready || states[i].dead || states[i].ended {
             continue;
@@ -645,21 +696,30 @@ fn dispatch_ids(
                     ids.push(id);
                     continue;
                 }
-                if !steal || !file_queue.is_empty() {
+                if steal == Steal::None || !file_queue.is_empty() {
                     break; // affinity mode, or more files coming
                 }
-                // Steal HALF the longest queue's remainder: one
-                // re-collection buys sustained balance, whereas tiny
+                // Steal HALF the longest stealable remainder, from its tail:
+                // one re-collection buys sustained balance, whereas tiny
                 // steals would re-collect the file per chunk.
+                let count = |q: &VecDeque<String>| q.iter().filter(|id| stealable(id)).count();
                 let victim = (0..states.len())
                     .filter(|&j| j != i)
-                    .max_by_key(|&j| states[j].own_queue.len());
+                    .map(|j| (j, count(&states[j].own_queue)))
+                    .max_by_key(|&(_, c)| c);
                 match victim {
-                    Some(j) if !states[j].own_queue.is_empty() => {
-                        let take = (states[j].own_queue.len() / 2)
-                            .max(chunk.min(states[j].own_queue.len()));
-                        let at = states[j].own_queue.len() - take;
-                        ids.extend(states[j].own_queue.split_off(at));
+                    Some((j, c)) if c > 0 => {
+                        let take = (c / 2).max(chunk.min(c));
+                        let queue = std::mem::take(&mut states[j].own_queue);
+                        let mut stolen = Vec::with_capacity(take);
+                        for id in queue.into_iter().rev() {
+                            if stolen.len() < take && stealable(&id) {
+                                stolen.push(id);
+                            } else {
+                                states[j].own_queue.push_front(id);
+                            }
+                        }
+                        ids.extend(stolen.into_iter().rev());
                         break;
                     }
                     _ => break,

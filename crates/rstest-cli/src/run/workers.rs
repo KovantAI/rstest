@@ -255,7 +255,7 @@ pub(super) fn cap_workers_by_files(n: usize, file_count: usize) -> usize {
 /// Per-test framework cost the duration cache doesn't see (it times the test,
 /// not the hooks and reporting around it): 10,000 empty tests record 0.0s each
 /// but take 1.83s under serial pytest on an M4 Max.
-pub(super) const PER_TEST_OVERHEAD_SECS: f64 = 0.0002;
+pub(crate) const PER_TEST_OVERHEAD_SECS: f64 = 0.0002;
 /// Work one worker must have to pay off its startup. Measured 2026-11-10 on an
 /// M4 Max: each extra worker adds ~7ms of pool startup, so 0.25s keeps a
 /// sub-second suite on 1 worker while 10,000 trivial tests get 8.

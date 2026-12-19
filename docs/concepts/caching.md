@@ -38,10 +38,11 @@ rstest keeps two caches in your project, its own `.rstest_cache/` and pytest's `
 - `collect.json`: how long one worker spends collecting the whole suite, from
   the last parallel run with full collection (lazy runs leave it as is).
   Under full collection every worker repeats that, and
-  lazy collection saves it, so the automatic collection choice lets the
-  heaviest test file run that much past its per-worker share before it keeps
-  full collection ([Lazy collection](lazy-collection.md)). Same TTL as
-  `wall.json`. Safe to delete; the choice then allows one second.
+  lazy collection saves it, so under `--dist loadfile` the automatic
+  collection choice lets the heaviest test file run that much past its
+  per-worker share before it keeps full collection (by default lazy splits
+  such a file, so it doesn't count; see [Lazy collection](lazy-collection.md)).
+  Same TTL as `wall.json`. Safe to delete; the choice then allows one second.
 - `mode_wall.json`: the last parallel run's wall time under each collection
   mode (full and lazy), with its worker count and test count. When lazy took
   longer than full at the same worker count, the automatic choice keeps full

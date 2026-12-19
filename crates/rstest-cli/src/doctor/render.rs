@@ -2,7 +2,12 @@
 //! job summary, and the CI summary sinks (GitHub step summary, Buildkite
 //! annotation). All read-only over a `DoctorReport`.
 
-use super::{DoctorReport, FixtureEntry, TimeoutAdvice, TimeoutOverride};
+use super::{
+    CoverageWaste, DoctorReport, Drift, DriftFixture, DriftTest, FileEntry, FixtureEntry,
+    FixtureGrouping, GateTest, GroupEntry, Leak, NetworkAccess, NetworkTest, ParallelEfficiency,
+    ParallelFloor, TimeoutAdvice, TimeoutOverride, WaitBound, WaitTest, WasteTest, WorkerLoad,
+};
+use crate::reporting::absorbed::AbsorbedWait;
 use crate::reporting::sink::Sink;
 
 /// The tuning hint a fixture hotspot warrants, from its scope + run profile.
@@ -67,8 +72,118 @@ fn promotion_candidates(r: &DoctorReport) -> Vec<&FixtureEntry> {
     candidates
 }
 
+/// A list cut to the rows a section shows, and how many of `total` it leaves
+/// out (`... and N more`). Both surfaces render the same cut.
+struct Cut<'a, T> {
+    rows: Vec<&'a T>,
+    more: usize,
+}
+
+fn cut<'a, T: 'a>(
+    items: impl IntoIterator<Item = &'a T>,
+    limit: usize,
+    total: usize,
+) -> Cut<'a, T> {
+    let rows: Vec<&T> = items.into_iter().take(limit).collect();
+    let more = total.saturating_sub(rows.len());
+    Cut { rows, more }
+}
+
+/// One doctor section with its rows already cut: what to show and in which
+/// order is decided once, in [`sections`]; [`render`] and
+/// [`render_markdown`] only word it.
+enum Section<'a> {
+    WaitBound(&'a WaitBound, Cut<'a, WaitTest>),
+    ParallelFloor(&'a ParallelFloor, Cut<'a, GateTest>),
+    Efficiency(&'a ParallelEfficiency, Cut<'a, WorkerLoad>),
+    Hotspots(Vec<&'a FixtureEntry>),
+    Promotions(Cut<'a, FixtureEntry>),
+    SlowestFiles(Cut<'a, FileEntry>),
+    CoverageWaste(&'a CoverageWaste, Cut<'a, WasteTest>),
+    Grouping(&'a FixtureGrouping, Cut<'a, GroupEntry>),
+    Timeouts(&'a TimeoutAdvice, Cut<'a, TimeoutOverride>),
+    Drift(&'a Drift, Cut<'a, DriftTest>, Cut<'a, DriftFixture>),
+    AbsorbedWaits(Cut<'a, AbsorbedWait>),
+    Network(&'a NetworkAccess, Cut<'a, NetworkTest>),
+    Leaks(Cut<'a, Leak>),
+    XLeaked(Cut<'a, Leak>),
+}
+
+/// Rows a list section shows before its `... and N more` line.
+const ROWS: usize = 8;
+/// Leak and absorbed-wait rows shown.
+const ROWS_LONG: usize = 10;
+/// Gate tests and slowest files shown (no count of the rest).
+const ROWS_SHORT: usize = 5;
+
+/// The sections a report shows, in order (after the header lines).
+fn sections(r: &DoctorReport) -> Vec<Section<'_>> {
+    let mut out = Vec::new();
+    if let Some(w) = &r.wait_bound {
+        out.push(Section::WaitBound(w, cut(&w.tests, ROWS, w.tests.len())));
+    }
+    if let Some(p) = &r.parallel_floor {
+        out.push(Section::ParallelFloor(p, cut(&p.gate_tests, ROWS_SHORT, 0)));
+    }
+    if let Some(pe) = &r.parallel_efficiency {
+        let busy = &pe.workers_busy;
+        out.push(Section::Efficiency(pe, cut(busy, ROWS, busy.len())));
+    }
+    let hotspots = hotspot_fixtures(r);
+    if !hotspots.is_empty() {
+        out.push(Section::Hotspots(hotspots));
+    }
+    let candidates = promotion_candidates(r);
+    if !candidates.is_empty() {
+        out.push(Section::Promotions(cut(candidates, ROWS, 0)));
+    }
+    out.push(Section::SlowestFiles(cut(&r.slowest_files, ROWS_SHORT, 0)));
+    if let Some(cw) = &r.coverage_waste {
+        out.push(Section::CoverageWaste(
+            cw,
+            cut(&cw.tests, ROWS, cw.redundant_tests),
+        ));
+    }
+    if let Some(g) = &r.fixture_grouping {
+        out.push(Section::Grouping(g, cut(&g.groups, ROWS, g.groups.len())));
+    }
+    if let Some(t) = &r.timeouts {
+        out.push(Section::Timeouts(
+            t,
+            cut(&t.overrides, usize::MAX, t.override_count),
+        ));
+    }
+    if let Some(d) = &r.drift {
+        out.push(Section::Drift(
+            d,
+            cut(&d.tests, usize::MAX, d.drifting_tests),
+            cut(&d.fixtures, usize::MAX, d.drifting_fixtures),
+        ));
+    }
+    if !r.absorbed_waits.is_empty() {
+        let w = &r.absorbed_waits;
+        out.push(Section::AbsorbedWaits(cut(w, ROWS_LONG, w.len())));
+    }
+    if let Some(n) = &r.network {
+        out.push(Section::Network(
+            n,
+            cut(&n.tests, usize::MAX, n.tests_with_network),
+        ));
+    }
+    let (xleaked, leaks) = split_leaks(&r.leaks);
+    if !leaks.is_empty() {
+        let total = leaks.len();
+        out.push(Section::Leaks(cut(leaks, ROWS_LONG, total)));
+    }
+    if !xleaked.is_empty() {
+        let total = xleaked.len();
+        out.push(Section::XLeaked(cut(xleaked, ROWS_LONG, total)));
+    }
+    out
+}
+
 /// The doctor analysis as GitHub-flavored markdown, shaped for a job
-/// summary: same signals as the terminal report, tables instead of
+/// summary: same sections as the terminal report, tables instead of
 /// aligned columns.
 pub fn render_markdown(r: &DoctorReport) -> String {
     use std::fmt::Write;
@@ -90,302 +205,325 @@ pub fn render_markdown(r: &DoctorReport) -> String {
         let _ = writeln!(md, "{line}\n");
     }
 
-    if let Some(w) = &r.wait_bound {
-        let _ = writeln!(
-            md,
-            "**Wait-bound:** {:.0}% of test time ({:.1}s) is waiting, not \
-             computing (sleeps / IO / timeouts).\n",
-            w.wait_pct, w.wait_seconds
-        );
-        if !w.tests.is_empty() {
-            md.push_str("| Waiting | Duration | Test |\n|---:|---:|---|\n");
-            for t in w.tests.iter().take(8) {
+    for section in sections(r) {
+        match section {
+            Section::WaitBound(w, c) => {
                 let _ = writeln!(
                     md,
-                    "| {:.2}s | {:.2}s | `{}` |",
-                    t.wait, t.duration, t.nodeid
+                    "**Wait-bound:** {:.0}% of test time ({:.1}s) is waiting, not \
+                     computing (sleeps / IO / timeouts).\n",
+                    w.wait_pct, w.wait_seconds
                 );
-            }
-            md_more(&mut md, 8, w.tests.len());
-            md.push('\n');
-        }
-    }
-
-    if let Some(p) = &r.parallel_floor {
-        let _ = writeln!(
-            md,
-            "**Parallel floor:** the longest test ({:.1}s) exceeds the ideal \
-             per-worker share ({:.1}s at `-n {}`); no worker count can finish \
-             faster than its longest test.\n",
-            p.longest_seconds, p.ideal_share_seconds, r.workers
-        );
-        if !p.gate_tests.is_empty() {
-            md.push_str("| Duration | Gate test |\n|---:|---|\n");
-            for t in p.gate_tests.iter().take(5) {
-                let _ = writeln!(md, "| {:.2}s | `{}` |", t.duration, t.nodeid);
-            }
-            md.push('\n');
-        }
-    }
-
-    if let Some(pe) = &r.parallel_efficiency {
-        let _ = writeln!(
-            md,
-            "**Parallel efficiency:** {:.1}× realized of {}× possible ({:.0}%). \
-             Long pole {:.1}s; {:.0}% load imbalance between busiest and idlest \
-             worker.\n",
-            pe.realized_speedup,
-            pe.ideal_speedup,
-            pe.efficiency_pct,
-            pe.long_pole_seconds,
-            pe.imbalance_pct
-        );
-        if !pe.workers_busy.is_empty() {
-            md.push_str("| Worker | Busy | Tests |\n|---|---:|---:|\n");
-            for w in pe.workers_busy.iter().take(8) {
-                let _ = writeln!(
-                    md,
-                    "| `{}` | {:.2}s | {} |",
-                    w.worker, w.busy_seconds, w.tests
-                );
-            }
-            md_more(&mut md, 8, pe.workers_busy.len());
-            md.push('\n');
-        }
-    }
-
-    let interesting = hotspot_fixtures(r);
-    if !interesting.is_empty() {
-        let _ = writeln!(md, "### Fixture hotspots ({})\n", fixture_time_label(r));
-        md.push_str(
-            "| Fixture | Scope | Runs | Setup | Teardown | |\n|---|---|---:|---:|---:|---|\n",
-        );
-        for f in interesting {
-            let advice = match fixture_advice(f) {
-                FixtureAdvice::PromoteScope => format!(
-                    "same value every call; promote to `scope=\"session\"` to save ~{:.2}s",
-                    f.projected_saving_seconds
-                ),
-                FixtureAdvice::WidenScope => {
-                    "ran many times; widen scope if value is reusable".to_string()
+                if !c.rows.is_empty() {
+                    md.push_str("| Waiting | Duration | Test |\n|---:|---:|---|\n");
+                    for t in c.rows {
+                        let _ = writeln!(
+                            md,
+                            "| {:.2}s | {:.2}s | `{}` |",
+                            t.wait, t.duration, t.nodeid
+                        );
+                    }
+                    md_more(&mut md, c.more);
+                    md.push('\n');
                 }
-                FixtureAdvice::SessionPerWorker => {
-                    "session fixture ran once per worker; must be safe to duplicate".to_string()
+            }
+            Section::ParallelFloor(p, c) => {
+                let _ = writeln!(
+                    md,
+                    "**Parallel floor:** the longest test ({:.1}s) exceeds the ideal \
+                     per-worker share ({:.1}s at `-n {}`); no worker count can finish \
+                     faster than its longest test.\n",
+                    p.longest_seconds, p.ideal_share_seconds, r.workers
+                );
+                if !c.rows.is_empty() {
+                    md.push_str("| Duration | Gate test |\n|---:|---|\n");
+                    for t in c.rows {
+                        let _ = writeln!(md, "| {:.2}s | `{}` |", t.duration, t.nodeid);
+                    }
+                    md.push('\n');
                 }
-                FixtureAdvice::None => String::new(),
-            };
-            let _ = writeln!(
-                md,
-                "| `{}` | {} | {} | {:.1}s | {:.1}s | {advice} |",
-                f.name, f.scope, f.count, f.total_seconds, f.teardown_seconds
-            );
-        }
-        md.push('\n');
-    }
-
-    let candidates = promotion_candidates(r);
-    if !candidates.is_empty() {
-        md.push_str("### Scope-promotion candidates\n\n");
-        md.push_str(
-            "> Function-scoped fixtures that produced the same value on every call. \
-             Promoting to `scope=\"session\"` skips the redundant re-setups \
-             (check the fixture body for side effects first).\n\n",
-        );
-        md.push_str("| Fixture | Runs | Projected saving |\n|---|---:|---:|\n");
-        for f in candidates.iter().take(8) {
-            let _ = writeln!(
-                md,
-                "| `{}` | {} | ~{:.2}s |",
-                f.name, f.count, f.projected_saving_seconds
-            );
-        }
-        md.push('\n');
-    }
-
-    if !r.slowest_files.is_empty() {
-        md.push_str("### Slowest files\n\n| File | Time | Share |\n|---|---:|---:|\n");
-        for f in r.slowest_files.iter().take(5) {
-            let _ = writeln!(
-                md,
-                "| `{}` | {:.2}s | {:.0}% |",
-                f.file, f.total_seconds, f.pct
-            );
-        }
-    }
-    if let Some(cw) = &r.coverage_waste {
-        let _ = writeln!(
-            md,
-            "### Coverage waste\n\n> {:.1}s across {} slow test(s) that cover no \
-             line another test doesn't also cover (delete/merge candidates).\n",
-            cw.wasted_seconds, cw.redundant_tests
-        );
-        md.push_str("| Duration | Lines | Shared with | Test |\n|---:|---:|---:|---|\n");
-        for t in cw.tests.iter().take(8) {
-            let _ = writeln!(
-                md,
-                "| {:.2}s | {} | {} | `{}` |",
-                t.duration, t.covered_lines, t.also_covered_by, t.nodeid
-            );
-        }
-        md_more(&mut md, cw.tests.len().min(8), cw.redundant_tests);
-        md.push('\n');
-    }
-    if let Some(g) = &r.fixture_grouping {
-        let _ = writeln!(
-            md,
-            "### Fixture grouping\n\n> ~{:.2}s of module/class fixture setup saved: `--dist load` \
-             kept each of these on one worker instead of spreading it over chunks.\n",
-            g.saved_seconds
-        );
-        md.push_str(
-            "| Saved | Setups | If chunked | Each | Tests | Scope |\n\
-             |---:|---:|---:|---:|---:|---|\n",
-        );
-        for e in &g.groups {
-            let _ = writeln!(
-                md,
-                "| ~{:.2}s | {} | ~{} | {:.2}s | {} | `{}` |",
-                e.saved_seconds, e.setups, e.chunked_setups, e.setup_seconds, e.tests, e.scope
-            );
-        }
-        md.push('\n');
-    }
-    if let Some(t) = &r.timeouts {
-        let _ = writeln!(
-            md,
-            "### Timeouts\n\n> `--timeout {}` covers {} of the {} test(s) with 5+ recorded \
-             passing runs{} (a test's limit: 3x its slowest run, at least +1s).\n",
-            t.suite_timeout,
-            t.tests_judged - t.override_count - t.marker_covered,
-            t.tests_judged,
-            marker_covered_note(t)
-        );
-        if !t.overrides.is_empty() {
-            md.push_str("| Timeout | Slowest | Runs | Test |\n|---:|---:|---:|---|\n");
-            for o in &t.overrides {
+            }
+            Section::Efficiency(pe, c) => {
                 let _ = writeln!(
                     md,
-                    "| `@pytest.mark.timeout({})`{} | {:.2}s | {} | `{}` |",
-                    o.timeout,
-                    current_note(o),
-                    o.slowest_seconds,
-                    o.runs,
-                    o.nodeid
+                    "**Parallel efficiency:** {:.1}× realized of {}× possible ({:.0}%). \
+                     Long pole {:.1}s; {:.0}% load imbalance between busiest and idlest \
+                     worker.\n",
+                    pe.realized_speedup,
+                    pe.ideal_speedup,
+                    pe.efficiency_pct,
+                    pe.long_pole_seconds,
+                    pe.imbalance_pct
                 );
+                if !c.rows.is_empty() {
+                    md.push_str("| Worker | Busy | Tests |\n|---|---:|---:|\n");
+                    for w in c.rows {
+                        let _ = writeln!(
+                            md,
+                            "| `{}` | {:.2}s | {} |",
+                            w.worker, w.busy_seconds, w.tests
+                        );
+                    }
+                    md_more(&mut md, c.more);
+                    md.push('\n');
+                }
             }
-            md_more(&mut md, t.overrides.len(), t.override_count);
-            md.push('\n');
-        }
-    }
-    if let Some(d) = &r.drift {
-        let _ = writeln!(
-            md,
-            "### Duration drift\n\n> {} test(s) whose median call time, and {} fixture(s) \
-             whose time per setup, rose across their recorded runs, in steps too small for \
-             `--durations-regress`.\n",
-            d.drifting_tests, d.drifting_fixtures
-        );
-        if !d.tests.is_empty() {
-            md.push_str("| Older | Middle | Newer | Runs | Test |\n|---:|---:|---:|---:|---|\n");
-            for t in &d.tests {
+            Section::Hotspots(fixtures) => {
+                let _ = writeln!(md, "### Fixture hotspots ({})\n", fixture_time_label(r));
+                md.push_str(
+                    "| Fixture | Scope | Runs | Setup | Teardown | |\n|---|---|---:|---:|---:|---|\n",
+                );
+                for f in fixtures {
+                    let advice = match fixture_advice(f) {
+                        FixtureAdvice::PromoteScope => format!(
+                            "same value every call; promote to `scope=\"session\"` to save ~{:.2}s",
+                            f.projected_saving_seconds
+                        ),
+                        FixtureAdvice::WidenScope => {
+                            "ran many times; widen scope if value is reusable".to_string()
+                        }
+                        FixtureAdvice::SessionPerWorker => {
+                            "session fixture ran once per worker; must be safe to duplicate"
+                                .to_string()
+                        }
+                        FixtureAdvice::None => String::new(),
+                    };
+                    let _ = writeln!(
+                        md,
+                        "| `{}` | {} | {} | {:.1}s | {:.1}s | {advice} |",
+                        f.name, f.scope, f.count, f.total_seconds, f.teardown_seconds
+                    );
+                }
+                md.push('\n');
+            }
+            Section::Promotions(c) => {
+                md.push_str("### Scope-promotion candidates\n\n");
+                md.push_str(
+                    "> Function-scoped fixtures that produced the same value on every call. \
+                     Promoting to `scope=\"session\"` skips the redundant re-setups \
+                     (check the fixture body for side effects first).\n\n",
+                );
+                md.push_str("| Fixture | Runs | Projected saving |\n|---|---:|---:|\n");
+                for f in c.rows {
+                    let _ = writeln!(
+                        md,
+                        "| `{}` | {} | ~{:.2}s |",
+                        f.name, f.count, f.projected_saving_seconds
+                    );
+                }
+                md.push('\n');
+            }
+            Section::SlowestFiles(c) => {
+                if c.rows.is_empty() {
+                    continue;
+                }
+                md.push_str("### Slowest files\n\n| File | Time | Share |\n|---|---:|---:|\n");
+                for f in c.rows {
+                    let _ = writeln!(
+                        md,
+                        "| `{}` | {:.2}s | {:.0}% |",
+                        f.file, f.total_seconds, f.pct
+                    );
+                }
+            }
+            Section::CoverageWaste(cw, c) => {
                 let _ = writeln!(
                     md,
-                    "| {:.2}s | {:.2}s | {:.2}s | {} | `{}` |",
-                    t.older_median, t.middle_median, t.newer_median, t.runs, t.nodeid
+                    "### Coverage waste\n\n> {:.1}s across {} slow test(s) that cover no \
+                     line another test doesn't also cover (delete/merge candidates).\n",
+                    cw.wasted_seconds, cw.redundant_tests
                 );
+                md.push_str("| Duration | Lines | Shared with | Test |\n|---:|---:|---:|---|\n");
+                for t in c.rows {
+                    let _ = writeln!(
+                        md,
+                        "| {:.2}s | {} | {} | `{}` |",
+                        t.duration, t.covered_lines, t.also_covered_by, t.nodeid
+                    );
+                }
+                md_more(&mut md, c.more);
+                md.push('\n');
             }
-            md_more(&mut md, d.tests.len(), d.drifting_tests);
-            md.push('\n');
-        }
-        if !d.fixtures.is_empty() {
-            md.push_str(
-                "| Older | Middle | Newer | Runs | Fixture (per setup) |\n\
-                 |---:|---:|---:|---:|---|\n",
-            );
-            for f in &d.fixtures {
+            Section::Grouping(g, c) => {
                 let _ = writeln!(
                     md,
-                    "| {:.2}s | {:.2}s | {:.2}s | {} | `{}` ({}) |",
-                    f.older_median, f.middle_median, f.newer_median, f.runs, f.fixture, f.scope
+                    "### Fixture grouping\n\n> ~{:.2}s of module/class fixture setup saved: \
+                     `--dist load` kept each of these on one worker instead of spreading it \
+                     over chunks.\n",
+                    g.saved_seconds
                 );
+                md.push_str(
+                    "| Saved | Setups | If chunked | Each | Tests | Scope |\n\
+                     |---:|---:|---:|---:|---:|---|\n",
+                );
+                for e in c.rows {
+                    let _ = writeln!(
+                        md,
+                        "| ~{:.2}s | {} | ~{} | {:.2}s | {} | `{}` |",
+                        e.saved_seconds,
+                        e.setups,
+                        e.chunked_setups,
+                        e.setup_seconds,
+                        e.tests,
+                        e.scope
+                    );
+                }
+                md_more(&mut md, c.more);
+                md.push('\n');
             }
-            md_more(&mut md, d.fixtures.len(), d.drifting_fixtures);
-            md.push('\n');
+            Section::Timeouts(t, c) => {
+                let _ = writeln!(
+                    md,
+                    "### Timeouts\n\n> `--timeout {}` covers {} of the {} test(s) with 5+ \
+                     recorded passing runs{} (a test's limit: 3x its slowest run, at least +1s).\n",
+                    t.suite_timeout,
+                    t.tests_judged - t.override_count - t.marker_covered,
+                    t.tests_judged,
+                    marker_covered_note(t)
+                );
+                if !c.rows.is_empty() {
+                    md.push_str("| Timeout | Slowest | Runs | Test |\n|---:|---:|---:|---|\n");
+                    for o in c.rows {
+                        let _ = writeln!(
+                            md,
+                            "| `@pytest.mark.timeout({})`{} | {:.2}s | {} | `{}` |",
+                            o.timeout,
+                            current_note(o),
+                            o.slowest_seconds,
+                            o.runs,
+                            o.nodeid
+                        );
+                    }
+                    md_more(&mut md, c.more);
+                    md.push('\n');
+                }
+            }
+            Section::Drift(d, tests, fixtures) => {
+                let _ = writeln!(
+                    md,
+                    "### Duration drift\n\n> {} test(s) whose median call time, and {} \
+                     fixture(s) whose time per setup, rose across their recorded runs, in \
+                     steps too small for `--durations-regress`.\n",
+                    d.drifting_tests, d.drifting_fixtures
+                );
+                if !tests.rows.is_empty() {
+                    md.push_str(
+                        "| Older | Middle | Newer | Runs | Test |\n|---:|---:|---:|---:|---|\n",
+                    );
+                    for t in tests.rows {
+                        let _ = writeln!(
+                            md,
+                            "| {:.2}s | {:.2}s | {:.2}s | {} | `{}` |",
+                            t.older_median, t.middle_median, t.newer_median, t.runs, t.nodeid
+                        );
+                    }
+                    md_more(&mut md, tests.more);
+                    md.push('\n');
+                }
+                if !fixtures.rows.is_empty() {
+                    md.push_str(
+                        "| Older | Middle | Newer | Runs | Fixture (per setup) |\n\
+                         |---:|---:|---:|---:|---|\n",
+                    );
+                    for f in fixtures.rows {
+                        let _ = writeln!(
+                            md,
+                            "| {:.2}s | {:.2}s | {:.2}s | {} | `{}` ({}) |",
+                            f.older_median,
+                            f.middle_median,
+                            f.newer_median,
+                            f.runs,
+                            f.fixture,
+                            f.scope
+                        );
+                    }
+                    md_more(&mut md, fixtures.more);
+                    md.push('\n');
+                }
+            }
+            Section::AbsorbedWaits(c) => {
+                md.push_str(
+                    "### Absorbed waits\n\n> A test that leaves work running when it ends (a \
+                     request a test server keeps serving, a thread holding a lock) makes the \
+                     next test on its worker wait it out, and that wait is recorded as the \
+                     next test's time.\n\n",
+                );
+                md.push_str("| Lump | Runs | Test | Absorbed by |\n|---:|---:|---|---|\n");
+                for w in c.rows {
+                    let by: Vec<String> = w.absorbed_by.iter().map(|v| format!("`{v}`")).collect();
+                    let _ = writeln!(
+                        md,
+                        "| ~{:.2}s | {} of {} | `{}` | {} |",
+                        w.lump_seconds,
+                        w.runs,
+                        w.of_runs,
+                        w.culprit,
+                        by.join(", ")
+                    );
+                }
+                md_more(&mut md, c.more);
+                md.push('\n');
+            }
+            Section::Network(n, c) => {
+                let _ = writeln!(
+                    md,
+                    "### Network access\n\n> {} test(s) opened outbound connections (outside \
+                     loopback and `network-allow`). To fail them, use pytest-socket: \
+                     `--allow-hosts=127.0.0.1,...`.\n",
+                    n.tests_with_network
+                );
+                md.push_str("| Test | Destinations |\n|---|---|\n");
+                for t in c.rows {
+                    let _ = writeln!(md, "| `{}` | {} |", t.nodeid, t.destinations.join(", "));
+                }
+                md_more(&mut md, c.more);
+                md.push('\n');
+            }
+            Section::Leaks(c) => {
+                md.push_str(
+                    "### Resource leaks\n\n> Threads/fds a test created that are still open \
+                     after its teardown.\n\n",
+                );
+                md.push_str("| Leaked | Test |\n|---|---|\n");
+                for l in c.rows {
+                    let _ = writeln!(md, "| {} | `{}` |", leak_delta(l), l.label());
+                }
+                md_more(&mut md, c.more);
+            }
+            Section::XLeaked(c) => {
+                md.push_str(
+                    "\n### Expected leaks (xleaked)\n\n> Leaks an xfail, `@pytest.mark.xleak` \
+                     or `xleak` pattern explains; `--fail-on-leak` does not fail on them.\n\n",
+                );
+                md.push_str("| Leaked | Test | Why |\n|---|---|---|\n");
+                for l in c.rows {
+                    let why = l.allowed.as_deref().unwrap_or_default();
+                    let _ = writeln!(md, "| {} | `{}` | {why} |", leak_delta(l), l.nodeid);
+                }
+                md_more(&mut md, c.more);
+            }
         }
-    }
-    if !r.absorbed_waits.is_empty() {
-        md.push_str(
-            "### Absorbed waits\n\n> A test that leaves work running when it ends (a request \
-             a test server keeps serving, a thread holding a lock) makes the next test on its \
-             worker wait it out, and that wait is recorded as the next test's time.\n\n",
-        );
-        md.push_str("| Lump | Runs | Test | Absorbed by |\n|---:|---:|---|---|\n");
-        for w in r.absorbed_waits.iter().take(ABSORBED_SHOWN) {
-            let by: Vec<String> = w.absorbed_by.iter().map(|v| format!("`{v}`")).collect();
-            let _ = writeln!(
-                md,
-                "| ~{:.2}s | {} of {} | `{}` | {} |",
-                w.lump_seconds,
-                w.runs,
-                w.of_runs,
-                w.culprit,
-                by.join(", ")
-            );
-        }
-        md_more(&mut md, ABSORBED_SHOWN, r.absorbed_waits.len());
-        md.push('\n');
-    }
-    if let Some(n) = &r.network {
-        let _ = writeln!(
-            md,
-            "### Network access\n\n> {} test(s) opened outbound connections (outside loopback \
-             and `network-allow`). To fail them, use pytest-socket: \
-             `--allow-hosts=127.0.0.1,...`.\n",
-            n.tests_with_network
-        );
-        md.push_str("| Test | Destinations |\n|---|---|\n");
-        for t in &n.tests {
-            let _ = writeln!(md, "| `{}` | {} |", t.nodeid, t.destinations.join(", "));
-        }
-        md_more(&mut md, n.tests.len(), n.tests_with_network);
-        md.push('\n');
-    }
-    let (xleaked, leaks) = split_leaks(&r.leaks);
-    if !leaks.is_empty() {
-        md.push_str("### Resource leaks\n\n> Threads/fds a test created that are still open after its teardown.\n\n");
-        md.push_str("| Leaked | Test |\n|---|---|\n");
-        for l in leaks.iter().take(10) {
-            let _ = writeln!(md, "| {} | `{}` |", leak_delta(l), l.label());
-        }
-        md_more(&mut md, 10, leaks.len());
-    }
-    if !xleaked.is_empty() {
-        md.push_str(
-            "\n### Expected leaks (xleaked)\n\n> Leaks an xfail, `@pytest.mark.xleak` or `xleak` pattern explains; `--fail-on-leak` does not fail on them.\n\n",
-        );
-        md.push_str("| Leaked | Test | Why |\n|---|---|---|\n");
-        for l in xleaked.iter().take(10) {
-            let why = l.allowed.as_deref().unwrap_or_default();
-            let _ = writeln!(md, "| {} | `{}` | {why} |", leak_delta(l), l.nodeid);
-        }
-        md_more(&mut md, 10, xleaked.len());
     }
     md
 }
 
 /// `(expected, unexpected)` leaks: the doctor lists them apart.
-fn split_leaks(leaks: &[super::Leak]) -> (Vec<&super::Leak>, Vec<&super::Leak>) {
+fn split_leaks(leaks: &[Leak]) -> (Vec<&Leak>, Vec<&Leak>) {
     leaks.iter().partition(|l| l.allowed.is_some())
 }
 
-/// After a markdown table cut at `shown` rows: count the `total - shown` left
-/// out, as the terminal report does.
-/// Absorbed-wait rows shown, in either format.
-const ABSORBED_SHOWN: usize = 10;
+/// After a markdown table cut short: count the rows left out, as the
+/// terminal report does.
+fn md_more(md: &mut String, more: usize) {
+    if more > 0 {
+        md.push_str(&format!("\n... and {more} more\n"));
+    }
+}
 
-fn md_more(md: &mut String, shown: usize, total: usize) {
-    if total > shown {
-        md.push_str(&format!("\n... and {} more\n", total - shown));
+/// After a terminal list cut short: `{indent}... and N more{what}`.
+fn term_more(sink: &mut Sink, indent: &str, more: usize, what: &str) {
+    if more > 0 {
+        sink.out_line(&format!("{indent}... and {more} more{what}"));
     }
 }
 
@@ -502,288 +640,244 @@ pub fn render(sink: &mut Sink, r: &DoctorReport) {
         sink.out_line(&line);
     }
 
-    if let Some(w) = &r.wait_bound {
-        sink.out_line(&format!(
-            "\nWAIT-BOUND: {:.0}% of test time ({:.1}s) is waiting, \
-             not computing (sleeps / IO / timeouts).",
-            w.wait_pct, w.wait_seconds
-        ));
-        for t in w.tests.iter().take(8) {
-            sink.out_line(&format!(
-                "  {:7.2}s waiting of {:7.2}s  {}",
-                t.wait, t.duration, t.nodeid
-            ));
-        }
-        if w.tests.len() > 8 {
-            sink.out_line(&format!("  ... and {} more", w.tests.len() - 8));
-        }
-    }
-
-    if let Some(p) = &r.parallel_floor {
-        sink.out_line(&format!(
-            "\nPARALLEL FLOOR: the longest test ({:.1}s) exceeds the ideal \
-             per-worker share ({:.1}s at -n {});\nno worker count can finish \
-             faster than its longest test. Gate tests:",
-            p.longest_seconds, p.ideal_share_seconds, r.workers
-        ));
-        for t in p.gate_tests.iter().take(5) {
-            sink.out_line(&format!("  {:7.2}s  {}", t.duration, t.nodeid));
-        }
-    }
-
-    if let Some(pe) = &r.parallel_efficiency {
-        sink.out_line(&format!(
-            "\nPARALLEL EFFICIENCY: {:.1}x realized of {}x possible ({:.0}%).",
-            pe.realized_speedup, pe.ideal_speedup, pe.efficiency_pct
-        ));
-        sink.out_line(&format!(
-            "  long pole: {:.1}s (no worker count finishes faster)",
-            pe.long_pole_seconds
-        ));
-        sink.out_line("  worker load (busy time):");
-        for w in pe.workers_busy.iter().take(8) {
-            sink.out_line(&format!(
-                "    {:<8} {:7.2}s ({} tests)",
-                w.worker, w.busy_seconds, w.tests
-            ));
-        }
-        if pe.workers_busy.len() > 8 {
-            sink.out_line(&format!("    ... and {} more", pe.workers_busy.len() - 8));
-        }
-        sink.out_line(&format!(
-            "  imbalance: {:.0}% between busiest and idlest worker",
-            pe.imbalance_pct
-        ));
-    }
-
-    let interesting = hotspot_fixtures(r);
-    if !interesting.is_empty() {
-        sink.out_line(&format!("\nFIXTURE HOTSPOTS ({}):", fixture_time_label(r)));
-        for f in interesting {
-            let advice = match fixture_advice(f) {
-                FixtureAdvice::PromoteScope => format!(
-                    "  <- same value every call; promote to scope=\"session\" to save ~{:.2}s",
-                    f.projected_saving_seconds
-                ),
-                FixtureAdvice::WidenScope => {
-                    "  <- ran many times; widen scope if value is reusable".to_string()
-                }
-                FixtureAdvice::SessionPerWorker => {
-                    "  <- session fixture ran once PER WORKER; must be safe to duplicate (DBs, servers, ports)".to_string()
-                }
-                FixtureAdvice::None => String::new(),
-            };
-            let teardown = if f.teardown_seconds >= 0.01 {
-                format!(" (+{:.2}s teardown)", f.teardown_seconds)
-            } else {
-                String::new()
-            };
-            sink.out_line(&format!(
-                "  {:7.2}s {:6}x  scope={:<8} {}{teardown}{advice}",
-                f.total_seconds, f.count, f.scope, f.name
-            ));
-        }
-    }
-
-    let candidates = promotion_candidates(r);
-    if !candidates.is_empty() {
-        sink.out_line(
-            "\nSCOPE-PROMOTION CANDIDATES (same value every call; promote to session scope):",
-        );
-        for f in candidates.iter().take(8) {
-            sink.out_line(&format!(
-                "  ~{:6.2}s saved  {:6}x  {}  <- @pytest.fixture(scope=\"session\")",
-                f.projected_saving_seconds, f.count, f.name
-            ));
-        }
-        sink.out_line("  (check the fixture body for side effects before promoting)");
-    }
-
-    sink.out_line("\nSLOWEST FILES:");
-    for f in r.slowest_files.iter().take(5) {
-        sink.out_line(&format!(
-            "  {:7.2}s ({:4.1}%)  {}",
-            f.total_seconds, f.pct, f.file
-        ));
-    }
-
-    if let Some(cw) = &r.coverage_waste {
-        sink.out_line(&format!(
-            "\nCOVERAGE WASTE: {:.1}s across {} slow test(s) that cover no line \
-             another test doesn't also cover (delete/merge candidates):",
-            cw.wasted_seconds, cw.redundant_tests
-        ));
-        for t in cw.tests.iter().take(8) {
-            sink.out_line(&format!(
-                "  {:7.2}s  {} line(s), all shared with {} other test(s)  {}",
-                t.duration, t.covered_lines, t.also_covered_by, t.nodeid
-            ));
-        }
-        if cw.redundant_tests > cw.tests.len().min(8) {
-            sink.out_line(&format!(
-                "  ... and {} more",
-                cw.redundant_tests - cw.tests.len().min(8)
-            ));
-        }
-    }
-
-    if let Some(g) = &r.fixture_grouping {
-        sink.out_line(&format!(
-            "\nFIXTURE GROUPING (~{:.2}s of setup saved by keeping costly modules/classes \
-             on one worker):",
-            g.saved_seconds
-        ));
-        for e in g.groups.iter().take(8) {
-            sink.out_line(&format!(
-                "  ~{:6.2}s saved  set up {}x, ~{}x if chunked ({:.2}s each)  {} tests  {}",
-                e.saved_seconds, e.setups, e.chunked_setups, e.setup_seconds, e.tests, e.scope
-            ));
-        }
-        if g.groups.len() > 8 {
-            sink.out_line(&format!("  ... and {} more", g.groups.len() - 8));
-        }
-    }
-
-    if let Some(t) = &r.timeouts {
-        sink.out_line(&format!(
-            "\nTIMEOUTS (a test's limit: 3x its slowest recorded passing run, at least +1s):\n  \
-             --timeout {} covers {} of the {} test(s) with 5+ recorded runs{}",
-            t.suite_timeout,
-            t.tests_judged - t.override_count - t.marker_covered,
-            t.tests_judged,
-            marker_covered_note(t)
-        ));
-        if !t.overrides.is_empty() {
-            sink.out_line("  these need their own limit:");
-            for o in &t.overrides {
+    for section in sections(r) {
+        match section {
+            Section::WaitBound(w, c) => {
                 sink.out_line(&format!(
-                    "  {:4}s  slowest {:.2}s of {} runs  {}  <- @pytest.mark.timeout({}){}",
-                    o.timeout,
-                    o.slowest_seconds,
-                    o.runs,
-                    o.nodeid,
-                    o.timeout,
-                    current_note(o)
+                    "\nWAIT-BOUND: {:.0}% of test time ({:.1}s) is waiting, \
+                     not computing (sleeps / IO / timeouts).",
+                    w.wait_pct, w.wait_seconds
+                ));
+                for t in c.rows {
+                    sink.out_line(&format!(
+                        "  {:7.2}s waiting of {:7.2}s  {}",
+                        t.wait, t.duration, t.nodeid
+                    ));
+                }
+                term_more(sink, "  ", c.more, "");
+            }
+            Section::ParallelFloor(p, c) => {
+                sink.out_line(&format!(
+                    "\nPARALLEL FLOOR: the longest test ({:.1}s) exceeds the ideal \
+                     per-worker share ({:.1}s at -n {});\nno worker count can finish \
+                     faster than its longest test. Gate tests:",
+                    p.longest_seconds, p.ideal_share_seconds, r.workers
+                ));
+                for t in c.rows {
+                    sink.out_line(&format!("  {:7.2}s  {}", t.duration, t.nodeid));
+                }
+            }
+            Section::Efficiency(pe, c) => {
+                sink.out_line(&format!(
+                    "\nPARALLEL EFFICIENCY: {:.1}x realized of {}x possible ({:.0}%).",
+                    pe.realized_speedup, pe.ideal_speedup, pe.efficiency_pct
+                ));
+                sink.out_line(&format!(
+                    "  long pole: {:.1}s (no worker count finishes faster)",
+                    pe.long_pole_seconds
+                ));
+                sink.out_line("  worker load (busy time):");
+                for w in c.rows {
+                    sink.out_line(&format!(
+                        "    {:<8} {:7.2}s ({} tests)",
+                        w.worker, w.busy_seconds, w.tests
+                    ));
+                }
+                term_more(sink, "    ", c.more, "");
+                sink.out_line(&format!(
+                    "  imbalance: {:.0}% between busiest and idlest worker",
+                    pe.imbalance_pct
                 ));
             }
-            if t.override_count > t.overrides.len() {
-                sink.out_line(&format!(
-                    "  ... and {} more",
-                    t.override_count - t.overrides.len()
-                ));
+            Section::Hotspots(fixtures) => {
+                sink.out_line(&format!("\nFIXTURE HOTSPOTS ({}):", fixture_time_label(r)));
+                for f in fixtures {
+                    let advice = match fixture_advice(f) {
+                        FixtureAdvice::PromoteScope => format!(
+                            "  <- same value every call; promote to scope=\"session\" to save ~{:.2}s",
+                            f.projected_saving_seconds
+                        ),
+                        FixtureAdvice::WidenScope => {
+                            "  <- ran many times; widen scope if value is reusable".to_string()
+                        }
+                        FixtureAdvice::SessionPerWorker => {
+                            "  <- session fixture ran once PER WORKER; must be safe to duplicate (DBs, servers, ports)".to_string()
+                        }
+                        FixtureAdvice::None => String::new(),
+                    };
+                    let teardown = if f.teardown_seconds >= 0.01 {
+                        format!(" (+{:.2}s teardown)", f.teardown_seconds)
+                    } else {
+                        String::new()
+                    };
+                    sink.out_line(&format!(
+                        "  {:7.2}s {:6}x  scope={:<8} {}{teardown}{advice}",
+                        f.total_seconds, f.count, f.scope, f.name
+                    ));
+                }
             }
-        }
-    }
-
-    if let Some(d) = &r.drift {
-        sink.out_line(&format!(
-            "\nDURATION DRIFT ({} test(s) and {} fixture(s) creeping slower across their \
-             recorded runs; median of the older, middle and newer third):",
-            d.drifting_tests, d.drifting_fixtures
-        ));
-        for t in &d.tests {
-            sink.out_line(&format!(
-                "  {:6.2}s -> {:6.2}s -> {:6.2}s  ({} runs)  {}",
-                t.older_median, t.middle_median, t.newer_median, t.runs, t.nodeid
-            ));
-        }
-        if d.drifting_tests > d.tests.len() {
-            sink.out_line(&format!(
-                "  ... and {} more",
-                d.drifting_tests - d.tests.len()
-            ));
-        }
-        for f in &d.fixtures {
-            sink.out_line(&format!(
-                "  {:6.2}s -> {:6.2}s -> {:6.2}s  ({} runs)  fixture {} ({}, per setup)",
-                f.older_median, f.middle_median, f.newer_median, f.runs, f.fixture, f.scope
-            ));
-        }
-        if d.drifting_fixtures > d.fixtures.len() {
-            sink.out_line(&format!(
-                "  ... and {} more fixture(s)",
-                d.drifting_fixtures - d.fixtures.len()
-            ));
-        }
-        sink.out_line(
-            "  each step is too small for --durations-regress; `rstest explain <nodeid>` \
-             shows the runs",
-        );
-    }
-
-    if !r.absorbed_waits.is_empty() {
-        sink.out_line(
-            "\nABSORBED WAITS (a test leaves work running when it ends; the next test on its \
-             worker waits it out, and that wait is recorded as the next test's time):",
-        );
-        for w in r.absorbed_waits.iter().take(ABSORBED_SHOWN) {
-            sink.out_line(&format!(
-                "  ~{:6.2}s  {} of {} runs  {}  -> absorbed by {}",
-                w.lump_seconds,
-                w.runs,
-                w.of_runs,
-                w.culprit,
-                w.absorbed_by.join(", ")
-            ));
-        }
-        if r.absorbed_waits.len() > ABSORBED_SHOWN {
-            sink.out_line(&format!(
-                "  ... and {} more",
-                r.absorbed_waits.len() - ABSORBED_SHOWN
-            ));
-        }
-        sink.out_line(
-            "  finish or cancel that work in the test's teardown (or give its server a \
-             short timeout); until then the next test's duration is not its own",
-        );
-    }
-
-    if let Some(n) = &r.network {
-        sink.out_line(&format!(
-            "\nNETWORK ACCESS ({} test(s) opened outbound connections, outside loopback \
-             and network-allow):",
-            n.tests_with_network
-        ));
-        for t in &n.tests {
-            sink.out_line(&format!("  {}  -> {}", t.nodeid, t.destinations.join(", ")));
-        }
-        if n.tests_with_network > n.tests.len() {
-            sink.out_line(&format!(
-                "  ... and {} more",
-                n.tests_with_network - n.tests.len()
-            ));
-        }
-        sink.out_line(
-            "  hidden network calls flake and hit rate limits: mock them, or allow the host \
-             in [tool.rstest] network-allow; to fail them, use pytest-socket \
-             (-- --allow-hosts=127.0.0.1,...)",
-        );
-    }
-
-    let (xleaked, leaks) = split_leaks(&r.leaks);
-    if !leaks.is_empty() {
-        sink.out_line(
-            "\nRESOURCE LEAKS (threads/fds a test created, still open after its teardown):",
-        );
-        for l in leaks.iter().take(10) {
-            sink.out_line(&format!("  {}  {}", leak_delta(l), l.label()));
-        }
-        if leaks.len() > 10 {
-            sink.out_line(&format!("  ... and {} more", leaks.len() - 10));
-        }
-        sink.out_line(
-            "  a test opened a thread/fd it never released; leaked state can flake \
-             later tests (reset it, or close in teardown; to contain it meanwhile, \
-             @pytest.mark.isolated runs the test in a forked process).",
-        );
-    }
-    if !xleaked.is_empty() {
-        sink.out_line("\nXLEAKED (expected leaks, not failed by --fail-on-leak):");
-        for l in xleaked.iter().take(10) {
-            sink.out_line(&format!("  {}  {}", leak_delta(l), l.label()));
-        }
-        if xleaked.len() > 10 {
-            sink.out_line(&format!("  ... and {} more", xleaked.len() - 10));
+            Section::Promotions(c) => {
+                sink.out_line(
+                    "\nSCOPE-PROMOTION CANDIDATES (same value every call; promote to session scope):",
+                );
+                for f in c.rows {
+                    sink.out_line(&format!(
+                        "  ~{:6.2}s saved  {:6}x  {}  <- @pytest.fixture(scope=\"session\")",
+                        f.projected_saving_seconds, f.count, f.name
+                    ));
+                }
+                sink.out_line("  (check the fixture body for side effects before promoting)");
+            }
+            Section::SlowestFiles(c) => {
+                sink.out_line("\nSLOWEST FILES:");
+                for f in c.rows {
+                    sink.out_line(&format!(
+                        "  {:7.2}s ({:4.1}%)  {}",
+                        f.total_seconds, f.pct, f.file
+                    ));
+                }
+            }
+            Section::CoverageWaste(cw, c) => {
+                sink.out_line(&format!(
+                    "\nCOVERAGE WASTE: {:.1}s across {} slow test(s) that cover no line \
+                     another test doesn't also cover (delete/merge candidates):",
+                    cw.wasted_seconds, cw.redundant_tests
+                ));
+                for t in c.rows {
+                    sink.out_line(&format!(
+                        "  {:7.2}s  {} line(s), all shared with {} other test(s)  {}",
+                        t.duration, t.covered_lines, t.also_covered_by, t.nodeid
+                    ));
+                }
+                term_more(sink, "  ", c.more, "");
+            }
+            Section::Grouping(g, c) => {
+                sink.out_line(&format!(
+                    "\nFIXTURE GROUPING (~{:.2}s of setup saved by keeping costly modules/classes \
+                     on one worker):",
+                    g.saved_seconds
+                ));
+                for e in c.rows {
+                    sink.out_line(&format!(
+                        "  ~{:6.2}s saved  set up {}x, ~{}x if chunked ({:.2}s each)  {} tests  {}",
+                        e.saved_seconds,
+                        e.setups,
+                        e.chunked_setups,
+                        e.setup_seconds,
+                        e.tests,
+                        e.scope
+                    ));
+                }
+                term_more(sink, "  ", c.more, "");
+            }
+            Section::Timeouts(t, c) => {
+                sink.out_line(&format!(
+                    "\nTIMEOUTS (a test's limit: 3x its slowest recorded passing run, at least +1s):\n  \
+                     --timeout {} covers {} of the {} test(s) with 5+ recorded runs{}",
+                    t.suite_timeout,
+                    t.tests_judged - t.override_count - t.marker_covered,
+                    t.tests_judged,
+                    marker_covered_note(t)
+                ));
+                if !c.rows.is_empty() {
+                    sink.out_line("  these need their own limit:");
+                    for o in c.rows {
+                        sink.out_line(&format!(
+                            "  {:4}s  slowest {:.2}s of {} runs  {}  <- @pytest.mark.timeout({}){}",
+                            o.timeout,
+                            o.slowest_seconds,
+                            o.runs,
+                            o.nodeid,
+                            o.timeout,
+                            current_note(o)
+                        ));
+                    }
+                    term_more(sink, "  ", c.more, "");
+                }
+            }
+            Section::Drift(d, tests, fixtures) => {
+                sink.out_line(&format!(
+                    "\nDURATION DRIFT ({} test(s) and {} fixture(s) creeping slower across their \
+                     recorded runs; median of the older, middle and newer third):",
+                    d.drifting_tests, d.drifting_fixtures
+                ));
+                for t in tests.rows {
+                    sink.out_line(&format!(
+                        "  {:6.2}s -> {:6.2}s -> {:6.2}s  ({} runs)  {}",
+                        t.older_median, t.middle_median, t.newer_median, t.runs, t.nodeid
+                    ));
+                }
+                term_more(sink, "  ", tests.more, "");
+                for f in fixtures.rows {
+                    sink.out_line(&format!(
+                        "  {:6.2}s -> {:6.2}s -> {:6.2}s  ({} runs)  fixture {} ({}, per setup)",
+                        f.older_median, f.middle_median, f.newer_median, f.runs, f.fixture, f.scope
+                    ));
+                }
+                term_more(sink, "  ", fixtures.more, " fixture(s)");
+                sink.out_line(
+                    "  each step is too small for --durations-regress; `rstest explain <nodeid>` \
+                     shows the runs",
+                );
+            }
+            Section::AbsorbedWaits(c) => {
+                sink.out_line(
+                    "\nABSORBED WAITS (a test leaves work running when it ends; the next test on its \
+                     worker waits it out, and that wait is recorded as the next test's time):",
+                );
+                for w in c.rows {
+                    sink.out_line(&format!(
+                        "  ~{:6.2}s  {} of {} runs  {}  -> absorbed by {}",
+                        w.lump_seconds,
+                        w.runs,
+                        w.of_runs,
+                        w.culprit,
+                        w.absorbed_by.join(", ")
+                    ));
+                }
+                term_more(sink, "  ", c.more, "");
+                sink.out_line(
+                    "  finish or cancel that work in the test's teardown (or give its server a \
+                     short timeout); until then the next test's duration is not its own",
+                );
+            }
+            Section::Network(n, c) => {
+                sink.out_line(&format!(
+                    "\nNETWORK ACCESS ({} test(s) opened outbound connections, outside loopback \
+                     and network-allow):",
+                    n.tests_with_network
+                ));
+                for t in c.rows {
+                    sink.out_line(&format!("  {}  -> {}", t.nodeid, t.destinations.join(", ")));
+                }
+                term_more(sink, "  ", c.more, "");
+                sink.out_line(
+                    "  hidden network calls flake and hit rate limits: mock them, or allow the host \
+                     in [tool.rstest] network-allow; to fail them, use pytest-socket \
+                     (-- --allow-hosts=127.0.0.1,...)",
+                );
+            }
+            Section::Leaks(c) => {
+                sink.out_line(
+                    "\nRESOURCE LEAKS (threads/fds a test created, still open after its teardown):",
+                );
+                for l in c.rows {
+                    sink.out_line(&format!("  {}  {}", leak_delta(l), l.label()));
+                }
+                term_more(sink, "  ", c.more, "");
+                sink.out_line(
+                    "  a test opened a thread/fd it never released; leaked state can flake \
+                     later tests (reset it, or close in teardown; to contain it meanwhile, \
+                     @pytest.mark.isolated runs the test in a forked process).",
+                );
+            }
+            Section::XLeaked(c) => {
+                sink.out_line("\nXLEAKED (expected leaks, not failed by --fail-on-leak):");
+                for l in c.rows {
+                    sink.out_line(&format!("  {}  {}", leak_delta(l), l.label()));
+                }
+                term_more(sink, "  ", c.more, "");
+            }
         }
     }
     sink.out_line("===================================================");
