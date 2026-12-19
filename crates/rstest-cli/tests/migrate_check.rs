@@ -259,8 +259,14 @@ fn concurrent_resource_race_is_a_parallel_only_finding() {
             "parallel-only findings should fail the gate\n{out}"
         );
         // A concurrent-resource race doesn't reproduce under serial replay.
+        // Whether the loadfile discriminator also collides is timing luck:
+        // if it does, the verdict is ISOLATION and the bisect reports "not
+        // reproducible serially"; if not, the verdict is CONCURRENT RACE
+        // (alone in its file, never bisected). Both name a race, never a
+        // polluter.
         assert!(
-            out.contains("not reproducible serially"),
+            (out.contains("not reproducible serially") || out.contains("CONCURRENT RACE"))
+                && !out.contains("POLLUTED BY"),
             "a port collision should read as a non-reproducible race:\n{out}"
         );
         let txt = std::fs::read_to_string(&jpath).unwrap_or_default();

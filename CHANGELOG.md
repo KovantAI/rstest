@@ -7,6 +7,14 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **One session fixture for the whole run.** List session fixtures in
+  `[tool.rstest] shared-fixtures = ["docker_services"]` and the first worker
+  that needs one sets it up; every other worker gets its (pickled) value, and
+  it is torn down once, after the last worker using it. One docker-compose
+  stack or broker per run instead of one per worker, for conftest and plugin
+  fixtures alike (pytest-docker, pytest-celery, pytest-docker-tools). See
+  [Share one session fixture across workers](docs/guides/parallel-safety.md#share-one-session-fixture-across-workers).
+
 - **`rstest evaluate`: the adoption benchmark as one command.** Runs the
   suite under pytest (serial), pytest-xdist `-n auto` when installed, and
   rstest `-n auto` cold (empty private cache) then warm, and prints one

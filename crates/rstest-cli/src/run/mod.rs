@@ -517,6 +517,7 @@ fn resolve_run_config(
         // Filled in once the --quarantine list is loaded (before dispatch).
         quarantine: None,
         network: network_guard(settings, instrument),
+        shared_fixtures: settings.shared_fixtures.clone().unwrap_or_default(),
     };
 
     // Session args forward verbatim: the vendored core owns ini semantics

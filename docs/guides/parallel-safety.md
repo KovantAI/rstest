@@ -115,10 +115,48 @@ to xdist semantics. Two consequences:
   exactly like an xdist worker (`gw0`, `gw1`, ...), so the test database
   per worker is suffixed automatically.
 
+To run one instead for the whole run (one docker-compose stack, one broker),
+name it in [`shared-fixtures`](#share-one-session-fixture-across-workers).
+
 `rstest --doctor` flags a session fixture that ran more than once with this
 exact caveat, but only on rows of its FIXTURE HOTSPOTS table (fixtures with at
 least 0.5s of total setup time, top 8). A cheap session fixture that runs per
 worker gets no warning, so audit those by hand.
+
+### Share one session fixture across workers
+
+List session fixtures in `pyproject.toml` to set each up once per run:
+
+```toml
+[tool.rstest]
+shared-fixtures = ["docker_services", "broker"]
+```
+
+The first worker that needs the fixture sets it up, while the others wait
+for it. They then all get the same value. The worker that set it up tears it
+down once no other worker is still using it. That is at the end of its own
+session if it finishes last, otherwise when it exits at the end of the run.
+Names work for fixtures from conftests and from plugins (pytest-docker's
+`docker_services`), so the fixture code does not change, and plain pytest
+ignores the setting.
+
+- **The value must pickle.** Each worker gets its own copy of the value, not
+  a live object: URLs, ports, credentials and paths work, an open client
+  connection does not. Share the stack, then build each client in a narrower
+  fixture on top of it. A value that does not pickle fails the tests that use
+  it with `shared fixture 'x' returned a value pickle cannot serialize`, and
+  the fixture is torn down.
+- **Session scope, sync, not parametrized.** Anything else fails the tests
+  that use it, naming the reason.
+- **Setup errors are shared too.** If setup fails or skips, every worker's
+  tests that need it fail or skip the same way, without retrying setup.
+- **Below `-n 2`** there is one session and the fixture runs as usual.
+- **An `@pytest.mark.isolated` test** that is the first to need a shared
+  fixture sets up its own copy in its forked child, as for any session
+  fixture.
+- **A crashed worker.** If it was using the value, teardown no longer waits
+  for it. If it set the value up, the other workers keep using the value,
+  but its teardown never runs, so the stack outlives the run.
 
 ### Teardown timing and `--setup-show` / `--setup-plan`
 
@@ -132,7 +170,9 @@ on an idle worker until the slowest worker finishes. Ordering within a worker
 is pytest's usual reverse-of-setup; there is no ordering across workers.
 If the run has `@pytest.mark.serial` tests, the other workers tear down
 first, and the designated worker keeps its session open to run the serial
-phase afterwards. rstest has no hook that runs once after *all* workers
+phase afterwards. A [shared fixture](#share-one-session-fixture-across-workers) is the
+exception: it is torn down once, after the last worker using it lets it go.
+Otherwise rstest has no hook that runs once after *all* workers
 finish: [`pytest_testnodedown`](../concepts/xdist-hooks.md) fires once per
 worker, inside that worker. So make every resource per-worker (keyed on
 `node.workerinput` or the worker id) and let each worker clean up its own,

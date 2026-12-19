@@ -67,6 +67,33 @@ fn settings_deadline_takes_a_duration_or_seconds() {
 }
 
 #[test]
+fn settings_shared_fixtures() {
+    let d = tmpdir("shared-fixtures");
+    std::fs::write(
+        d.join("pyproject.toml"),
+        "[tool.rstest]\nshared-fixtures = [\"docker_services\", \"broker\"]\n",
+    )
+    .unwrap();
+    let mut err = Vec::new();
+    let s = rstest_settings(&d, &mut err);
+    assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
+    assert_eq!(s.shared_fixtures.unwrap(), ["docker_services", "broker"]);
+    std::fs::write(
+        d.join("pyproject.toml"),
+        "[tool.rstest]\nshared-fixtures = \"docker_services\"\n",
+    )
+    .unwrap();
+    let mut err = Vec::new();
+    let s = rstest_settings(&d, &mut err);
+    assert_eq!(s.shared_fixtures, None);
+    assert!(
+        String::from_utf8_lossy(&err).contains("shared-fixtures"),
+        "{}",
+        String::from_utf8_lossy(&err)
+    );
+}
+
+#[test]
 fn settings_network_keys() {
     let d = tmpdir("network-keys");
     std::fs::write(

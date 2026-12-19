@@ -1242,6 +1242,7 @@ quarantine = "ci/quarantine.txt"        # relative to this pyproject.toml
 auto-quarantine = 3     # 0 turns it off
 auto-quarantine-max = 5 # percent of the run's tests
 network-allow = ["postgres", "10.0.0.0/8"]   # hosts the doctor's NETWORK ACCESS leaves out
+shared-fixtures = ["docker_services"]   # session fixtures set up once per run, not per worker
 fail-on-leak = true     # same as --fail-on-leak
 xleak = ["tests/integration/*"]   # leaks expected here (adds to --xleak)
 xleak-strict = true     # a stale @pytest.mark.xleak fails the leak gate
@@ -1277,7 +1278,9 @@ non-negative integer or `"auto"` (`numprocesses`), `true` or `false`
 (`reruns-only-known-flaky`), a string (`dist`, `collect`,
 `order`, `output`, `quarantine`), a duration or whole seconds above 0
 (`deadline`), a list of glob strings (`projects`), and a
-list of hostnames or CIDRs (`network-allow`). `numprocesses` is checked in full: a
+list of hostnames or CIDRs (`network-allow`), and a list of fixture names
+(`shared-fixtures`, see
+[Share one session fixture across workers](../guides/parallel-safety.md#share-one-session-fixture-across-workers)). `numprocesses` is checked in full: a
 string other than `"auto"` or a plain digit string (`"four"`, `"4 "`) gets
 the same warning and is ignored, where the same value as `-n` is a parse
 error (exit 2). For the other keys only the type is checked here; an unknown
@@ -1289,8 +1292,9 @@ value passed as a flag.
 project list: the worker budget comes from the command-line `-n` (else
 `auto`), and `dist`, `order`, `output`, `reruns`, `worker-timeout` and the
 quarantine keys reach
-the projects only from the root command line; `network-allow`, which has no
-flag, comes only from each project's own config. Each project reads its own
+the projects only from the root command line; `network-allow` and
+`shared-fixtures`, which have no flag, come only from each project's own
+config. Each project reads its own
 nearest `pyproject.toml`, so a project without one (configured by
 `pytest.toml`, `pytest.ini`, `tox.ini` or `setup.cfg`) picks up the root's
 `[tool.rstest]`. See [Monorepo mode](../concepts/monorepo.md#session-isolation).
