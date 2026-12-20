@@ -93,6 +93,14 @@ between 0.x releases and are listed here.
   off for a suite with a chain across files, and an explicit `--collect lazy`
   warns about it.
 
+- **`--incremental` no longer records a stale green after a save during
+  the run.** The hashes stored for the next run were read after the run, so
+  a test file (or a file it imports or covers) saved while the run was going
+  was stored as green under its new content, although the run tested the
+  old one. The next run skipped it, even if the edit broke it. Most likely
+  under `--watch`, where you save while a cycle runs. Now such a save drops
+  the record, and the next run skips nothing and records afresh.
+
 ## 0.14.0 (2026-12-11)
 
 ### Features
