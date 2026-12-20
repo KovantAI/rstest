@@ -81,6 +81,13 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **pytest-benchmark measures under the pool.** `-n 2 --benchmark-only` failed
+  with "Can't have both --benchmark-only and --benchmark-disable", and
+  `--benchmark-json` / `--benchmark-autosave` wrote nothing at `-n ≥ 2`. With
+  a measuring flag, tests using the `benchmark` fixture now run alone on one
+  worker after the parallel phase, write the JSON, and print the table.
+  `--benchmark-compare-fail` still fails the run only at `-n 0` (rstest warns).
+
 - **pytest-dependency works under the pool.** It keeps each test's outcome
   in the process that ran it, so a dependent on another worker than its
   dependency was skipped although the dependency passed: always for a

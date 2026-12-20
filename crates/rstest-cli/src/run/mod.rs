@@ -1518,12 +1518,14 @@ fn silent_master_plugin_warnings(n: usize, args: &[String]) -> Vec<String> {
             )
         })
         .collect();
-    // pytest-benchmark disables itself at -n >= 2 (it detects the pool as xdist)
-    // rather than writing a partial file; any --benchmark* flag is the signal.
-    if args.iter().any(|a| a.starts_with("--benchmark")) {
+    // pytest-benchmark measures under the pool (the worker pins benchmark
+    // tests to the serial tail), but a regression found by
+    // --benchmark-compare-fail is raised in a worker's terminal summary,
+    // which can't fail the rstest run.
+    if session_flag_present(args, "--benchmark-compare-fail") {
         out.push(
-            "rstest: warning: pytest-benchmark auto-disables under the parallel pool; measure at \
-             -n 0 and read --benchmark-json. See docs/reference/top-100-plugins.md"
+            "rstest: warning: --benchmark-compare-fail (pytest-benchmark) is honored at -n 0 \
+             only; under the pool a regression is printed but does not fail the run"
                 .to_string(),
         );
     }

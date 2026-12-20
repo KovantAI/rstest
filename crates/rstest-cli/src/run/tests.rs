@@ -203,10 +203,13 @@ fn silent_master_warnings_ignore_rstest_owned_report_flags() {
 
 #[test]
 fn silent_master_warnings_cover_benchmark_and_multiple_flags() {
-    // Any --benchmark* flag => the auto-disable heads-up.
-    let b = silent_master_plugin_warnings(2, &sv(&["--benchmark-only"]));
+    // pytest-benchmark measures under the pool: no warning for measuring flags.
+    assert!(silent_master_plugin_warnings(2, &sv(&["--benchmark-only"])).is_empty());
+    assert!(silent_master_plugin_warnings(2, &sv(&["--benchmark-json=b.json"])).is_empty());
+    // --benchmark-compare-fail can't fail a pool run: one warning.
+    let b = silent_master_plugin_warnings(2, &sv(&["--benchmark-compare-fail=min:5%"]));
     assert_eq!(b.len(), 1);
-    assert!(b[0].contains("pytest-benchmark"));
+    assert!(b[0].contains("--benchmark-compare-fail"));
     // Several dark flags in one run => one warning each.
     let many =
         silent_master_plugin_warnings(2, &sv(&["--csv=r.csv", "--md=r.md", "--nunit-xml=n.xml"]));

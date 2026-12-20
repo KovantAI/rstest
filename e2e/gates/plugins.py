@@ -421,41 +421,65 @@ def gate_doctest_modules(g, args, binary):
     check("doctest-modules -n 0", "1 failed, 2 passed" in r.stdout, r.stdout[-200:])
 
 
-def gate_pytest_benchmark_autodisable(g, args, binary):
-    print("== pytest-benchmark (auto-disables at -n>=2, measures at -n 0) ==")
+def gate_pytest_benchmark_pool(g, args, binary):
+    print("== pytest-benchmark (measures under the pool, serial tail) ==")
     # Isolated venv: pytest-benchmark registers a `benchmark` fixture that would
-    # collide with pytest-codspeed's, and it shuffles nothing, so keep it out of
-    # the shared venv. Verdict under test: 🔶 -n 0 (top-50 #17). Auto-disable is
-    # observable behaviorally — when the plugin sees the pool as xdist it skips
-    # measurement AND does not save --benchmark-json; at -n 0 it measures and
-    # writes the file. Asserting the artifact (not a terminal note rstest owns)
-    # makes the auto-disable a hard check.
+    # collide with pytest-codspeed's. With a measuring flag the worker lets the
+    # plugin measure and pins benchmark tests to the serial tail: each benchmark
+    # test asserts every plain test already finished (proves alone, after the
+    # parallel phase).
     bm_venv = Path(args.venv + "-benchmark").resolve()
     make_venv(bm_venv, extra_deps=["pytest-benchmark"])
     gb = Gate(binary, bm_venv)
+    plain = "".join(
+        f"def test_plain{i}(request):\n    request.addfinalizer(lambda: (MARKS / 'p{i}').touch())\n"
+        for i in range(4)
+    )
     gb.write(
         "bm/test_bm.py",
-        "def test_bench(benchmark):\n"
-        "    result = benchmark(lambda: sum(range(100)))\n"
-        "    assert result == 4950\n",
+        "import pathlib\n"
+        "MARKS = pathlib.Path(__file__).parent / 'marks'\n"
+        "MARKS.mkdir(exist_ok=True)\n"
+        + plain
+        + "".join(
+            f"def test_bench{i}(benchmark):\n"
+            "    assert sorted(p.name for p in MARKS.iterdir()) == ['p0', 'p1', 'p2', 'p3']\n"
+            "    assert benchmark(lambda: sum(range(100))) == 4950\n"
+            for i in range(2)
+        ),
     )
+    marks = gb.tmp / "bm" / "marks"
+
+    def fresh():
+        for p in marks.glob("*"):
+            p.unlink()
+
+    fresh()
     j2 = gb.tmp / "bench_n2.json"
     r = gb.run("bm", "-n", "2", f"--benchmark-json={j2}")
-    check("benchmark: passes under pool", "1 passed" in r.stdout, r.stdout[-300:])
+    n = len(json.loads(j2.read_text()).get("benchmarks", [])) if j2.exists() else 0
     check(
-        "benchmark: auto-disabled at -n>=2 (no --benchmark-json written)",
-        not j2.exists(),
-        f"json unexpectedly written at -n 2: {j2}",
+        "benchmark: -n 2 --benchmark-json measures after the parallel phase",
+        "6 passed" in r.stdout and n == 2,
+        f"benchmarks={n} {r.stdout[-300:]}",
     )
+    check("benchmark: table forwarded", "benchmark: 2 tests" in r.stderr, r.stderr[-300:])
+    # Plain tests are skipped here, so the markers from the run above stay.
+    r = gb.run("bm", "-n", "2", "--benchmark-only")
+    check(
+        "benchmark: -n 2 --benchmark-only runs (was UsageError)",
+        "2 passed, 4 skipped" in r.stdout,
+        r.stdout[-300:] + r.stderr[-300:],
+    )
+    fresh()
+    gb.run("bm", "-n", "2", "--benchmark-autosave")
+    saved = list((gb.tmp / ".benchmarks").rglob("*.json"))
+    check("benchmark: -n 2 --benchmark-autosave writes one file", len(saved) == 1, f"{saved}")
+    fresh()
     j0 = gb.tmp / "bench_n0.json"
     r = gb.run("bm", "-n", "0", f"--benchmark-json={j0}")
-    check("benchmark: passes at -n 0", "1 passed" in r.stdout, r.stdout[-300:])
     n = len(json.loads(j0.read_text()).get("benchmarks", [])) if j0.exists() else 0
-    check(
-        "benchmark: measured + json written at -n 0",
-        j0.exists() and n >= 1,
-        f"exists={j0.exists()} benchmarks={n}",
-    )
+    check("benchmark: -n 0 unchanged", "6 passed" in r.stdout and n == 2, r.stdout[-300:])
 
 
 def gate_pytest_html_real_plugin(g, args, binary):

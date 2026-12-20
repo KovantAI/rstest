@@ -300,3 +300,88 @@ def _warn_pytest_pins(config: Any) -> None:
         return
     for line in lines:
         print(line, file=sys.stderr, flush=True)
+
+
+# pytest-benchmark options that ask for measured numbers. A pool run without
+# one keeps the plugin's xdist auto-disable (target runs once, suite stays fast).
+_BENCHMARK_MEASURING = (
+    "benchmark_only",
+    "benchmark_json",
+    "benchmark_save",
+    "benchmark_autosave",
+    "benchmark_compare",
+    "benchmark_histogram",
+    "benchmark_enable",
+)
+
+
+def _benchmark_measuring(config: Any) -> bool:
+    opt = config.getoption
+    if opt("benchmark_disable", False) and not opt("benchmark_enable", False):
+        return False
+    if opt("benchmark_skip", False) and not opt("benchmark_only", False):
+        return False
+    return any(opt(name, None) for name in _BENCHMARK_MEASURING)
+
+
+def _patch_pytest_benchmark(config: Any) -> None:
+    """Let pytest-benchmark measure inside a pool worker when the run asks for
+    numbers (`--benchmark-only`, `--benchmark-json`, ...).
+
+    `BenchmarkSession.__init__` reads `PYTEST_XDIST_WORKER` (which
+    `_build_workerinput` sets) and disables itself; with `--benchmark-only` it
+    then raises `UsageError`. Benchmark tests are pinned to the serial tail
+    (`benchmark_pinned`), so they run alone on one worker and the numbers are
+    real. Patched on every worker: the designate can move after a crash.
+    Idempotent; the wrapper re-checks the options per session."""
+    mod = sys.modules.get("pytest_benchmark.session")
+    if mod is None:
+        return
+    cls = mod.BenchmarkSession
+    if getattr(cls.__init__, "_rstest_patched", False):
+        return
+    orig_init = cls.__init__
+
+    def __init__(self: Any, config: Any) -> None:
+        if not _benchmark_measuring(config):
+            orig_init(self, config)
+            return
+        saved = os.environ.pop("PYTEST_XDIST_WORKER", None)
+        try:
+            orig_init(self, config)
+        finally:
+            if saved is not None:
+                os.environ["PYTEST_XDIST_WORKER"] = saved
+        orig_saving, orig_display = self.handle_saving, self.display
+
+        def handle_saving() -> None:
+            # Only the designate runs benchmarks: the others stay quiet instead
+            # of warning "Not saving anything, no benchmarks have been run!".
+            if self.benchmarks:
+                orig_saving()
+
+        def display(tr: Any) -> None:
+            # Worker stdout is /dev/null; stderr is forwarded live.
+            if not self.groups:
+                return
+            from _pytest.config import create_terminal_writer
+
+            saved_tw = tr._tw
+            tr._tw = create_terminal_writer(config, sys.stderr)
+            try:
+                orig_display(tr)
+            finally:
+                tr._tw = saved_tw
+
+        self.handle_saving, self.display = handle_saving, display
+
+    __init__._rstest_patched = True  # ty: ignore[unresolved-attribute]
+    cls.__init__ = __init__
+
+
+def benchmark_pinned(config: Any) -> bool:
+    """True when tests using pytest-benchmark's `benchmark` fixture must go to
+    the serial tail: the session measures (see `_patch_pytest_benchmark`).
+    False for pytest-codspeed's `benchmark` fixture (no `_benchmarksession`)."""
+    bs = getattr(config, "_benchmarksession", None)
+    return bs is not None and not bs.disabled and not bs.skip
