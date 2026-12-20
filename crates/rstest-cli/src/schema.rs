@@ -105,6 +105,12 @@ fn outputs() -> Vec<Output> {
             schema: schema_of::<crate::since_green::SinceGreen>(),
         },
         Output {
+            name: "flags",
+            title: "Flags",
+            source: "`--help-json`",
+            schema: schema_of::<crate::cli::FlagsDoc>(),
+        },
+        Output {
             name: "flake-log",
             title: "Flake log",
             source: "`.rstest_cache/flakes.json`",

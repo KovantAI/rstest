@@ -88,6 +88,7 @@ means none.
 | [`--html PATH`](#-html-path) | self-contained HTML report | none | | |
 | [`--report-json PATH`](#-report-json-path) | per-test outcome snapshot | none | | |
 | [`--stream-json FILE`](#-stream-json-file) | live NDJSON events to a side file | none | | |
+| [`--help-json`](#-help-json) | print rstest's own flags as JSON and exit | | | |
 | [`--python`](#-python-path-or-version) | worker interpreter | discovered | | `VIRTUAL_ENV` (first in discovery) |
 | [`--watch`](#-watch) | rerun on file change | off | | |
 | [`--debug[=PORT]`](#-debugport) | run under debugpy | off (port `5678` when bare) | | |
@@ -1163,6 +1164,21 @@ run, so the `testreport` lines are still written but no closing
 report files are written. Under [`--watch`](#-watch) the first cycle
 truncates `FILE` and later cycles append to it, so a reader tailing the file
 sees each cycle end at its `rundone`.
+
+### `--help-json`
+
+Print rstest's own flags as JSON on stdout and exit `0`, without running
+anything. Each flag lists its long and short form, its other spellings
+(`aliases`, such as `--junit-xml`), whether it takes a value
+(`none`, `required`, or `optional` for the `--flag[=VALUE]` forms, which
+never take the next token), and whether it is `global`: accepted after a
+subcommand token. Each subcommand also lists every flag it accepts: the
+global ones plus its own. A top-level flag missing from a subcommand's list
+is a usage error after it (`rstest audit -n 2` exits `2`), while an option in
+neither list is pytest's and is forwarded. So a tool that passes a user's
+args on to a subcommand drops each arg that is in the top-level list but not
+in the subcommand's, and keeps the rest, without hand-copying rstest's flag
+list. Schema: [Flags](output-schemas.md#flags).
 
 ## Interpreter, watch mode and debugging
 
