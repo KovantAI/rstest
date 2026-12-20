@@ -10,6 +10,7 @@ use super::names_a_selection;
 use super::workers::PER_TEST_OVERHEAD_SECS;
 use crate::cli::Cli;
 use crate::reporting::sink::Sink;
+use crate::scheduling::lazy::Steal;
 use crate::scheduling::{durations, pool};
 use crate::{collect, config};
 
@@ -268,8 +269,11 @@ pub(super) fn requests_doctests<'a>(mut opts: impl Iterator<Item = &'a str>) -> 
 /// would never recurse into (`norecursedirs`, `collect_ignore`, `--ignore`) is
 /// reported empty by the lazy worker, which replays pytest's ignore checks.
 ///
-/// Judged as if lazy never steals (stealing needs an explicit `--dist load`,
-/// and this check runs either way), so each file runs whole on one worker: a
+/// Judged as if lazy never steals, so each file runs whole on one worker,
+/// whatever `--dist` says: lazy can split a file over the share, but the
+/// split still lost to full collection (aiohttp at `-n 8`: 81s against 67s;
+/// counting it as no floor made auto pick lazy there, 158s before the split
+/// worked). A
 /// file whose cached time exceeds an even per-worker share would be the long
 /// pole the eager pool avoids by spreading its tests (this also covers
 /// `files < n`). Lazy pays that excess but saves each worker most of the
@@ -346,11 +350,20 @@ impl DurationCache {
     }
 }
 
-/// Steal (split files across workers) only on an EXPLICIT `--dist load`: lazy
-/// collection defaults to strict file affinity, since stealing exposes the
-/// cross-file / in-file order dependence that affinity hides. A `load` from
-/// either the CLI or `[tool.rstest] dist` enables it (by design, a CLI
-/// `loadfile` does not override a config `load`).
-pub(super) fn lazy_should_steal(cli_dist: Option<&str>, settings_dist: Option<&str>) -> bool {
-    cli_dist == Some("load") || settings_dist == Some("load")
+/// Which files lazy collection may split across workers. An EXPLICIT `--dist
+/// load` splits any file; an explicit `loadfile` keeps strict file affinity,
+/// since stealing exposes the cross-file / in-file order dependence affinity
+/// hides; the default splits only a file over the fair share, which would
+/// otherwise set the run's wall time alone. A `load` from either the CLI or
+/// `[tool.rstest] dist` wins (by design, a CLI `loadfile` does not override a
+/// config `load`).
+pub(super) fn lazy_steal(cli_dist: Option<&str>, settings_dist: Option<&str>) -> Steal {
+    let either = |d: &str| cli_dist == Some(d) || settings_dist == Some(d);
+    if either("load") {
+        Steal::All
+    } else if either("loadfile") {
+        Steal::None
+    } else {
+        Steal::OverShare
+    }
 }

@@ -77,6 +77,22 @@ between 0.x releases and are listed here.
   in teardown (a hang under `--timeout`) no longer reports that test's
   passed call phase: the test shows as the crash.
 
+### Behavior changes
+
+- **Lazy collection splits a file that would hold up the run.** A file whose
+  cached time (plus the per-test cost the cache doesn't time) is more than a
+  second over an even per-worker share no longer runs whole on one worker:
+  once no files are left to hand out, an idle worker takes half the rest of
+  its tests and collects that file again. Every other file still runs whole,
+  in file order. One 4s file among twelve small ones at `-n 4`: 4.4s to
+  2.4s. Part of a split file now runs alongside the rest on another worker,
+  and its module fixtures are set up once more there, so a file whose tests
+  depend on running in order can fail; `--dist loadfile` keeps every file
+  whole. aiohttp at `-n 8` under `--collect lazy`: 158s to 81s. Automatic
+  collection still keeps full collection for a suite with such a file: the
+  split still loses to it (aiohttp: 67s). See
+  [Lazy collection](docs/concepts/lazy-collection.md#when-it-doesnt).
+
 ## 0.14.0 (2026-12-11)
 
 ### Features

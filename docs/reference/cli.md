@@ -342,10 +342,10 @@ With no recorded durations yet it runs everything (and records them). Needs
 Collection strategy. `full`: every worker collects the whole suite
 (identical sessions, hash-verified). `lazy`: each test file is collected
 once, on one worker, on demand. Lazy wins on narrow `-k`/`-m` selections of
-large suites; a full run of a suite with a few giant files prefers `full`, or
-`lazy` with an explicit `--dist load` (flag or config), which enables
-work-stealing (the implicit default keeps strict file affinity). Semantics and
-the compatibility trade: [Lazy collection](../concepts/lazy-collection.md).
+large suites; a full run of a suite with a few giant files prefers `full`.
+Lazy splits a file over an even per-worker share across workers by default
+and keeps every other file whole; `--dist load` (flag or config) splits any
+file, `--dist loadfile` none. Semantics and the compatibility trade: [Lazy collection](../concepts/lazy-collection.md).
 Config `[tool.rstest] collect`.
 
 An explicit `--collect lazy` accepts only `--dist load` and `loadfile`;
