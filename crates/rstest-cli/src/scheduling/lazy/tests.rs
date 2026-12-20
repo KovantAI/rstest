@@ -1,5 +1,5 @@
 use super::{file_batch, order_files, wants_files};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 fn queue(n: usize) -> VecDeque<String> {
@@ -171,8 +171,61 @@ fn order_files_strips_a_cwd_spelled_differently_from_the_walk() {
     }
     let files = vec![real.join("test_a.py"), real.join("test_b.py")];
     let cache = HashMap::from([("test_b.py::t".to_string(), 5.0)]);
-    let (ordered, weights) = order_files(files, &cache, &alias, &alias, 1);
+    let (ordered, weights, _) = order_files(files, &cache, &alias, &alias, 1);
     std::fs::remove_dir_all(&base).unwrap();
     assert_eq!(ordered, vec!["test_b.py", "test_a.py"]);
     assert_eq!(weights.get("test_b.py"), Some(&5.0));
+}
+
+#[test]
+fn order_files_marks_only_files_well_over_the_fair_share() {
+    // 8 + 3 + 1 + 0.4 = 12.4s over 4 workers: share 3.1s. test_big is 4.9s
+    // over it (split); test_mid at 3.0s is under (kept whole); nothing at
+    // all is over by less than a second, however small the suite.
+    let cwd = Path::new("/proj");
+    let files: Vec<PathBuf> = ["sub/test_big.py", "test_mid.py", "test_a.py", "test_b.py"]
+        .iter()
+        .map(|n| cwd.join(n))
+        .collect();
+    let cache = HashMap::from([
+        ("sub/test_big.py::t[0]".to_string(), 4.0),
+        ("sub/test_big.py::t[1]".to_string(), 4.0),
+        ("test_mid.py::t".to_string(), 3.0),
+        ("test_a.py::t".to_string(), 1.0),
+        ("test_b.py::t".to_string(), 0.4),
+    ]);
+    let (_, _, over) = order_files(files.clone(), &cache, cwd, cwd, 4);
+    assert_eq!(over, HashSet::from(["sub/test_big.py".to_string()]));
+    // One worker: the share is the whole suite, nothing is over it.
+    assert!(order_files(files.clone(), &cache, cwd, cwd, 1).2.is_empty());
+    // Keyed like the nodeids workers collect: relative to the rootdir
+    // (`/proj/sub` here), not the cwd.
+    let (_, _, over) = order_files(files, &rootdir_keyed(&cache), cwd, &cwd.join("sub"), 4);
+    assert_eq!(over, HashSet::from(["test_big.py".to_string()]));
+}
+
+fn rootdir_keyed(cache: &HashMap<String, f64>) -> HashMap<String, f64> {
+    cache
+        .iter()
+        .filter_map(|(k, &v)| Some((k.strip_prefix("sub/")?.to_string(), v)))
+        .collect()
+}
+
+#[test]
+fn order_files_never_splits_a_file_long_only_by_its_test_count() {
+    // packaging's shape: one file of many sub-millisecond tests records
+    // ~0s of call time. It is collection-bound, so splitting it would only
+    // make each thief collect it again: not over-share.
+    let cwd = Path::new("/proj");
+    let files: Vec<PathBuf> = ["test_version.py", "test_a.py", "test_b.py"]
+        .iter()
+        .map(|n| cwd.join(n))
+        .collect();
+    let mut cache: HashMap<String, f64> = (0..20_000)
+        .map(|i| (format!("test_version.py::t[{i}]"), 0.0))
+        .collect();
+    cache.insert("test_a.py::t".into(), 0.3);
+    cache.insert("test_b.py::t".into(), 0.3);
+    let (_, _, over) = order_files(files, &cache, cwd, cwd, 4);
+    assert!(over.is_empty(), "{over:?}");
 }
