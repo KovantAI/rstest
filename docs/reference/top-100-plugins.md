@@ -53,7 +53,7 @@ plugin's category, not yet runtime-verified.
 | 23 | pytest-icdiff | 9.7M | ➖ N/A | V | Assertion-diff repr; side-by-side diff reaches worker failure output (e2e gate). |
 | 24 | pytest-playwright | 9.6M | ✅ Works | V | Per-worker browser context; `page` fixture works under the pool (e2e `plugin-services` gate). Its `--output DIR` reaches the plugin unless DIR is one of rstest's `--output` style names (then use `-- --output DIR`; see [shadowed flags](cli.md#shadowed-flags)). |
 | 25 | pytest-homeassistant-custom-component | 9.4M | ✅ Works | V | Fixture bundle; per-worker `hass` fixture works under the pool (e2e `plugin-services` gate). |
-| 26 | pytest-dependency | 8.9M | ⚠️ Caveat | V | Cross-test deps may span workers at `-n ≥ 2`; honored at `-n 0` (dependent skipped when dep fails: e2e gate), or use `--dist loadscope`. |
+| 26 | pytest-dependency | 8.9M | ✅ Works | V | The tests a `depends` entry links run as one chain on one worker, in collection order, under every `--dist` mode (e2e gate: cross-file, warm-cache and auto-lazy cases). Chain members are not rerun. An explicit `--collect lazy` can split a chain across files (it warns; auto-lazy stays off for such suites). |
 | 27 | pytest-sugar | 8.2M | 🔶 `-n 0` | V | Terminal-rendering; not painted at `-n ≥ 2` (rstest owns the terminal). Corpus-flagged as a benign silent/terminal case. |
 | 28 | allure-pytest | 8.1M | ✅ Works | V | Writes one result file per test to a results dir: one file per test across workers (e2e gate). |
 | 29 | pytest-custom-exit-code | 7.9M | ⚠️ Caveat | V | rstest computes the exit status from merged results; the plugin's per-worker exit hook is overridden: `--suppress-tests-failed-exit-code` cannot green a failing run (e2e gate). |
@@ -139,10 +139,10 @@ next verification tranche.
 
 ## Summary by verdict (ranks 1–50)
 
-- **✅ Works, 25:** the majority need nothing (asyncio, mock, hypothesis, env, httpx, django, repeat, socket, syrupy, base-url, randomly, playwright, homeassistant, allure, postgresql, recording, aiohttp, dotenv, subtests, httpserver, bdd, factoryboy, snapshot, retry, random-order).
+- **✅ Works, 26:** the majority need nothing (asyncio, mock, hypothesis, env, httpx, django, repeat, socket, syrupy, base-url, randomly, playwright, homeassistant, allure, postgresql, recording, aiohttp, dotenv, subtests, httpserver, bdd, factoryboy, snapshot, retry, random-order, dependency).
 - **🟦 Native, 6:** rstest has a first-class replacement (cov, timeout, rerunfailures, split, timeouts, github-actions-annotate).
 - **🔶 `-n 0`, 7:** terminal / benchmark / memory features want single-worker (benchmark, sugar, instafail, testmon, durations, memray, codspeed).
-- **⚠️ Caveat, 4:** works with a limit (dependency, custom-exit-code, order, ordering).
+- **⚠️ Caveat, 3:** works with a limit (custom-exit-code, order, ordering).
 - **🔴 Silent, 3:** report aggregators gated on the controller (json-ctrf, html, json-report); emit at `-n 0` or use a native artifact.
 - **➖ N/A, 5:** no parallel interaction (xdist neutralized, metadata, unordered, icdiff, check).
 

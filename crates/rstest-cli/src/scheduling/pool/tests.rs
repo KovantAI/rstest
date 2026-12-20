@@ -57,6 +57,8 @@ fn queue(len: u64, cursor: usize, slow_count: usize, groups: bool) -> Dispatch {
         fixture_groups: Vec::new(),
         failfast: None,
         partners: Default::default(),
+        units: Default::default(),
+        hidden: 0,
         cursor,
         group_ends: groups.then(|| vec![2, len as usize]),
         requeued: VecDeque::new(),
@@ -179,4 +181,43 @@ fn dist_group_key_by_mode() {
         "pkg/test_a.py"
     );
     assert_eq!(Dist::Load.group_key(id), id);
+}
+
+#[test]
+fn a_shard_keeps_a_dependency_chain_whole() {
+    let ids: Vec<String> = (0..40).map(|i| format!("t.py::t{i}")).collect();
+    let chains: HashMap<u64, u64> = [(3, 3), (30, 3)].into();
+    let shards: Vec<Vec<u64>> = (1..=4)
+        .map(|k| shard_partition(&ids, None, &chains, Dist::Load, &HashMap::new(), k, 4))
+        .collect();
+    let with_3 = shards.iter().position(|s| s.contains(&3)).unwrap();
+    assert!(shards[with_3].contains(&30), "{shards:?}");
+    assert_eq!(shards.iter().map(Vec::len).sum::<usize>(), 40);
+}
+
+#[test]
+fn incremental_reruns_a_whole_chain_when_one_member_changed() {
+    let ids: Vec<String> = ["a::base", "a::child", "a::other"]
+        .map(String::from)
+        .to_vec();
+    let chains: HashMap<u64, u64> = [(0, 0), (1, 0)].into();
+    // base unchanged (skippable), child changed: base must run too.
+    let skip: HashSet<String> = ["a::base", "a::other"].map(String::from).into();
+    assert_eq!(
+        chain_rerun_ids(&ids, &chains, &skip),
+        ["a::base", "a::child"].map(String::from).into()
+    );
+    let all: HashSet<String> = ids.iter().cloned().collect();
+    assert!(chain_rerun_ids(&ids, &chains, &all).is_empty());
+}
+
+#[test]
+fn a_budget_keeps_a_whole_chain() {
+    let chains: HashMap<u64, u64> = [(2, 2), (7, 2), (9, 9), (11, 9)].into();
+    let mut keep: HashSet<u64> = [7, 1].into();
+    close_chains(&mut keep, &chains, |_| true);
+    assert_eq!(keep, [1, 2, 7].into());
+    let mut keep: HashSet<u64> = [7].into();
+    close_chains(&mut keep, &chains, |i| i != 2);
+    assert_eq!(keep, [7].into());
 }

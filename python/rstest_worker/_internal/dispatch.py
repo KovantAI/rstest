@@ -13,6 +13,7 @@ import pytest
 if TYPE_CHECKING:
     # Annotations only: the TypedDict schema costs ~2ms to import.
     from rstest_worker._internal import messages as m
+from rstest_worker._internal import depchains
 from rstest_worker._internal.retry import flaky_reruns
 from rstest_worker._internal.stream import StreamPlugin
 
@@ -361,6 +362,9 @@ class ItemDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
                 payload["flaky"] = flaky
             if groups:
                 payload["groups"] = groups
+            linked = depchains.chains(session.items, session.config)
+            if linked:
+                payload["chains"] = linked
         self._conn.send("collection_done", payload)
 
     def pytest_runtestloop(self, session):

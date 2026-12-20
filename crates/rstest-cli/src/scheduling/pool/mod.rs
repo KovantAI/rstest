@@ -531,6 +531,7 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                 cache_dir: cd,
                 flaky,
                 groups,
+                chains,
                 locations: _,
                 marks: _,
                 rootdir,
@@ -563,6 +564,11 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                 // Replay runs with reruns off, @mark.flaky included: a retried
                 // attempt would be requeued onto a dispatch queue replay never
                 // builds, silently dropping the failure being reproduced.
+                let chains: HashMap<u64, u64> = chains
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|(k, root)| Some((k.parse().ok()?, root)))
+                    .collect();
                 if dist != Dist::Each && pinned.is_none() {
                     if let Some(f) = flaky {
                         for (k, v) in f {
@@ -570,6 +576,23 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                                 retry.marked.insert(i, v);
                             }
                         }
+                    }
+                    // A pytest-dependency chain member is never rerun: the
+                    // retry could land on another worker, where the chain's
+                    // earlier outcomes are unknown, and skip instead of
+                    // reporting the failure.
+                    for &i in chains.keys() {
+                        retry.marked.insert(i, 0);
+                    }
+                }
+                // Under loadgroup a chain is one more xdist_group (a member's
+                // own group wins).
+                let mut groups = groups;
+                if dist == Dist::Loadgroup && !chains.is_empty() {
+                    let g = groups.get_or_insert_with(HashMap::new);
+                    for (&i, &root) in &chains {
+                        g.entry(i.to_string())
+                            .or_insert_with(|| format!("\u{0}dependency-{root}"));
                     }
                 }
                 match &reference {
@@ -606,6 +629,9 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                         }
                     }
                 }
+                if let Some(ids) = &ids {
+                    note_cross_file_chains(ids, &chains);
+                }
                 if let Some(ids) = ids {
                     // The auto-quarantine cap is a share of the tests this run
                     // reports: the collected suite, or a shard's bucket below.
@@ -619,6 +645,7 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                         let keep = select_keep(
                             &ids,
                             groups.as_ref(),
+                            &chains,
                             dist,
                             shard,
                             skip_ids,
@@ -647,6 +674,7 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                             order,
                             shuffle,
                             keep.as_ref(),
+                            &chains,
                         );
                         if mode == crate::reporting::progress::Mode::Verbose {
                             if let Some(l) = dispatch.as_ref().and_then(|d| d.failfast) {
@@ -877,6 +905,8 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                 fixture_groups: Vec::new(),
                 failfast: None,
                 partners: Default::default(),
+                units: Default::default(),
+                hidden: 0,
                 cursor: 0,
                 group_ends: None,
                 requeued: VecDeque::new(),
@@ -1029,6 +1059,7 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
 fn select_keep(
     ids: &[String],
     groups: Option<&HashMap<String, String>>,
+    chains: &HashMap<u64, u64>,
     dist: Dist,
     shard: Option<(usize, usize)>,
     skip_ids: &HashSet<String>,
@@ -1046,7 +1077,7 @@ fn select_keep(
     // the rest. Under an affinity dist mode we partition at
     // group granularity so a group is never split (its contract).
     let keep = shard.map(|(k, total)| {
-        let idx = shard_partition(ids, groups, dist, duration_cache, k, total);
+        let idx = shard_partition(ids, groups, chains, dist, duration_cache, k, total);
         sink.warn(&format!(
             "rstest: shard {k}/{total} -> {} of {} test(s)",
             idx.len(),
@@ -1063,6 +1094,16 @@ fn select_keep(
     let keep = if skip_ids.is_empty() {
         keep
     } else {
+        // A chain runs whole or not at all: one changed member reruns the
+        // tests it depends on, which pytest-dependency needs in this session.
+        let unskip = chain_rerun_ids(ids, chains, skip_ids);
+        let narrowed: HashSet<String>;
+        let skip_ids = if unskip.is_empty() {
+            skip_ids
+        } else {
+            narrowed = skip_ids.difference(&unskip).cloned().collect();
+            &narrowed
+        };
         let (run_idx, mut cached, skipped_positions) = partition_skip(ids, keep.as_ref(), skip_ids);
         if !cached.is_empty() {
             // Count skipped POSITIONS, not deduped nodeids: a
@@ -1092,7 +1133,7 @@ fn select_keep(
             let cost = budget_costs(ids, duration_cache, b);
             let spent = pr.spawn_start.elapsed().as_secs_f64();
             let in_keep = |i: u64| keep.as_ref().is_none_or(|k| k.contains(&i));
-            let pick = crate::scheduling::durations::budget_select(
+            let mut pick = crate::scheduling::durations::budget_select(
                 ids,
                 &cost,
                 scope_costs,
@@ -1102,6 +1143,7 @@ fn select_keep(
                 workers,
                 in_keep,
             );
+            close_chains(&mut pick.keep, chains, in_keep);
             sink.warn(&budget_summary(b, &pick, spent, workers));
             pr.run.budget_skipped = (0..ids.len() as u64)
                 .filter(|&i| in_keep(i) && !pick.keep.contains(&i))
@@ -1364,6 +1406,7 @@ fn kick_idle_for_requeued(
 fn shard_partition(
     ids: &[String],
     groups: Option<&HashMap<String, String>>,
+    chains: &HashMap<u64, u64>,
     dist: Dist,
     duration_cache: &HashMap<String, f64>,
     k: usize,
@@ -1371,10 +1414,12 @@ fn shard_partition(
 ) -> Vec<u64> {
     match dist {
         Dist::Loadfile | Dist::Loadscope => {
-            let keys: Vec<Option<String>> = ids
-                .iter()
-                .map(|id| Some(dist.group_key(id).to_string()))
-                .collect();
+            let keys: Vec<Option<String>> = dispatch::affinity_keys(ids, chains, |i| {
+                dist.group_key(&ids[i as usize]).to_string()
+            })
+            .into_iter()
+            .map(Some)
+            .collect();
             crate::scheduling::shard::shard_groups(ids, &keys, duration_cache, k, total)
         }
         Dist::Loadgroup => {
@@ -1383,9 +1428,77 @@ fn shard_partition(
                 .collect();
             crate::scheduling::shard::shard_groups(ids, &keys, duration_cache, k, total)
         }
-        // Load has no affinity: per-test split is fine.
+        // Load: per test, except that a pytest-dependency chain stays in
+        // one shard.
+        _ if !chains.is_empty() => {
+            let keys: Vec<Option<String>> = (0..ids.len() as u64)
+                .map(|i| chains.get(&i).map(|r| r.to_string()))
+                .collect();
+            crate::scheduling::shard::shard_groups(ids, &keys, duration_cache, k, total)
+        }
         _ => crate::scheduling::shard::shard_indices(ids, duration_cache, k, total),
     }
+}
+
+/// Cache file: whether the last full collection found a pytest-dependency
+/// chain across files (`cross`) or not (`none`). Lazy collection batches one
+/// file at a time and would split such a chain, so auto-lazy reads this.
+pub(crate) const CROSS_FILE_CHAINS: &str = "dependency-chains";
+
+/// Records [`CROSS_FILE_CHAINS`] from this full collection's chains (a write
+/// only when the verdict changes).
+fn note_cross_file_chains(ids: &[String], chains: &HashMap<u64, u64>) {
+    let file = |i: u64| ids[i as usize].split("::").next().unwrap_or_default();
+    let cross = chains.iter().any(|(&i, &root)| file(i) != file(root));
+    record_chain_verdict(cross);
+}
+
+pub(crate) fn record_chain_verdict(cross: bool) {
+    let verdict = if cross { "cross" } else { "none" };
+    let marker = crate::cache::file(CROSS_FILE_CHAINS);
+    if std::fs::read_to_string(&marker).ok().as_deref() != Some(verdict) {
+        let _ = crate::cache::write_atomic(&marker, verdict.as_bytes());
+    }
+}
+
+/// Nodeids `--incremental` must run after all: every member of a chain that
+/// has a member it doesn't skip.
+fn chain_rerun_ids(
+    ids: &[String],
+    chains: &HashMap<u64, u64>,
+    skip_ids: &HashSet<String>,
+) -> HashSet<String> {
+    let id = |i: u64| &ids[i as usize];
+    let runs: HashSet<u64> = chains
+        .iter()
+        .filter(|(&i, _)| !skip_ids.contains(id(i)))
+        .map(|(_, &root)| root)
+        .collect();
+    chains
+        .iter()
+        .filter(|(_, root)| runs.contains(root))
+        .map(|(&i, _)| id(i).clone())
+        .collect()
+}
+
+/// `--budget`: a chain with a member in `keep` keeps all its members that
+/// `allowed` lets through (a dependent without its dependency only skips).
+fn close_chains(
+    keep: &mut HashSet<u64>,
+    chains: &HashMap<u64, u64>,
+    allowed: impl Fn(u64) -> bool,
+) {
+    let roots: HashSet<u64> = chains
+        .iter()
+        .filter(|(i, _)| keep.contains(i))
+        .map(|(_, &root)| root)
+        .collect();
+    keep.extend(
+        chains
+            .iter()
+            .filter(|&(&i, root)| roots.contains(root) && allowed(i))
+            .map(|(&i, _)| i),
+    );
 }
 
 /// `--budget`: each test's known cost, its cached time (call plus own setup)

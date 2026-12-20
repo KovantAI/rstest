@@ -38,6 +38,7 @@ fn collection_done(
         cache_dir: None,
         flaky: None,
         groups: None,
+        chains: None,
         rootdir,
         args_source: None,
         root_args: None,

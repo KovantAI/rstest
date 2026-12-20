@@ -79,6 +79,20 @@ between 0.x releases and are listed here.
   in teardown (a hang under `--timeout`) no longer reports that test's
   passed call phase: the test shows as the crash.
 
+### Fixes
+
+- **pytest-dependency works under the pool.** It keeps each test's outcome
+  in the process that ran it, so a dependent on another worker than its
+  dependency was skipped although the dependency passed: always for a
+  cross-file `scope="session"` dependency, and from the second run on for a
+  dependent slow enough that the duration cache sent it out first. The run
+  stayed green. Now the tests a `depends` entry links form a chain that runs
+  on one worker, in collection order, under every `--dist` mode, `--shard`,
+  `--incremental` and `--budget`. Chain members are not rerun (a retry on
+  another worker would skip instead of failing). Auto-lazy collection stays
+  off for a suite with a chain across files, and an explicit `--collect lazy`
+  warns about it.
+
 ## 0.14.0 (2026-12-11)
 
 ### Features

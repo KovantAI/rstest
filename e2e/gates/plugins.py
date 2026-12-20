@@ -1196,11 +1196,13 @@ def gate_pytest_bdd(g, args, binary):
 
 
 def gate_pytest_dependency(g, args, binary):
-    print("== pytest-dependency (honored at -n 0; cross-worker caveat) ==")
-    # Cross-test dependencies resolve within a single session: at -n 0 a failed
-    # dependency skips its dependents. At -n >= 2 dependents may land on another
-    # worker and not see the result — use -n 0 or --dist loadscope (the ⚠️ #26
-    # caveat). Assert the -n 0 semantics and that the pool run still completes.
+    print("== pytest-dependency (chains kept on one worker, in order) ==")
+    # pytest-dependency keeps outcomes per process: a dependent on another
+    # worker than its dependency used to skip although the dependency passed.
+    # Two repros that skipped on every run before chains were pinned: a
+    # cross-file session-scope dependency (cold and warm), and a same-file
+    # dependent slow enough (> 1s) that the warm duration cache sent it out
+    # first, on its own worker.
     gd = _plugin_gate(binary, args, "-dependency", ["pytest-dependency"])
     gd.write(
         "dp/test_dp.py",
@@ -1217,7 +1219,65 @@ def gate_pytest_dependency(g, args, binary):
         r.stdout[-300:],
     )
     r = gd.run("dp", "-n", "2")
-    check("dependency: pool run completes (no crash)", "failed" in r.stdout, r.stdout[-300:])
+    check(
+        "dependency: a failed dependency still skips its dependent (-n 2)",
+        "1 failed, 1 skipped" in r.stdout,
+        r.stdout[-300:],
+    )
+    mids = "".join(f"def test_mid{i}():\n    pass\n" for i in range(20))
+    gd.write(
+        "dc/test_a.py",
+        "import pytest, time\n"
+        "@pytest.mark.dependency()\n"
+        "def test_base():\n    pass\n" + mids + "@pytest.mark.dependency(depends=['test_base'])\n"
+        "def test_child():\n    time.sleep(1.1)\n",
+    )
+    gd.write(
+        "dc/test_b.py",
+        "import pytest\n"
+        "@pytest.mark.dependency(depends=['dc/test_a.py::test_base'], scope='session')\n"
+        "def test_cross():\n    pass\n",
+    )
+    gd.write(
+        "dc/test_filler.py",
+        "".join(f"def test_f{i}():\n    pass\n" for i in range(60)),
+    )
+    for run in ("cold", "warm", "warm again"):
+        r = gd.run("dc", "-n", "4", "-rs")
+        check(
+            f"dependency: chains pass under the pool, {run} (-n 4)",
+            "83 passed" in r.stdout and "skipped" not in r.stdout,
+            r.stdout[-400:],
+        )
+    # Auto-lazy (a big warm suite) batches one file at a time; a cross-file
+    # chain keeps it on full collection. Run 1 is cold (full), runs 2-3 are
+    # where auto-lazy used to kick in and split the chain.
+    gd.write(
+        "al/test_a.py",
+        "import pytest\n@pytest.mark.dependency()\ndef test_base():\n    pass\n",
+    )
+    gd.write(
+        "al/test_z.py",
+        "import pytest\n"
+        "@pytest.mark.dependency(depends=['al/test_a.py::test_base'], scope='session')\n"
+        "def test_cross():\n    pass\n",
+    )
+    for f in range(50):
+        gd.write(f"al/test_f{f}.py", "".join(f"def test_{i}():\n    pass\n" for i in range(50)))
+    for run in ("cold", "warm", "warm again"):
+        r = gd.run("al", "-n", "8", "-rs")
+        check(
+            f"dependency: a cross-file chain keeps auto-lazy off, {run} (-n 8)",
+            "2502 passed" in r.stdout and "skipped" not in r.stdout,
+            r.stdout[-400:],
+        )
+    for dist in ("loadfile", "loadscope", "loadgroup"):
+        r = gd.run("dc", "-n", "4", "-rs", "--dist", dist)
+        check(
+            f"dependency: chains pass under --dist {dist}",
+            "83 passed" in r.stdout and "skipped" not in r.stdout,
+            r.stdout[-400:],
+        )
 
 
 def gate_pytest_ordering(g, args, binary):
