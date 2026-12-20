@@ -459,8 +459,11 @@ fn terminal_report_frames_and_tails_every_overflowing_section() {
             ),
             "{out}"
         );
-    // Markdown has no caps on these: every group row is listed.
-    assert!(render_markdown(&r).contains("| `tests/g8.py` |"));
+    // Markdown cuts the same rows (it used to list every group).
+    let md = render_markdown(&r);
+    assert!(md.contains("| `tests/g7.py` |"), "{md}");
+    assert!(!md.contains("tests/g8.py"), "{md}");
+    assert!(md.contains("`tests/g7.py` |\n\n... and 1 more\n"), "{md}");
     // Nothing to say: the one-line notice, no frame.
     let (mut sink, cap) = Sink::captured();
     render(&mut sink, &report(0));
