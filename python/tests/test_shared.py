@@ -262,6 +262,18 @@ def test_unshareable_fixtures_fail(tmp_path, fixturedef, problem):
         plugin.pytest_fixture_setup(fixturedef, None)
 
 
+def test_django_db_setup_cannot_be_shared(tmp_path):
+    # Its effect is process-local: create_test_db points only the setting-up
+    # worker's connection at the test DB. Shared, every other worker would get
+    # its None value and keep the real database NAME, and run against it.
+    plugin = shared.SharedFixtures({"django_db_setup"}, tmp_path, "gw0")
+    fixturedef = _Def(lambda: None, argname="django_db_setup")
+    func = fixturedef.func
+    with pytest.raises(pytest.fail.Exception, match="real database"):
+        plugin.pytest_fixture_setup(fixturedef, None)
+    assert fixturedef.func is func
+
+
 def test_only_listed_fixtures_are_wrapped_and_only_once(tmp_path):
     plugin = shared.SharedFixtures({"stack"}, tmp_path, "gw0")
     other = _Def(lambda: 1, argname="other")

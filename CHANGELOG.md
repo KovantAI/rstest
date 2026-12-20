@@ -12,7 +12,9 @@ between 0.x releases and are listed here.
   that needs one sets it up; every other worker gets its (pickled) value, and
   it is torn down once, after the last worker using it. One docker-compose
   stack or broker per run instead of one per worker, for conftest and plugin
-  fixtures alike (pytest-docker, pytest-celery, pytest-docker-tools). See
+  fixtures alike (pytest-docker, pytest-celery, pytest-docker-tools).
+  `django_db_setup` is refused: sharing it would leave every worker but
+  one on the real database. See
   [Share one session fixture across workers](docs/guides/parallel-safety.md#share-one-session-fixture-across-workers).
 
 - **`rstest evaluate`: the adoption benchmark as one command.** Runs the
