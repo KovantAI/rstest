@@ -7,8 +7,8 @@ use super::dispatch::{
 };
 use super::incremental::{incremental_config, resolve_budget, warn_incremental_conflicts};
 use super::lazy::{
-    auto_lazy, collect_lazy, lazy_layout_fits, lazy_measured_slower, lazy_should_steal,
-    requests_doctests, DurationCache, AUTO_LAZY_MIN_TESTS,
+    auto_lazy, collect_lazy, lazy_layout_fits, lazy_measured_slower, lazy_steal, requests_doctests,
+    DurationCache, AUTO_LAZY_MIN_TESTS,
 };
 use super::workers::{
     cap_workers_by_files, cap_workers_by_time, names_existing_path, parse_numprocesses,
@@ -24,6 +24,7 @@ use crate::proto;
 use crate::remote;
 use crate::reporting::sink::Sink;
 use crate::reporting::{progress, report};
+use crate::scheduling::lazy::Steal;
 use crate::scheduling::pool;
 use clap::Parser;
 
@@ -1279,14 +1280,16 @@ fn network_guard_only_records_under_doctor() {
 }
 
 #[test]
-fn lazy_should_steal_only_on_explicit_load() {
-    assert!(lazy_should_steal(Some("load"), None));
-    assert!(lazy_should_steal(None, Some("load")));
-    // Default (no explicit load) keeps strict file affinity.
-    assert!(!lazy_should_steal(None, None));
-    assert!(!lazy_should_steal(Some("loadfile"), Some("loadscope")));
-    // Either source's `load` enables it; a CLI `loadfile` doesn't veto.
-    assert!(lazy_should_steal(Some("loadfile"), Some("load")));
+fn lazy_steal_all_on_load_none_on_loadfile_else_over_share() {
+    assert_eq!(lazy_steal(Some("load"), None), Steal::All);
+    assert_eq!(lazy_steal(None, Some("load")), Steal::All);
+    // Default (no --dist): split only a file over the fair share.
+    assert_eq!(lazy_steal(None, None), Steal::OverShare);
+    // Explicit loadfile from either source keeps strict file affinity.
+    assert_eq!(lazy_steal(Some("loadfile"), Some("loadscope")), Steal::None);
+    assert_eq!(lazy_steal(None, Some("loadfile")), Steal::None);
+    // Either source's `load` wins; a CLI `loadfile` doesn't veto.
+    assert_eq!(lazy_steal(Some("loadfile"), Some("load")), Steal::All);
 }
 
 #[test]

@@ -1,24 +1,18 @@
 ---
 name: rstest-triage
 description: >-
-  Debug and triage test failures on a suite that already runs on rstest: a CI
-  run went red but the tests pass locally, a test fails only in parallel or only
-  after some other test, a flaky test keeps coming back, a worker crashed or
-  hung, or the team needs a policy for known-flaky tests. Drives rstest's
-  diagnostic commands (`rstest replay` to re-run a CI schedule locally from its
-  journal, `rstest bisect` to find the polluting test, `rstest audit` to sweep
-  for parallel-only failures, `rstest explain` for one test's history,
-  `rstest flaky` for the suite's ranked flaky tests, `rstest since-green` for
-  what changed since the last green run) and the
-  flaky-test controls (`--reruns`, `--reruns-only-known-flaky`, `--quarantine`,
-  `--auto-quarantine`, `--shuffle`). Use it whenever the user has an rstest
-  failure to explain or fix, mentions a replay journal, `latest.json`, a
-  polluter, order dependence, `flakes.json`, quarantine, asks why a test was
-  quarantined or why a failing test didn't fail the run, asks why CI broke
-  when their diff can't explain it, or asks "why does
-  this only fail on CI / in parallel", even if they don't name the command. Not for first-time migration
-  from pytest or for speed tuning (use migrate-to-rstest), and not for plain
-  test failures that also fail under ordinary pytest.
+  Triage test failures on a suite that already runs on rstest: CI
+  went red but tests pass locally, a test fails only in parallel or only after
+  another test (polluter, order dependence), a flake keeps coming back, a run
+  hangs or a worker crashes, CI broke with nothing in the diff to explain it,
+  or the team needs a flaky-test policy (reruns, quarantine, auto-quarantine,
+  flakes.json). Drives rstest replay, bisect, audit, explain, flaky and
+  since-green. Use whenever the user has an rstest failure to explain or fix,
+  mentions a replay journal or latest.json, or asks why a test was
+  quarantined, why a failing test didn't fail the run, or why it only fails on
+  CI or in parallel, even without naming a command. Not for first-time
+  migration from pytest or speed tuning (use migrate-to-rstest), or a test
+  that also fails on its own under plain pytest.
 ---
 
 # Triage rstest failures

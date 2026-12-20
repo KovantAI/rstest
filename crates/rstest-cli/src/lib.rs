@@ -57,6 +57,10 @@ pub fn run() -> Result<i32> {
     let (own_args, args) = cli::split_argv();
     let mut cli = Cli::parse_from(&own_args);
     cli.accept_xdist_spellings();
+    if cli.help_json {
+        cli::print_flags_json();
+        return Ok(0);
+    }
     // Clear what killed runs left in the temp dir, on a thread: listing a temp
     // dir of thousands of entries costs ~15ms. Joined on return, so a run still
     // leaves it swept. Then hold this run's folder until return (subcommands

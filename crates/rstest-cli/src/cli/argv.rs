@@ -276,6 +276,7 @@ pub(super) const BOOL_FLAGS: &[&str] = &[
     "--cache-push",
     "--require-baseline",
     "--changed-strict",
+    "--help-json",
     "-h",
     "--help",
     "-V",

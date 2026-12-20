@@ -883,3 +883,83 @@ fn split_owns_doctor_fail_on() {
     );
     assert_eq!(session, v(&["tests/"]));
 }
+
+#[test]
+fn help_json_matches_the_split_tables() {
+    // `--help-json` is what tools filter subcommand args with, so its arity
+    // must agree with how rstest itself splits argv.
+    let doc = flags_doc();
+    assert!(!doc.flags.is_empty());
+    for f in &doc.flags {
+        let spellings = [&f.long, &f.short].into_iter().flatten().chain(&f.aliases);
+        for tok in spellings {
+            let want = if BOOL_FLAGS.contains(&tok.as_str()) {
+                Value::None
+            } else if OPT_FLAGS.contains(&tok.as_str()) {
+                Value::Optional
+            } else {
+                assert!(VALUE_FLAGS.contains(&tok.as_str()), "{tok} in no table");
+                Value::Required
+            };
+            assert_eq!(f.value, want, "{tok}");
+        }
+    }
+    let flag = |l: &str| {
+        doc.flags
+            .iter()
+            .find(|f| f.long.as_deref() == Some(l))
+            .unwrap()
+    };
+    // Run flags are refused after a subcommand; paired/shared ones aren't.
+    assert_eq!(flag("--numprocesses").short.as_deref(), Some("-n"));
+    assert!(!flag("--numprocesses").global);
+    assert!(flag("--python").global);
+    assert!(flag("--help-json").long.is_some());
+    assert_eq!(flag("--junitxml").aliases, ["--junit-xml"]);
+    let compact = doc
+        .subcommands
+        .iter()
+        .find(|s| s.name == "cache-compact")
+        .unwrap();
+    let names: Vec<_> = compact
+        .flags
+        .iter()
+        .filter_map(|f| f.long.as_deref())
+        .collect();
+    assert!(names.contains(&"--keep-last") && names.contains(&"--python"));
+    assert!(!names.contains(&"--numprocesses"));
+}
+
+#[test]
+fn help_json_is_routed_to_clap() {
+    let (own, session) = split_args(v(&["--help-json"]));
+    assert!(session.is_empty());
+    assert!(Cli::try_parse_from(own).unwrap().help_json);
+}
+
+#[test]
+fn help_json_subcommand_lists_are_what_clap_accepts() {
+    // A tool drops a top-level flag missing from the subcommand's list, so
+    // each list must be exactly what parses after that subcommand.
+    let doc = flags_doc();
+    for sub in &doc.subcommands {
+        for f in &doc.flags {
+            let listed = sub
+                .flags
+                .iter()
+                .any(|g| g.long == f.long && g.short == f.short);
+            let spellings = [&f.long, &f.short].into_iter().flatten().chain(&f.aliases);
+            for tok in spellings {
+                let mut argv = vec![sub.name.clone(), tok.clone()];
+                if f.value == Value::Required {
+                    // `--output` with a non-style value is a plugin's, forwarded.
+                    argv.push(if tok == "--output" { "dots" } else { "1" }.into());
+                }
+                let (own, _) = split_args(argv);
+                let unknown = Cli::try_parse_from(own)
+                    .is_err_and(|e| e.kind() == clap::error::ErrorKind::UnknownArgument);
+                assert_eq!(!unknown, listed, "{} {tok}", sub.name);
+            }
+        }
+    }
+}

@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, Subcommand};
 
 mod argv;
+mod flags_json;
 
 pub(crate) use argv::*;
+pub(crate) use flags_json::*;
 
 /// Run-less subcommands: modes that do their own thing and exit without the
 /// normal run pipeline. Selected by a leading token (`rstest verify-vendor`),
@@ -592,6 +594,12 @@ pub struct Cli {
     /// (fifo). Works in every run mode; human output is unaffected.
     #[arg(long = "stream-json", value_name = "FILE")]
     pub(crate) stream_json: Option<PathBuf>,
+
+    /// Print rstest's own flags as JSON (names, whether each takes a value,
+    /// whether it is accepted after a subcommand) and exit, for tools that
+    /// must tell rstest's flags apart from the pytest options it forwards.
+    #[arg(long = "help-json")]
+    pub(crate) help_json: bool,
 
     /// Not a flag: set by `--watch` after its first cycle, so each later cycle
     /// appends to the `--stream-json` FILE instead of truncating it.

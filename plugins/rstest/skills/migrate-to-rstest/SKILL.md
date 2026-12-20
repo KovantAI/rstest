@@ -1,24 +1,19 @@
 ---
 name: migrate-to-rstest
 description: >-
-  Adopt and tune rstest, the fast, parallel, pytest-compatible Python test
-  runner. Two jobs: (1) MIGRATE/READINESS: switch a suite or its CI from pytest
-  to rstest, check if it's parallel-safe, or fix what blocks the first parallel
+  Migrate a pytest suite to rstest or make a slow test suite faster.
+  Use whenever the user wants to run pytest tests in parallel or across
+  workers, switch a suite or its CI from pytest or pytest-xdist to rstest,
+  check whether a suite is parallel-safe or fix what blocks the first parallel
   run ("-n auto fails but plain pytest passes", "workers collected different
-  test sets", shared state, leaked globals, fixed ports); (2) SPEED:
-  make a slow suite faster by finding the slowest tests/files, the tests that
-  cap parallelism, wait-bound (sleep/timeout) tests, and expensive fixtures. Trigger
-  whenever the user wants to adopt, configure or speed up rstest, OR (even
-  without "rstest") wants to
-  run pytest tests in parallel / across workers, asks if their suite is
-  parallel-safe or "rstest-ready", wants to make a slow test suite faster / cut
-  CI test time, or asks which tests are slowest or where test time goes. This is
-  a multi-step workflow with real judgment calls; use it rather than ad-hoc
-  running a command. Do NOT use for ordinary single-process pytest work
-  (writing/running tests, converting unittest, fixing fixtures/conftest,
-  version-upgrade breakage, mutation/test-quality), for making application
-  code thread-safe, or for triaging a red CI run or flaky test on a suite that
-  already runs on rstest (use rstest-triage).
+  test sets", shared state, fixed ports), set up rstest config, CI or
+  sharding, or find where test time goes (slowest tests and files, wait-bound
+  tests, the test that caps parallelism, expensive fixtures), even if they
+  never say "rstest". A multi-step workflow with judgment calls; use it rather
+  than running one command ad hoc. Not for failures on a suite already on
+  rstest (use rstest-triage), ordinary single-process pytest work (writing
+  tests, fixtures, unittest conversion, upgrade breakage, coverage, test
+  quality), making application code thread-safe, or non-Python tests.
 ---
 
 # Adopt & tune rstest
@@ -122,7 +117,9 @@ may need the upgrade steps in `docs/guides/upgrade-to-pytest9.md`.
    versioned report). It runs the suite once and reports, from data it already
    has: **slowest files**, **wait-bound** tests (wall ≫ cpu: sleeping/waiting),
    the **parallel floor** (the longest test caps any worker count), and
-   **fixture hotspots** (setup time, with scope advice).
+   **fixture hotspots** (setup time, with scope advice). If the rstest MCP
+   server is connected, its `run` tool with `doctor: true` returns the same
+   analysis as JSON.
 2. **Act per finding** using `references/doctor-playbook.md`. The biggest wins
    are almost always wait-bound tests (mock the clock / shrink timeouts) and the
    parallel-floor gate test (split it). Tuning `-n`/`--dist`/`collect`/

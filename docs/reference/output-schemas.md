@@ -104,6 +104,14 @@ snapshot's prose walkthrough and examples, see [Shape](report-json.md#shape).
     --8<-- "docs/reference/schemas/since-green.schema.json"
     ```
 
+--8<-- "docs/reference/schemas/flags.md"
+
+??? note "Flags: full JSON Schema (draft-07)"
+
+    ```json
+    --8<-- "docs/reference/schemas/flags.schema.json"
+    ```
+
 --8<-- "docs/reference/schemas/flake-log.md"
 
 ??? note "Flake log: full JSON Schema (draft-07)"
