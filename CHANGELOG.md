@@ -81,6 +81,12 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **A session error no longer stops a `--collect lazy` run.** An error that
+  escapes a worker's pytest session (a warning raised at unconfigure under
+  `filterwarnings = error`, such as a leaked socket's `ResourceWarning`) was
+  taken for a collection error: the run exited 2 instead of 1. It now exits
+  1, as with full collection and pytest.
+
 - **pytest-benchmark measures under the pool.** `-n 2 --benchmark-only` failed
   with "Can't have both --benchmark-only and --benchmark-disable", and
   `--benchmark-json` / `--benchmark-autosave` wrote nothing at `-n ≥ 2`. With
