@@ -7,6 +7,14 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **`--help-json`: rstest's flags, machine-readable.** Prints every
+  rstest-owned flag as JSON (long and short form, whether it takes a value,
+  whether it is accepted after a subcommand) plus, per subcommand, every
+  flag it accepts, then exits. Editor and CI integrations that pass user args on to a
+  subcommand can drop rstest's run flags (a usage error there) and keep the
+  pytest options, instead of hand-copying the flag list. See
+  [`--help-json`](docs/reference/cli.md#-help-json).
+
 - **One session fixture for the whole run.** List session fixtures in
   `[tool.rstest] shared-fixtures = ["docker_services"]` and the first worker
   that needs one sets it up; every other worker gets its (pickled) value, and

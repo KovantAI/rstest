@@ -1,0 +1,154 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "FlagsDoc",
+  "description": "rstest's own flag surface. Any other option is forwarded to pytest.",
+  "type": "object",
+  "properties": {
+    "flags": {
+      "description": "Top-level flags (used without a subcommand, or after one when\n`global`).",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Flag"
+      }
+    },
+    "meta": {
+      "description": "Envelope metadata.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Meta"
+        }
+      ]
+    },
+    "subcommands": {
+      "description": "Run-less subcommands.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Subcommand"
+      }
+    }
+  },
+  "required": [
+    "meta",
+    "flags",
+    "subcommands"
+  ],
+  "definitions": {
+    "Flag": {
+      "description": "One rstest-owned flag.",
+      "type": "object",
+      "properties": {
+        "aliases": {
+          "description": "Other spellings of the flag, with dashes (`--junit-xml` for\n`--junitxml`). Treat them like `long`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "global": {
+          "description": "Accepted after a subcommand token (`rstest audit --python X`). A\ntop-level flag that is not global is a usage error (exit 2) there.",
+          "type": "boolean"
+        },
+        "long": {
+          "description": "Long form with dashes (`--numprocesses`), if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "short": {
+          "description": "Short form with a dash (`-n`), if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "Whether and how the flag takes a value.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Value"
+            }
+          ]
+        }
+      },
+      "required": [
+        "long",
+        "short",
+        "aliases",
+        "value",
+        "global"
+      ]
+    },
+    "Meta": {
+      "description": "Envelope metadata.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Constant discriminator: always `\"flags\"`.",
+          "type": "string"
+        },
+        "rstest_version": {
+          "description": "The rstest version that wrote the document.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "Constant producer tag: always `\"rstest\"`.",
+          "type": "string"
+        },
+        "schema": {
+          "description": "Document schema version.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "runner",
+        "kind",
+        "schema",
+        "rstest_version"
+      ]
+    },
+    "Subcommand": {
+      "description": "A run-less subcommand and every flag it accepts.",
+      "type": "object",
+      "properties": {
+        "flags": {
+          "description": "Every rstest flag accepted after it: the global ones plus its own.\nA top-level flag missing here is a usage error after this subcommand;\nan option in neither list is pytest's and is forwarded.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Flag"
+          }
+        },
+        "name": {
+          "description": "The subcommand token (`audit`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "flags"
+      ]
+    },
+    "Value": {
+      "description": "Whether a flag takes a value.",
+      "oneOf": [
+        {
+          "description": "A switch: never takes a value (`--doctor`).",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "The next argv token or `=VALUE` (`--dist load`, `--dist=load`).",
+          "type": "string",
+          "const": "required"
+        },
+        {
+          "description": "Only `=VALUE`; a bare flag uses its default and never takes the next\ntoken (`--debug`, `--debug=5679`).",
+          "type": "string",
+          "const": "optional"
+        }
+      ]
+    }
+  }
+}
