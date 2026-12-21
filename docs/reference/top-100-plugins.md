@@ -45,7 +45,7 @@ plugin's category, not yet runtime-verified.
 | 16 | pytest-json-report | 15.0M | ✅ Works | V | Report aggregator, replayed controller-side at `-n ≥ 2`: every test, a crashed one as failed, a `--reruns` attempt as a rerun (e2e gate). |
 | 17 | pytest-benchmark | 14.2M | ⚠️ Caveat | V | With a measuring flag (`--benchmark-only`, `--benchmark-json`, `--benchmark-autosave`, ...) benchmark tests run alone on one worker after the parallel phase, so the numbers are real; the table prints on stderr. Without one it stays auto-disabled (target runs once). Caveat: `--benchmark-compare-fail` fails the run only at `-n 0`. e2e gate: JSON, autosave and `--benchmark-only` at `-n 2`, each benchmark after every plain test. |
 | 18 | pytest-socket | 13.9M | ✅ Works | V | Loads under the pool in the langchain and urllib3 corpus suites at `-n auto`; `--allow-hosts` fails a hidden call on every worker, alongside `--doctor` (e2e `pytest-socket` gate); `--disable-socket` is not exercised. The recommended way to fail the calls doctor's NETWORK ACCESS lists. |
-| 19 | syrupy | 13.4M | ✅ Works | V | Snapshot asserts are per-test; run `--snapshot-update` at `-n 0` to avoid same-file write races. Corpus: langchain (`libs/core`) + langgraph snapshot asserts at `-n auto`. |
+| 19 | syrupy | 13.4M | ✅ Works | V | Snapshot asserts are per-test; `--snapshot-update` runs in one process automatically (no same-file write races). Corpus: langchain (`libs/core`) + langgraph snapshot asserts at `-n auto`. |
 | 20 | pytest-unordered | 11.0M | ➖ N/A | V | Assertion helper; works under the pool (e2e gate). |
 | 21 | pytest-base-url | 10.2M | ✅ Works | V | Config/fixture only; `--base-url` reaches the fixture under the pool (e2e gate with one test, so one worker). |
 | 22 | pytest-randomly | 10.0M | ✅ Works | V | rstest synthesizes the `randomly_seed` the controller would inject (one run-level seed, all workers agree); vetted. Native `--shuffle` also available. |
@@ -75,7 +75,7 @@ plugin's category, not yet runtime-verified.
 | 46 | pytest-random-order | 2.8M | ✅ Works | V | rstest seeds the `workerinput["random_order_seed"]` its `pytest_configure` reads unconditionally: without it the plugin KeyError'd every `-n ≥ 2` run (a dead controller path, now closed; e2e gate). All workers share the seed; global execution order still follows rstest's duration-first dispatch, so use `-n 0` or native `--shuffle` for a strict end-to-end shuffle. |
 | 47 | pytest-factoryboy | 2.8M | ✅ Works | V | Fixture generation; registered factory fixture resolves on workers (e2e gate). |
 | 48 | pytest-ordering | 2.8M | ✅ Works | V | Same as pytest-order: the `@mark.run(order=N)` tests run as one chain on one worker, in order (e2e gate). |
-| 49 | pytest-snapshot | 2.6M | ✅ Works | V | Asserts parallel-safe; update at `-n 0`, assert under the pool (e2e gate). |
+| 49 | pytest-snapshot | 2.6M | ✅ Works | V | Asserts parallel-safe; `--snapshot-update` runs in one process automatically, asserts under the pool (e2e gate). |
 | 50 | pytest-retry | 2.6M | ✅ Works | V | [Each worker runs its own report server](../concepts/xdist-hooks.md#numprocesses-visibility), with or without pytest-xdist (e2e gate, langgraph corpus). Native reruns also available. |
 | 51 | pytest-docker | 2.4M | ⚠️ Caveat | i | Session docker-compose fixture → one stack **per worker**. Fine if the service is per-worker; for one stack per run list it in [`shared-fixtures`](../guides/parallel-safety.md#share-one-session-fixture-across-workers) (its value must pickle). |
 | 52 | pytest-vcr | 2.3M | ✅ Works | i | Per-test VCR cassette files; record/replay parallel-safe (same class as pytest-recording #32). |
@@ -97,12 +97,12 @@ plugin's category, not yet runtime-verified.
 | 68 | pytest-qt | 1.2M | ✅ Works | i | Per-worker Qt app / `qtbot` fixture (needs a display or xvfb, as under any runner). |
 | 69 | pytest-describe | 1.2M | ✅ Works | i | Generates items from `describe`/`it` blocks at collection; distribute normally. |
 | 70 | pytest-sftpserver | 1.1M | ✅ Works | i | Per-test SFTP server fixture on its own port (pytest-httpserver class #39). |
-| 71 | pytest-regressions | 1.0M | ✅ Works | i | Data-file regression asserts are parallel-safe; run `--force-regen` at `-n 0` to avoid same-file write races (snapshot class #49). |
-| 72 | pytest-deadfixtures | 1.0M | 🔶 `-n 0` | i | `--dead-fixtures` is a whole-suite static scan; single process. |
+| 71 | pytest-regressions | 1.0M | ✅ Works | i | Data-file regression asserts are parallel-safe; `--force-regen` runs in one process automatically (no same-file write races, snapshot class #49). |
+| 72 | pytest-deadfixtures | 1.0M | ✅ Works | V | `--dead-fixtures` is a whole-suite static scan; rstest runs it in one process with pytest's own output automatically (e2e gate). |
 | 73 | pytest-cases | 1.0M | ➖ N/A | i | Case collection/parametrization at collection time; no parallel hazard. |
 | 74 | pytest-reportportal | 1.0M | ⚠️ Caveat | i | Streams to a ReportPortal launch per worker; use one launch id (config) or `-n 0` to avoid N launches. |
 | 75 | pytest-ansible | 983K | ✅ Works | i | Per-test ansible host/inventory fixtures. |
-| 76 | pytest-find-dependencies | 983K | 🔶 `-n 0` | i | `--find-dependencies` reorders the whole suite to detect inter-test coupling; single process. |
+| 76 | pytest-find-dependencies | 983K | ✅ Works | i | `--find-dependencies` reorders the whole suite to detect inter-test coupling; rstest runs it in one process with pytest's own output automatically. |
 | 77 | pytest-watch | 946K | 🟦 Native | i | External rerun wrapper (`ptw`); rstest has native watch. |
 | 78 | pytest-azurepipelines | 858K | ✅ Works | V | Under Azure Pipelines (`TF_BUILD`) a pool run replays its reports controller-side, so the `##vso[results.publish` line and its NUnit file cover the whole suite (e2e gate). |
 | 79 | pytest-picked | 819K | 🟦 Native | i | Runs tests from git-changed files (selection = deselection); rstest has native changed-based selection. |
@@ -114,7 +114,7 @@ plugin's category, not yet runtime-verified.
 | 85 | pytest-harvest | 731K | 🔶 `-n 0` | i | Collects fixture/test results into a whole-session store; cross-worker aggregation needs `-n 0`. |
 | 86 | pytest-cache | 688K | ➖ N/A | i | Legacy backport of the now-core `cacheprovider`; inert alongside rstest's cache. |
 | 87 | pytest-doctestplus | 678K | ✅ Works | i | Enhanced doctests collected at collection time; rstest also has native `--doctest-modules`. |
-| 88 | pytest-mpl | 677K | ✅ Works | i | Per-test matplotlib image compare; generate baselines with `--mpl-generate-path` at `-n 0`. |
+| 88 | pytest-mpl | 677K | ✅ Works | i | Per-test matplotlib image compare; `--mpl-generate-path` / `--mpl-generate-hash-library` run in one process automatically. |
 | 89 | pytest-variables | 661K | ✅ Works | i | `--variables <file>` delivered to every worker as a fixture (pytest-base-url class #21). |
 | 90 | pytest-clarity | 651K | ➖ N/A | i | Assertion-diff prettifier; the diff reaches worker failure output (pytest-icdiff class #23). |
 | 91 | pytest-nunit | 629K | ✅ Works | V | NUnit XML at `-n ≥ 2`: one file with every test, replayed controller-side after the run (e2e gate). |
@@ -154,9 +154,9 @@ and owns the terminal and dispatch for the third.
 
 ## Summary by verdict (ranks 51–100)
 
-- **✅ Works, 29:** reportlog, md, nunit, azurepipelines, csv, vcr, flakefinder, datadir, testinfra, flask, freezegun, freezer, alembic, opentelemetry, qt, describe, sftpserver, regressions, ansible, anyio, race, doctestplus, mpl, variables, pylint, examples, mypy, subprocess, flake8.
+- **✅ Works, 31:** reportlog, md, nunit, azurepipelines, csv, vcr, flakefinder, datadir, testinfra, flask, deadfixtures, freezegun, freezer, find-dependencies, alembic, opentelemetry, qt, describe, sftpserver, regressions, ansible, anyio, race, doctestplus, mpl, variables, pylint, examples, mypy, subprocess, flake8.
 - **🟦 Native, 4:** watcher, test-groups, watch, picked (rstest ships watch / sharding / changed-selection).
-- **🔶 `-n 0`, 5:** profiling, deadfixtures, find-dependencies, harvest, pretty.
+- **🔶 `-n 0`, 3:** profiling, harvest, pretty.
 - **⚠️ Caveat, 5:** docker, celery, docker-tools, reportportal, pytestrail.
 - **➖ N/A, 7:** lazy-fixtures, cases, assume, cache, clarity, lazy-fixture, pylint-pytest.
 
