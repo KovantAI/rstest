@@ -52,9 +52,10 @@ Seven of the eleven need no change on your side: five run as-is,
 pytest-rerunfailures is replaced by rstest's own reruns, and pytest-xdist is
 neutralized. Four need one: pytest-cov needs `--cov` on the rstest command
 line (from `addopts` alone a parallel run writes no report), pytest-html's
-`--html` becomes rstest's native report (pytest-html's own layout needs
-`rstest -n 0 -- --html=...`), pytest-sugar needs a `-n 0` run for its
-rendering (`--output bar` is the parallel equivalent), and pytest-timeout must be uninstalled or disabled with
+`--html` becomes rstest's native report (pytest-html's own layout takes
+`rstest -- --html=...`), pytest-sugar needs a `-n 0` run for its
+rendering (`--output bar` is the parallel equivalent), and pytest-timeout
+must be uninstalled or disabled with
 `-p no:timeout`.
 
 ## Plugin versions vs the vendored pytest 9
@@ -103,13 +104,11 @@ check: it either passes, or fails the same way a real pytest 9 upgrade would.
 
 ## What to move to `-n 0`, and why
 
-pytest-html and pytest-sugar go quiet under the pool because rstest owns a
-single merged terminal and runs no Python controller to aggregate worker
-output. For HTML, a command-line `--html` is rstest's own merged report at
-every worker count, so nothing moves. Only a workflow that needs
-pytest-html's exact layout runs a `-n 0` pass, and it must pass the flag
-after `--` (`rstest -n 0 -- --html=report.html`) or rstest takes it. The
-parallel-safe report paths are in
+pytest-sugar goes quiet under the pool because rstest owns a single merged
+terminal. Nothing else moves: a command-line `--html` is rstest's own merged
+report at every worker count, and pytest-html's own layout works in parallel
+too, with the flag after `--` (`rstest -- --html=report.html`) or in
+`addopts`. See
 [HTML & aggregated reporting](plugins.md#html-aggregated-reporting-under-parallelism).
 
 ## Go deeper

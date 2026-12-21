@@ -5,6 +5,21 @@ between 0.x releases and are listed here.
 
 ## Unreleased
 
+### Features
+
+- **Report plugins write whole-suite files under the pool.** pytest-html,
+  pytest-json-report, pytest-json-ctrf, pytest-reportlog, pytest-md,
+  pytest-nunit, pytest-csv and pytest-azurepipelines write from the xdist
+  controller only, so at `-n ≥ 2` they wrote nothing, an empty report or a
+  racy per-worker file. Each pool worker now spools its reports, and after
+  the run rstest replays them into one controller-side session: every
+  plugin writes its file for the whole suite, crashed tests included as
+  failures and `--reruns` attempts as reruns. Under Azure Pipelines
+  (`TF_BUILD`) pytest-azurepipelines gets its `##vso` lines the same way.
+  The warning that these flags produce no usable report under the pool is
+  gone. See
+  [Report plugins under the pool](docs/guides/plugins.md#report-plugins-under-the-pool).
+
 ### Fixes
 
 - **`--force-sugar` under the pool now says why nothing paints.** At

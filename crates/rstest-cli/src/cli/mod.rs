@@ -362,9 +362,8 @@ pub struct Cli {
     #[arg(long, alias = "junit-xml")]
     pub(crate) junitxml: Option<PathBuf>,
 
-    /// Write a self-contained HTML report of the merged run (rendered
-    /// orchestrator-side, so it works under the parallel pool where pytest-html
-    /// produces nothing at -n ≥ 2).
+    /// Write a self-contained HTML report of the merged run, rendered
+    /// orchestrator-side (pytest-html's own report takes `-- --html=...`).
     #[arg(long)]
     pub(crate) html: Option<PathBuf>,
 

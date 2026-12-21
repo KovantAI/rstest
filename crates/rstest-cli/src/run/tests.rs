@@ -15,8 +15,8 @@ use super::workers::{
 };
 use super::{
     attach_stream_json, check_require_baseline, dispatch_command, emit_rundone, head_to_none,
-    names_a_selection, print_run_banner, reject_looponfail, resolve_changed_base,
-    silent_master_plugin_warnings, warn_windows_timeout,
+    names_a_selection, pool_plugin_warnings, print_run_banner, reject_looponfail,
+    resolve_changed_base, warn_windows_timeout,
 };
 use crate::cli::Cli;
 use crate::config::RstestSettings;
@@ -110,23 +110,6 @@ fn sv(args: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn silent_master_warnings_fire_only_under_the_pool() {
-    // -n >= 2 + a dark-plugin flag => one warning naming the plugin + native path.
-    let w = silent_master_plugin_warnings(2, &sv(&["--report-log=out.jsonl", "tests/"]));
-    assert_eq!(w.len(), 1);
-    assert!(w[0].contains("pytest-reportlog"));
-    assert!(w[0].contains("--report-json")); // the parallel-safe alternative
-                                             // Bare-token form (value is the following argv item) matches too.
-    assert_eq!(
-        silent_master_plugin_warnings(4, &sv(&["--report-log", "out.jsonl"])).len(),
-        1
-    );
-    // Single-worker: the plugin's own master branch runs => no warning.
-    assert!(silent_master_plugin_warnings(1, &sv(&["--report-log=out.jsonl"])).is_empty());
-    assert!(silent_master_plugin_warnings(0, &sv(&["--csv=r.csv"])).is_empty());
-}
-
-#[test]
 fn incremental_config_threads_cov_scope() {
     // Wiring guard for resolve_incremental's config seam: under a narrowed
     // --cov — on the CLI or only in the ini addopts — the fingerprint MUST
@@ -189,37 +172,37 @@ fn incremental_config_threads_cov_scope() {
 }
 
 #[test]
-fn silent_master_warnings_ignore_rstest_owned_report_flags() {
-    // rstest OWNS --html/--junitxml/--report-json (rendered from merged
-    // results) — passing them is the fix, so never warn.
-    assert!(silent_master_plugin_warnings(4, &sv(&["--html=r.html"])).is_empty());
-    assert!(silent_master_plugin_warnings(4, &sv(&["--junitxml=r.xml"])).is_empty());
-    assert!(silent_master_plugin_warnings(4, &sv(&["--report-json=r.json"])).is_empty());
-    // ...but --json-report (pytest-json-report, a DIFFERENT flag) does warn.
-    assert_eq!(
-        silent_master_plugin_warnings(4, &sv(&["--json-report"])).len(),
-        1
-    );
+fn report_plugin_flags_no_longer_warn_under_the_pool() {
+    // Their reports are replayed into one controller-side session after the
+    // run, so the files are whole: no "produces no usable report" warning.
+    for flag in [
+        "--report-log=out.jsonl",
+        "--json-report",
+        "--ctrf=c.json",
+        "--nunit-xml=n.xml",
+        "--md=r.md",
+        "--csv=r.csv",
+    ] {
+        assert!(pool_plugin_warnings(4, &sv(&[flag])).is_empty(), "{flag}");
+    }
 }
 
 #[test]
-fn silent_master_warnings_cover_benchmark_and_multiple_flags() {
+fn pool_plugin_warnings_cover_benchmark_compare_fail_and_force_sugar() {
     // pytest-benchmark measures under the pool: no warning for measuring flags.
-    assert!(silent_master_plugin_warnings(2, &sv(&["--benchmark-only"])).is_empty());
-    assert!(silent_master_plugin_warnings(2, &sv(&["--benchmark-json=b.json"])).is_empty());
+    assert!(pool_plugin_warnings(2, &sv(&["--benchmark-only"])).is_empty());
+    assert!(pool_plugin_warnings(2, &sv(&["--benchmark-json=b.json"])).is_empty());
     // --benchmark-compare-fail can't fail a pool run: one warning.
-    let b = silent_master_plugin_warnings(2, &sv(&["--benchmark-compare-fail=min:5%"]));
+    let b = pool_plugin_warnings(2, &sv(&["--benchmark-compare-fail=min:5%"]));
     assert_eq!(b.len(), 1);
     assert!(b[0].contains("--benchmark-compare-fail"));
+    // Single-worker: the plugin's own branch runs => no warning.
+    assert!(pool_plugin_warnings(1, &sv(&["--benchmark-compare-fail=min:5%"])).is_empty());
     // --force-sugar can't paint from a pool worker: one hint, none at -n 0/1.
-    let s = silent_master_plugin_warnings(2, &sv(&["--force-sugar"]));
+    let s = pool_plugin_warnings(2, &sv(&["--force-sugar"]));
     assert_eq!(s.len(), 1);
     assert!(s[0].contains("--output bar"));
-    assert!(silent_master_plugin_warnings(1, &sv(&["--force-sugar"])).is_empty());
-    // Several dark flags in one run => one warning each.
-    let many =
-        silent_master_plugin_warnings(2, &sv(&["--csv=r.csv", "--md=r.md", "--nunit-xml=n.xml"]));
-    assert_eq!(many.len(), 3);
+    assert!(pool_plugin_warnings(1, &sv(&["--force-sugar"])).is_empty());
 }
 
 #[test]
