@@ -14,13 +14,16 @@ name rules (`pytest_dependency.DependencyManager`):
   scope node (the whole session, its package, module or class).
 
 Only tests a `depends` entry actually names are linked, so one dependency
-doesn't pin a whole file to one worker.
+doesn't pin a whole file to one worker. pytest-order / pytest-ordering links
+(`orderchains`) join the same chains.
 """
 
 from __future__ import annotations
 
 import sys
 from typing import Any
+
+from rstest_worker._internal import orderchains
 
 
 def _scope_classes() -> dict[str, Any]:
@@ -54,14 +57,16 @@ def _name(nodeid: str, scope: str) -> str | None:
 
 def chains(items: list[Any], config: Any) -> dict[str, int]:
     """`{index: chain root index}` for the linked tests in `items`, empty when
-    pytest-dependency isn't loaded. Keys are stringified indices (the wire
-    format of `groups`); only tests that share a chain with at least one other
-    test appear. A `depends` name that matches no test (deselected,
+    neither pytest-dependency nor an ordering plugin is loaded. Keys are
+    stringified indices (the wire format of `groups`); only tests that share
+    a chain with at least one other test appear. A `depends` name that matches no test (deselected,
     `--changed`, a typo) links nothing: the plugin skips that dependent, with
     a reason naming the missing test, as under plain pytest."""
-    if "pytest_dependency" not in sys.modules:
+    order_links = orderchains.links(items, config)
+    dependency = "pytest_dependency" in sys.modules
+    if not dependency and not order_links:
         return {}
-    automark = _automark(config)
+    automark = dependency and _automark(config)
     classes = _scope_classes()
     parent = list(range(len(items)))
 
@@ -84,7 +89,7 @@ def chains(items: list[Any], config: Any) -> dict[str, int]:
     registry: dict[tuple[str, int, str], list[int]] = {}
     marks: list[Any] = []
     for i, item in enumerate(items):
-        mark = item.get_closest_marker("dependency")
+        mark = item.get_closest_marker("dependency") if dependency else None
         marks.append(mark)
         if mark is None and not automark:
             continue
@@ -110,6 +115,9 @@ def chains(items: list[Any], config: Any) -> dict[str, int]:
         for name in depends:
             for t in registry.get((scope, id(node), name), ()):
                 union(i, t)
+
+    for a, b in order_links:
+        union(a, b)
 
     roots = [find(i) for i in range(len(items))]
     sizes: dict[int, int] = {}

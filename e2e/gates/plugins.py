@@ -1304,20 +1304,66 @@ def gate_pytest_dependency(g, args, binary):
         )
 
 
-def gate_pytest_ordering(g, args, binary):
-    print("== pytest-ordering (order honored within a worker) ==")
-    go = _plugin_gate(binary, args, "-ordering", ["pytest-ordering"])
-    go.write(
-        "od/test_od.py",
-        "import pytest\n"
-        "_order = []\n"
-        "@pytest.mark.run(order=2)\n"
-        "def test_second():\n    _order.append('s')\n    assert _order == ['f', 's']\n"
-        "@pytest.mark.run(order=1)\n"
-        "def test_first():\n    _order.append('f')\n    assert _order == ['f']\n",
+def _ordered_suite(gate, name, mark):
+    """Ordered tests across two files plus filler, logging to a per-process
+    list: a test whose predecessors ran on another worker sees them missing.
+    `mark(n)` is the plugin's decorator for position n. The slow first test
+    kept the next one off its worker before chains were pinned."""
+    log = "import builtins, time\n_log = builtins.__dict__.setdefault('_rstest_order', [])\n"
+    gate.write(
+        "od/test_a.py",
+        "import pytest\n" + log + f"{mark(2)}\n"
+        "def test_second():\n    _log.append(2)\n    assert _log == [1, 2]\n"
+        + "".join(f"def test_mid{i}():\n    pass\n" for i in range(30))
+        + f"{mark(1)}\n"
+        "def test_first():\n    time.sleep(0.5)\n    _log.append(1)\n    assert _log == [1]\n",
     )
-    r = go.run("od", "-n", "0")
-    check("ordering: @mark.run order honored at -n 0", "2 passed" in r.stdout, r.stdout[-300:])
+    gate.write(
+        "od/test_b.py",
+        "import pytest\n" + log + f"{mark(3)}\n"
+        "def test_third():\n    _log.append(3)\n    assert _log == [1, 2, 3]\n"
+        + "".join(f"def test_f{i}():\n    pass\n" for i in range(30)),
+    )
+    r = gate.run("od", "-n", "0")
+    check(f"{name}: order honored at -n 0", "63 passed" in r.stdout, r.stdout[-300:])
+    for run in ("cold", "warm", "warm again"):
+        r = gate.run("od", "-n", "4")
+        check(
+            f"{name}: ordered tests keep their order under the pool, {run} (-n 4)",
+            "63 passed" in r.stdout,
+            r.stdout[-400:],
+        )
+    for dist in ("loadfile", "loadscope", "loadgroup"):
+        r = gate.run("od", "-n", "4", "--dist", dist)
+        check(
+            f"{name}: order holds under --dist {dist}",
+            "63 passed" in r.stdout,
+            r.stdout[-400:],
+        )
+
+
+def gate_pytest_ordering(g, args, binary):
+    print("== pytest-ordering (ordered tests kept on one worker, in order) ==")
+    go = _plugin_gate(binary, args, "-ordering", ["pytest-ordering"])
+    _ordered_suite(
+        go, "ordering", lambda n: "@pytest.mark.first" if n == 1 else f"@pytest.mark.run(order={n})"
+    )
+
+
+def gate_pytest_order(g, args, binary):
+    print("== pytest-order (ordered tests kept on one worker, in order) ==")
+    go = _plugin_gate(binary, args, "-order", ["pytest-order"])
+    _ordered_suite(
+        go,
+        "order",
+        lambda n: (
+            '@pytest.mark.order("first")'
+            if n == 1
+            else "@pytest.mark.order(after='test_a.py::test_second')"
+            if n == 3
+            else f"@pytest.mark.order({n})"
+        ),
+    )
 
 
 def gate_pytest_split(g, args, binary):

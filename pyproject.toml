@@ -77,6 +77,8 @@ dev = [
     "psutil>=5",
     # e2e/personas: the persona specs are Gherkin features bound with pytest-bdd.
     "pytest-bdd>=9.0.1",
+    # python/tests/test_orderchains.py runs pytest-order's own Sorter.
+    "pytest-order==1.5.0",
 ]
 
 [tool.ruff]

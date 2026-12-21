@@ -140,9 +140,10 @@ pub(super) fn auto_lazy(dist_name: &str, args: &[String], n: usize, tests: usize
 /// Resolve the collection strategy (CLI > [tool.rstest] > auto) and validate
 /// lazy-mode constraints. When neither the flag nor the setting is present,
 /// [`auto_lazy`] decides from suite size and worker count.
-/// Whether lazy collection would split a pytest-dependency chain across
-/// files: the last full collection's verdict, else (no verdict yet) whether
-/// the plugin is installed, so one full collection can find out.
+/// Whether lazy collection would split a pytest-dependency or pytest-order
+/// chain across files: the last full collection's verdict, else (no verdict
+/// yet) whether such a plugin is installed, so one full collection can find
+/// out.
 fn lazy_splits_chains(python: &Path) -> bool {
     use crate::scheduling::pool::{record_chain_verdict, CROSS_FILE_CHAINS};
     if let Ok(verdict) = std::fs::read_to_string(crate::cache::file(CROSS_FILE_CHAINS)) {
@@ -151,7 +152,8 @@ fn lazy_splits_chains(python: &Path) -> bool {
     let installed = std::process::Command::new(python)
         .args([
             "-c",
-            "import importlib.util as u, sys; sys.exit(u.find_spec('pytest_dependency') is None)",
+            "import importlib.util as u, sys; sys.exit(all(u.find_spec(m) is None for m in \
+             ('pytest_dependency', 'pytest_order', 'pytest_ordering')))",
         ])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -202,9 +204,10 @@ pub(super) fn collect_lazy(
             .is_ok_and(|v| v == "cross")
             {
                 sink.warn(
-                    "rstest: a pytest-dependency chain spans files, and --collect lazy \
-                     collects one file per batch: its dependents may skip. Use \
-                     --collect full to keep the chain on one worker",
+                    "rstest: a pytest-dependency or pytest-order chain spans files, and \
+                     --collect lazy collects one file per batch: its dependents may \
+                     skip and its order may not hold. Use --collect full to keep the \
+                     chain on one worker",
                 );
             }
             if lazy_roots(python, args).is_none() {
@@ -242,7 +245,7 @@ pub(super) fn collect_lazy(
         // source, so skip it when the count cannot matter (serial run, affinity-
         // breaking dist); `auto_lazy` re-checks these for its own callers.
         None if n < 2 || !matches!(dist_name, "load" | "loadfile") => Ok(false),
-        // A pytest-dependency chain spans files (seen by the last full
+        // A pytest-dependency or pytest-order chain spans files (seen by the last full
         // collection): lazy batches one file at a time and would split it.
         None if lazy_splits_chains(python) => Ok(false),
         None => Ok(auto_lazy(dist_name, args, n, cache.get().len()) && {
