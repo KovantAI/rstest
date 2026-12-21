@@ -140,8 +140,8 @@ them:
 
 To hand one of these to pytest or its plugin instead, put it after `--`:
 everything after `--` goes to the session untouched. For example
-`rstest -n 0 -- --html=report.html` gets pytest-html's own report, and
-`rstest -n 0 -- --debug` gets pytest's debug log. Several of those plugins
+`rstest -- --html=report.html` gets pytest-html's own report, and
+`rstest -n 0 -- --debug` gets pytest's debug log. Some of those plugins
 only do anything at `-n 0`; see [Plugins](plugins.md).
 
 ### `addopts` and `PYTEST_ADDOPTS`
@@ -156,8 +156,9 @@ there behaves as the *plugin's* flag, with the plugin's limits:
 - `addopts = --junitxml=report.xml`: at `-n 0` pytest writes the file. In
   the pool, pytest's JUnit writer skips worker processes, so **no file is
   written**.
-- `addopts = --html=report.html`: same pattern; pytest-html writes nothing
-  in the pool.
+- `addopts = --html=report.html`: pytest-html writes its report at every
+  worker count ([Report plugins under the pool](plugins.md#report-plugins-under-the-pool)),
+  not rstest's.
 - `addopts = --cov=pkg --cov-report=xml` (pytest-cov): every worker
   measures, but rstest combines and reports only for a `--cov` on its own
   command line, so **no `coverage.xml` is written** and the run still exits 0.

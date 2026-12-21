@@ -165,26 +165,6 @@ If a *different* plugin hits this, run it at `-n 0`, or use rstest's native
 equivalent (`--shuffle`, `--reruns`): full per-plugin table in
 [Plugins](../guides/plugins.md#tested-compatibility). Please also file it.
 
-## My `--html` (pytest-html) report is missing at `-n ≥ 2`
-
-On the rstest command line, `--html report.html` is rstest's own merged
-report and works at every worker count (see [`--html`](cli.md#-html-path)).
-This section is about pytest-html's report, when the flag reaches the plugin.
-
-No crash, no error: the file just isn't written. pytest-html registers its
-report writer only on a node *without* `workerinput` (its xdist "am I the
-controller?" check), and every rstest pool worker has a `workerinput`, so nothing
-owns report generation. Producing one file from all workers needs a single
-controller process, which rstest doesn't run.
-
-This only bites when `--html` reaches pytest-html itself: from `addopts` or
-after `--`. A `--html` on the rstest command line is rstest's native merged
-report and is written at every worker count, so the simplest fix is to move
-`--html` out of `addopts` and onto the command line. If you need pytest-html's
-own layout, generate it in single-worker mode with
-`rstest -n 0 -- --html=report.html` (no `workerinput` is set there); the rest of your suite
-can still run parallel in a separate step.
-
 ## Where did my `tmp_path` go?
 
 Each worker uses a disjoint temp root (`$TMPDIR/rstest-<pid>/gwN/...`),

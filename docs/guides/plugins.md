@@ -66,8 +66,7 @@ The common plugin stack and other ecosystem plugins, tiered with the
 same verdicts as the top-100 matrix: **✅ Works** = correct in parallel;
 **🟦 Native** = works, but rstest has a built-in that replaces it;
 **⚠️ Caveat** = works with a stated limitation; **🔶 `-n 0`** = run
-single-worker for this plugin's feature; **🔴 Silent** = produces nothing at
-`-n ≥ 2` (use `-n 0` or rstest's native equivalent); **➖ N/A** =
+single-worker for this plugin's feature; **➖ N/A** =
 parallelism does not apply: the plugin is unaffected by it (assertion,
 fixture or format helpers) or, like pytest-xdist, is neutralized because
 rstest is the parallel runner.
@@ -101,7 +100,7 @@ verified/inferred marker), see the
 | pytest-random-order | ✅ Works | V | rstest supplies one shared seed; global order follows rstest's dispatch. See [below](#plugins-that-expect-an-xdist-controller) |
 | pytest-mypy | ✅ Works | V | each worker type-checks its own subset; see [below](#plugins-that-expect-an-xdist-controller) |
 | pytest-rerunfailures | 🟦 Native | V | unregistered inside pool workers; rstest owns reruns (`--reruns`, `--only-rerun`, `@mark.flaky(reruns=N)`, see [Special-cased](#special-cased)). The mark's budget, `condition`, `only_rerun`, `rerun_except` and `reruns_delay` are honored ([Flaky tests](flaky-tests.md#detect-reruns)). A `--reruns` in `addopts` works at `-n 0` but silently does nothing in the pool |
-| pytest-html | 🔴 Silent | V | at `-n ≥ 2` **no report is written**: a [silent no-op](#the-silent-no-op-class), not a crash. Use rstest's native `--html`, or see [HTML & aggregated reporting](#html-aggregated-reporting-under-parallelism) for the other paths. |
+| pytest-html | ✅ Works | V | its report covers the whole suite at every worker count: under the pool the workers' reports are [replayed into one controller-side session](#report-plugins-under-the-pool). A command-line `--html` is rstest's native report; pytest-html's own takes `--html` from `addopts` or after `--` |
 | pytest-sugar | 🔶 `-n 0` | V | terminal rendering is **not painted at `-n ≥ 2`**: rstest owns the terminal. Non-visual behavior is unaffected; run at `-n 0` when you want its rendering |
 | pytest-xdist | ➖ N/A | V | neutralized inside workers: rstest is the parallel runner and xdist's options parse but stay inert. Keep it installed while a conftest implements its hooks ([Controller-side hooks](migrate-from-xdist.md#controller-side-hooks)) |
 
@@ -139,7 +138,6 @@ controller:**
 - **pytest-rerunfailures** is unregistered; rstest owns reruns instead
   ([how](../concepts/xdist-hooks.md#when-self-provisioning-cant-apply-pytest-rerunfailures)).
 
-The one still-unsupported case in this table is pytest-html (see its row).
 Where a plugin is risky, rstest also ships a native equivalent:
 [`--shuffle`](../reference/cli.md#-shuffleseed) (≈pytest-randomly),
 `--reruns`/`--only-rerun` (≈pytest-rerunfailures), `--timeout` and
@@ -176,10 +174,10 @@ deadlocks on any platform.
 
 ## HTML & aggregated reporting under parallelism
 
-pytest-html goes dark at `-n ≥ 2`, as do the other controller-aggregating
-reporters ([the silent-no-op class](#the-silent-no-op-class)). You do **not** have to choose between parallel
-speed and a contributor-facing report: run the suite once in parallel, then
-emit the report from the merged artifacts rstest writes. Nothing reruns.
+You do **not** have to choose between parallel speed and a report. rstest
+writes its own merged reports at every worker count, and report plugins that
+write from the xdist controller (pytest-html, pytest-json-report, ...) get
+their whole-suite file too ([below](#report-plugins-under-the-pool)).
 
 The reason this works: `--junitxml` and `--report-json` are **intercepted by
 rstest and rendered from merged results**, not forwarded to per-worker
@@ -250,30 +248,44 @@ JSON file. Style it however your contributors expect; the schema is
 versioned (`meta.schema`) and increment-only, so the script won't silently
 break on upgrade.
 
-### pytest-html's exact format: `-n 0` reporting pass
+### Report plugins under the pool
 
-If a workflow depends on pytest-html's *specific* HTML output and nothing
-else will do, run a dedicated single-worker (`-n 0`) pass for the report only:
+pytest-html, pytest-json-report, pytest-json-ctrf, pytest-reportlog,
+pytest-md, pytest-nunit, pytest-csv and pytest-azurepipelines build one file
+from the reports an xdist controller receives, and write nothing on a worker.
+rstest has no Python controller, so under the pool each worker spools those
+reports (test reports, failed collections, recorded warnings). Once the
+workers exit, rstest runs one more pytest session with the same arguments:
+it collects nothing, feeds the spooled reports to the plugins' hooks, and has
+no `workerinput`, so every plugin takes its controller branch and writes the
+whole suite:
 
 ```console
-$ rstest -n auto                       # gate on this, the fast run
-$ rstest -n 0 -- --html=report.html    # report only; single session, no workerinput
+$ rstest -n auto --json-report --json-report-file=report.json
+$ rstest -n auto -- --html=report.html   # pytest-html's own layout
 ```
 
-The `--` matters: rstest owns a command-line `--html` and renders its own
-merged report from it at every worker count, so `rstest -n 0 --html
-report.html` never reaches pytest-html. Arguments after `--` go straight to
-the pytest session (so does an `--html` set in `addopts`).
+The `--` matters for pytest-html only: on the command line `--html` is
+rstest's own merged report, so `rstest --html report.html` never reaches the
+plugin. An `--html` in `addopts` reaches it too.
 
-This reruns the suite serially, so use it only when the exact pytest-html
-layout is a hard requirement. Native `--html`, JUnit, and `--report-json`
-avoid the second run entirely.
+What the plugins see matches what xdist's controller hands them:
 
-Keep that pass at `-n 0`. rstest's parallel-run warning (see
-[the silent-no-op class](#the-silent-no-op-class)) does not cover `--html`,
-because on the command line `--html` is rstest's own report, so a
-pytest-html `--html` that arrives after `--` or through `addopts` at
-`-n ≥ 2` writes nothing and nothing warns you.
+- A test whose worker crashed shows as failed, with rstest's crash message.
+- With `--reruns`, each failed attempt before the last is a `rerun`, as
+  pytest-rerunfailures reports it.
+- Per-test extras the plugin attaches on the worker (pytest-html's `extras`,
+  pytest-json-report's metadata, pytest-csv's columns) ride the report.
+- The session runs no tests, so `session.items` is empty; a plugin that
+  counts collected items from it (pytest-html's "N tests took") reads 0.
+- Under `--shard`, each job writes its shard's file, as with xdist.
+
+Under Azure Pipelines (`TF_BUILD` set) the replay also runs with no report
+flag, for pytest-azurepipelines' `##vso` lines. The session's own output
+(each plugin's "generated ... file" line) follows rstest's summary, on stderr
+under `--output json` or `tap`. It loads your conftests like any session, so
+a conftest `pytest_sessionstart` / `pytest_sessionfinish` runs once more
+there, as it does on xdist's controller. It never changes rstest's exit code.
 
 ## Checking an unlisted plugin
 
@@ -326,51 +338,27 @@ not a Python controller. This table is the precise contract at `-n ≥ 2`:
 ### The silent-no-op class
 
 One failure mode is worth generalizing, because it hits a whole *category* of
-plugins, not just pytest-html. A plugin that
+plugins. A plugin that
 decides "am I the xdist controller?" with `not hasattr(config, "workerinput")` will
 **silently do nothing** under the rstest pool: every rstest worker carries a
 `workerinput`, so the controller-only branch never fires, and nothing crashes to
 tell you.
 
-This is why **pytest-html** writes no report at `-n ≥ 2` (it registers its
-report writer only on a node *without* `workerinput`), and why
-report-aggregator plugins in general (anything that merges all workers'
-results into one artifact from a central process) go dark under parallelism.
-Merging every worker into one file needs a single Python controller process,
-which rstest doesn't run: the Rust orchestrator owns the merge, and workers
-are isolated sessions.
+The report plugins rstest knows are replayed after the run
+([above](#report-plugins-under-the-pool)), so their files are whole. Any
+other plugin or conftest that does its work only on the controller goes dark
+under the pool: rstest has no Python controller, the Rust orchestrator owns
+the merge, and workers are isolated sessions.
 
 Rule of thumb: if a plugin's job is to *aggregate across workers from the
-controller*, assume it needs `-n 0` until proven otherwise. rstest ships native,
-merged-from-the-orchestrator equivalents for the common ones (`--junitxml`,
-`--report-json`, `--cov`, native `--html`), which are whole-suite documents at
-any worker count.
+controller* and it is not in the replayed list, assume it needs `-n 0` until
+proven otherwise. rstest ships native, merged-from-the-orchestrator
+equivalents for the common jobs (`--junitxml`, `--report-json`, `--cov`,
+native `--html`), which are whole-suite documents at any worker count.
 
-**rstest warns you automatically.** When a parallel run (`-n ≥ 2`) is invoked
-with a flag whose plugin goes dark under the pool, rstest prints a heads-up
-*before* the run naming the plugin and the parallel-safe alternative; you don't
-have to remember the matrix:
-
-```console
-$ rstest -n auto --report-log run.jsonl
-rstest: warning: --report-log (pytest-reportlog) produces no usable report under
-the parallel pool — it aggregates on the xdist master, which rstest has none of;
-use rstest's native --report-json, or run -n 0. See docs/reference/top-100-plugins.md
-```
-
-Covered flags: `--json-report` (pytest-json-report), `--report-log`
-(pytest-reportlog), `--ctrf` (pytest-json-ctrf), `--nunit-xml` (pytest-nunit),
-`--md` (pytest-md), plus `--benchmark-compare-fail` (pytest-benchmark measures
-under the pool, but a regression fails the run only at `-n 0`).
-The same warning also covers `--csv` (pytest-csv), which does not go dark but
-writes a racy per-worker CSV under the pool (rated ⚠️ Caveat in the
-[top-100 matrix](../reference/top-100-plugins.md)).
-The warning is argv-driven: it fires on the *flag*, so it never mistakes
-rstest's own `--html` / `--junitxml` / `--report-json` (which are rendered
-from merged results and are parallel-safe) for a hazard, and it stays silent
-at `-n 0` where the plugin's own controller branch runs.
-
-For plugins and conftests outside that flag list, pass
+`--benchmark-compare-fail` (pytest-benchmark measures under the pool, but a
+regression fails the run only at `-n 0`) gets a warning before a parallel run.
+For other plugins and conftests, pass
 [`--warn-on-dead-master-path`](../reference/cli.md#-warn-on-dead-master-path)
 (or run `rstest try`, which turns it on): it reads their code for a
 controller-only branch that does real work and names each one.
@@ -413,7 +401,7 @@ diff <(grep -v '^$' audit-n0/stdout.log) <(grep -v '^$' audit-n2/stdout.log) | g
 Read the two lists:
 
 - **A file in the first list**: a plugin wrote it serially and not under the
-  pool. That's the silent no-op (pytest-html's `report.html` shows up here).
+  pool. That's the silent no-op.
   Move that report to a `-n 0`/`-n 1` pass, or switch to a native
   merged-from-orchestrator artifact (`--html`, `--junitxml`, `--report-json`).
 - **Lines in the second list** are usually just terminal-painting plugins

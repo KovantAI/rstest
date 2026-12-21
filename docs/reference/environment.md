@@ -37,7 +37,9 @@ regex per line, exempt from `-x` / `--maxfail` the same way),
 same way) and `RSTEST_AUTO_QUARANTINE_MAX` (their cap, a percent of the session's
 tests), `RSTEST_TRACK_INPUTS` (set to `1` under `--incremental`, so workers
 record the files the project opens), plus `RSTEST_NETWORK` (`record` under `--doctor`) and `RSTEST_NETWORK_ALLOW` (the `network-allow` entries, one per
-line), `RSTEST_SHARED_FIXTURES` (the `shared-fixtures` names, one per line) coordinate
+line), `RSTEST_SHARED_FIXTURES` (the `shared-fixtures` names, one per line),
+`RSTEST_REPLAY_SPOOL` (the folder pool workers spool their reports to when a
+report plugin such as pytest-html or pytest-json-report is on) coordinate
 workers and may change between versions. Don't depend on them. rstest clears
 them before starting each worker and sets only the ones the run needs (for
 example `RSTEST_DOCTOR` only under `--doctor`, `--doctor-json`, `--doctor-md` or

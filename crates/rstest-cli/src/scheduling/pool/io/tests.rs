@@ -26,6 +26,7 @@ fn silent_worker(tag: &str) -> (WorkerState, std::path::PathBuf) {
         quarantine: None,
         network: None,
         shared_fixtures: Vec::new(),
+        report_spool: None,
     };
     let worker = Worker::spawn(&script, Some((0, 1)), &env).expect("spawn stand-in");
     (WorkerState::fresh(worker), script)

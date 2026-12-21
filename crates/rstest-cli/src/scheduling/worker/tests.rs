@@ -409,6 +409,7 @@ pub(super) fn base_env() -> WorkerEnv {
         quarantine: None,
         network: None,
         shared_fixtures: Vec::new(),
+        report_spool: None,
     }
 }
 
@@ -632,6 +633,56 @@ fn worker_commands_never_carry_the_remote_cache_token() {
 }
 
 #[test]
+fn report_spool_reaches_pool_workers_only_when_set() {
+    let spool = std::path::PathBuf::from("/tmp/spool");
+    let on = WorkerEnv {
+        report_spool: Some(spool.clone()),
+        ..base_env()
+    };
+    let cmd = build_worker_command(Path::new("python3"), Some((0, 2)), Stdio::Null, &on, 3, 4);
+    assert_eq!(envs_of(&cmd)["RSTEST_REPLAY_SPOOL"], "/tmp/spool");
+    let off = build_worker_command(Path::new("python3"), None, Stdio::Null, &base_env(), 3, 4);
+    assert!(removed_of(&off).iter().any(|r| r == "RSTEST_REPLAY_SPOOL"));
+    #[cfg(unix)]
+    {
+        let mut zygote = Command::new("python3");
+        super::env::apply_shared_worker_env(&mut zygote, 2, &on);
+        assert_eq!(envs_of(&zygote)["RSTEST_REPLAY_SPOOL"], "/tmp/spool");
+    }
+}
+
+#[test]
+fn replay_command_is_a_controller_session_without_rstest_internals() {
+    // The replay loads the project's conftests like any session: no cache
+    // token, and no worker identity, so plugins take their controller branch.
+    let args = vec!["--ctrf=c.json".to_string()];
+    let cmd = super::env::replay_command(Path::new("python3"), Path::new("/tmp/spool"), &args);
+    let argv: Vec<_> = cmd
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        argv,
+        [
+            "-m",
+            "rstest_worker",
+            "--replay-reports",
+            "/tmp/spool",
+            "--ctrf=c.json"
+        ]
+    );
+    let removed = removed_of(&cmd);
+    for key in [
+        "RSTEST_WORKER_ID",
+        "RSTEST_REPLAY_SPOOL",
+        "PYTEST_XDIST_WORKER",
+        "RSTEST_CACHE_REMOTE_TOKEN",
+    ] {
+        assert!(removed.iter().any(|r| r == key), "{key} not cleared");
+    }
+}
+
+#[test]
 fn build_command_pool_worker_sets_identity_over_cleared_env() {
     // In a pool the identity is cleared and then set: the explicit value
     // wins, and the xdist vars are left for rstest_worker to assign.
@@ -790,6 +841,7 @@ fn kill_then_wait_reaps_the_worker_child() {
             quarantine: None,
             network: None,
             shared_fixtures: Vec::new(),
+            report_spool: None,
         };
         // A freshly spawned worker blocks on its first command: alive, and never
         // sent anything — the decode-error/respawn precondition (child still
@@ -840,6 +892,7 @@ fn fork_prewarm_pool_spawns_distinct_live_workers_and_reaps_clean() {
             quarantine: None,
             network: None,
             shared_fixtures: Vec::new(),
+            report_spool: None,
         };
         let n = 3;
         let workers = Worker::spawn_pool(python, n, &env, true).expect("fork-prewarm pool");
@@ -898,6 +951,7 @@ fn reap_forgets_pid_of_exited_forked_worker() {
             quarantine: None,
             network: None,
             shared_fixtures: Vec::new(),
+            report_spool: None,
         };
         let mut workers = Worker::spawn_pool(python, 1, &env, true).expect("fork-prewarm pool");
         let mut worker = workers.pop().expect("one forked worker");

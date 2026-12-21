@@ -574,6 +574,10 @@ class StreamPlugin:
             from rstest_worker._internal import junit
 
             junit.maybe_register(config, self._conn)
+        if os.environ.get("RSTEST_REPLAY_SPOOL"):
+            from rstest_worker._internal import reportreplay
+
+            reportreplay.maybe_register(config)
         if os.environ.get("RSTEST_NETWORK") == "record":
             from rstest_worker._internal.netguard import NetGuard
 
