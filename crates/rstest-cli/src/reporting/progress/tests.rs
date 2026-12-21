@@ -656,6 +656,7 @@ fn footer_routes_output_and_tracks_workers() {
     assert!(painted.contains("tests/test_live.py::t"), "{painted:?}");
     assert!(painted.contains("   0% (0/4)"), "{painted:?}");
     p.on_report(&mut sink, Some(0), &report("call", "passed"));
+    std::thread::sleep(crate::reporting::status::REPAINT_EVERY); // past the repaint throttle
     p.item_finished(&mut sink, 0);
     p.tick(&mut sink);
     p.finish(&mut sink);

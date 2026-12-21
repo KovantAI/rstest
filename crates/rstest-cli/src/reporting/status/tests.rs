@@ -119,6 +119,7 @@ fn live_footer_paints_counter_workers_and_returns_cursor() {
     // Known total, mid-run: done/total plus an ETA; the old footer is
     // erased first.
     f.set_total(4);
+    std::thread::sleep(super::REPAINT_EVERY); // past the repaint throttle
     let out = written(&mut f, |f, w| f.item_finished(w, 0));
     assert!(out.starts_with("\x1b[0J\n\x1b[2m[1/4 ~"), "{out:?}");
     assert!(out.contains("s left]\x1b[0m\n"), "{out:?}");
@@ -126,20 +127,26 @@ fn live_footer_paints_counter_workers_and_returns_cursor() {
 
     // Inline output is reprinted after the cursor returns, so the next
     // char lands after it.
+    std::thread::sleep(super::REPAINT_EVERY);
     let out = written(&mut f, |f, w| f.print_inline(w, ".."));
     assert!(out.starts_with("\x1b[0J.."), "{out:?}");
     assert!(out.ends_with("\x1b[4A\r.."), "{out:?}");
     // A full line ends the pending one: nothing to reprint after it.
+    std::thread::sleep(super::REPAINT_EVERY);
     let out = written(&mut f, |f, w| f.print_line(w, " [ 25%]"));
     assert!(out.starts_with("\x1b[0J [ 25%]\n\n"), "{out:?}");
     assert!(out.ends_with("\x1b[4A\r"), "{out:?}");
 
-    // All done: no ETA.
+    // All done: no ETA. Finishes inside the throttle window paint nothing;
+    // the next paint (here a tick) shows the final count.
     let out = written(&mut f, |f, w| {
         for _ in 0..3 {
             f.item_finished(w, 1);
         }
     });
+    assert_eq!(out, "", "within the repaint interval");
+    std::thread::sleep(super::REPAINT_EVERY);
+    let out = written(&mut f, |f, w| f.tick(w));
     assert!(out.contains("[4/4]\x1b[0m"), "{out:?}");
 
     // finish() wipes the footer for good; later output is bare.
@@ -156,6 +163,7 @@ fn live_bar_header_fills_with_progress() {
     let mut f = StatusFooter::new(1, true);
     f.set_bar(true);
     f.set_total(4);
+    std::thread::sleep(super::REPAINT_EVERY); // past the repaint throttle
     let out = written(&mut f, |f, w| f.item_finished(w, 0));
     assert!(out.contains("█"), "{out:?}");
     assert!(out.contains("░"), "{out:?}");
@@ -214,4 +222,60 @@ fn off_a_tty_dots_are_flushed_on_a_timer_not_per_dot() {
     assert_eq!(w.flushes, 1);
     footer.finish(&mut w);
     assert_eq!(w.flushes, 2);
+}
+
+/// On a tty, within `REPAINT_EVERY` of a paint: footer-only changes don't
+/// repaint, a dot is written in place (footer left on screen), and a dot
+/// that would reach the last column, or a full line, still repaints.
+#[test]
+fn live_footer_repaints_at_most_every_interval() {
+    let mut f = StatusFooter::new(1, true);
+    f.width = Some((
+        10,
+        std::time::Instant::now() + std::time::Duration::from_secs(60),
+    ));
+    written(&mut f, |f, w| f.item_started(w, 0, "t::a".into()));
+
+    assert_eq!(written(&mut f, |f, w| f.item_finished(w, 0)), "");
+    assert_eq!(
+        written(&mut f, |f, w| f.item_started(w, 0, "t::b".into())),
+        ""
+    );
+    assert_eq!(written(&mut f, |f, w| f.tick(w)), "");
+    // Colored dots take one column each: 9 fit in the 9 usable columns.
+    let dot = "\x1b[32m.\x1b[0m";
+    for _ in 0..9 {
+        assert_eq!(written(&mut f, |f, w| f.print_inline(w, dot)), dot);
+    }
+    // The 10th would fill the last column: erase, write, repaint.
+    let out = written(&mut f, |f, w| f.print_inline(w, dot));
+    assert!(out.starts_with(&format!("\x1b[0J{dot}")), "{out:?}");
+    assert!(out.contains("\x1b[3A\r"), "{out:?}");
+    // Full lines are held while the footer is fresh.
+    assert_eq!(written(&mut f, |f, w| f.print_line(w, " [ 50%]")), "");
+    assert_eq!(written(&mut f, |f, w| f.print_line(w, "next")), "");
+    // A dot behind them can't go in place (it belongs after them): it
+    // paints at once, held lines first, with one erase.
+    let out = written(&mut f, |f, w| f.print_inline(w, dot));
+    assert!(
+        out.starts_with(&format!("\x1b[0J [ 50%]\nnext\n{dot}\n")),
+        "held lines, the dot, then the footer: {out:?}"
+    );
+    assert!(out.ends_with(&format!("\x1b[3A\r{dot}")), "{out:?}");
+    assert_eq!(out.matches("\x1b[0J").count(), 1, "{out:?}");
+
+    // Past the interval a footer-only change paints held lines too.
+    std::thread::sleep(super::REPAINT_EVERY);
+    written(&mut f, |f, w| f.tick(w));
+    assert_eq!(written(&mut f, |f, w| f.print_line(w, "held")), "");
+    std::thread::sleep(super::REPAINT_EVERY);
+    let out = written(&mut f, |f, w| f.item_finished(w, 0));
+    assert!(out.starts_with("\x1b[0Jheld\n\n"), "{out:?}");
+
+    // finish() writes what is still held.
+    std::thread::sleep(super::REPAINT_EVERY);
+    written(&mut f, |f, w| f.tick(w));
+    written(&mut f, |f, w| f.print_line(w, "last"));
+    let out = written(&mut f, |f, w| f.finish(w));
+    assert_eq!(out, "\x1b[0Jlast\n");
 }
