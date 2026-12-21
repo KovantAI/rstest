@@ -31,9 +31,18 @@ pub struct StatusFooter {
     /// Bar mode: render a filled progress bar as the header instead of the
     /// plain `[done/total]` counter.
     bar: bool,
+    /// Off a tty: when output was last flushed (see [`OFF_TTY_FLUSH_EVERY`]).
+    last_flush: Instant,
 }
 
 const BAR_WIDTH: usize = 30;
+
+/// Off a tty, flush at most this often. Lines already go out at each
+/// newline (stdout is line-buffered); this is for the progress dots, which
+/// cost a write syscall each when flushed per test (~193k on pandas), yet
+/// should still show up live in a CI log. An idle run still flushes: the
+/// event loop's idle tick refreshes the footer.
+const OFF_TTY_FLUSH_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 
 impl StatusFooter {
     /// Create a footer for `workers` slots. `live` is the palette's
@@ -48,6 +57,7 @@ impl StatusFooter {
             painted_lines: 0,
             tail_line: String::new(),
             bar: false,
+            last_flush: Instant::now(),
         }
     }
 
@@ -129,7 +139,10 @@ impl StatusFooter {
 
     fn repaint(&mut self, w: &mut dyn Write) {
         if !self.enabled {
-            let _ = w.flush();
+            if self.last_flush.elapsed() >= OFF_TTY_FLUSH_EVERY {
+                let _ = w.flush();
+                self.last_flush = Instant::now();
+            }
             return;
         }
         let width = terminal_width();

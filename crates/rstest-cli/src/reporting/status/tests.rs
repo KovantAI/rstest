@@ -184,3 +184,34 @@ fn narrow_footer_lines_fit_the_width() {
         assert!(line.chars().count() < width, "{line:?} wider than {width}");
     }
 }
+
+/// Off a tty the dots are not flushed one by one (a write syscall per test),
+/// but at most every `OFF_TTY_FLUSH_EVERY`, and `finish` always flushes.
+#[test]
+fn off_a_tty_dots_are_flushed_on_a_timer_not_per_dot() {
+    #[derive(Default)]
+    struct Counting {
+        flushes: usize,
+    }
+    impl std::io::Write for Counting {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.flushes += 1;
+            Ok(())
+        }
+    }
+    let mut w = Counting::default();
+    let mut footer = super::StatusFooter::new(2, false);
+    for _ in 0..1000 {
+        footer.print_inline(&mut w, ".");
+        footer.item_finished(&mut w, 0);
+    }
+    assert_eq!(w.flushes, 0, "flushed within the first interval");
+    std::thread::sleep(super::OFF_TTY_FLUSH_EVERY);
+    footer.print_inline(&mut w, ".");
+    assert_eq!(w.flushes, 1);
+    footer.finish(&mut w);
+    assert_eq!(w.flushes, 2);
+}

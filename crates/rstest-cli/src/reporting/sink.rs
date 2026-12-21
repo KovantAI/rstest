@@ -144,6 +144,10 @@ impl Sink {
     /// informational notices — anything that isn't the machine-readable
     /// stdout stream.
     pub fn warn(&mut self, text: &str) {
+        // Progress dots may still sit in stdout's buffer off a tty (see
+        // `status::OFF_TTY_FLUSH_EVERY`): out first, so a merged log keeps
+        // the order they were printed in.
+        let _ = self.out.flush();
         let _ = writeln!(self.err, "{text}");
     }
 
@@ -156,6 +160,7 @@ impl Sink {
 
     /// Raw stderr handle, counterpart to [`Sink::out`].
     pub fn err(&mut self) -> &mut dyn Write {
+        let _ = self.out.flush(); // keep stdout first, as in `warn`
         &mut self.err
     }
 
