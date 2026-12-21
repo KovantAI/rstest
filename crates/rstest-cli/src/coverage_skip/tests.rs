@@ -1410,3 +1410,34 @@ fn a_test_file_saved_mid_run_is_not_recorded_green() {
     assert!(load(&scope, "A").green.is_empty());
     let _ = std::fs::remove_dir_all(&scope);
 }
+
+#[test]
+fn a_future_mtime_is_not_a_mid_run_save() {
+    // `os.utime`, `touch -d` or an unpacked archive can date mtime ahead of
+    // the clock. A file written before the run must not read as saved during
+    // it, or every record is dropped until the clock catches up (Windows used
+    // to compare mtime, so DV-13 flaked there).
+    let dir = std::env::temp_dir().join(format!("rstest-covskip-future-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("m.py");
+    std::fs::write(&f, "x = 1\n").unwrap();
+    let file = std::fs::File::options().write(true).open(&f).unwrap();
+    file.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(3600))
+        .unwrap();
+    drop(file);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert!(!saved_since(&f, std::time::SystemTime::now()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn filetime_converts_from_the_1601_epoch() {
+    let t = |ticks| filetime_to_system(ticks);
+    assert_eq!(t(116_444_736_000_000_000), Some(std::time::UNIX_EPOCH));
+    assert_eq!(
+        t(116_444_736_000_000_000 + 15),
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_nanos(1500))
+    );
+    assert_eq!(t(0), None);
+}

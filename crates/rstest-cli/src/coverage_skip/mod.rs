@@ -855,7 +855,11 @@ pub fn record(
 }
 
 /// Whether `path` exists and was written at or after `since`: the inode
-/// change time on Unix (which `mv` and `cp -p` move forward too), else mtime.
+/// change time on Unix (which `mv` and `cp -p` move forward too), the NTFS
+/// ChangeTime on Windows, else mtime. Not mtime where avoidable: `touch -d`,
+/// `os.utime` or an unpacked archive can date it into the future, which would
+/// drop every record until the clock caught up. The change time can't be set
+/// that way: any such touch moves it to now.
 pub(crate) fn saved_since(path: &Path, since: std::time::SystemTime) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
@@ -870,9 +874,44 @@ pub(crate) fn saved_since(path: &Path, since: std::time::SystemTime) -> bool {
             ))
         })
     };
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    let stamp = ntfs_change_time(path).or_else(|| meta.modified().ok());
+    #[cfg(not(any(unix, windows)))]
     let stamp = meta.modified().ok();
     stamp.is_some_and(|t| t >= since)
+}
+
+/// The file's ChangeTime (last data or metadata change), as a `SystemTime`.
+#[cfg(windows)]
+fn ntfs_change_time(path: &Path) -> Option<std::time::SystemTime> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileBasicInfo, GetFileInformationByHandleEx, FILE_BASIC_INFO,
+    };
+    let f = std::fs::File::open(path).ok()?;
+    // SAFETY: a zeroed FILE_BASIC_INFO is valid; the handle is open for the
+    // call and the buffer size matches the struct.
+    let mut info: FILE_BASIC_INFO = unsafe { std::mem::zeroed() };
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            f.as_raw_handle() as _,
+            FileBasicInfo,
+            (&raw mut info).cast(),
+            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    };
+    (ok != 0).then_some(())?;
+    filetime_to_system(info.ChangeTime)
+}
+
+/// A FILETIME (100ns ticks since 1601-01-01 UTC) as a `SystemTime`.
+#[cfg(any(windows, test))]
+fn filetime_to_system(ticks: i64) -> Option<std::time::SystemTime> {
+    const UNIX_EPOCH_TICKS: i64 = 116_444_736_000_000_000;
+    let since_epoch = u64::try_from(ticks.checked_sub(UNIX_EPOCH_TICKS)?).ok()?;
+    std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_nanos(
+        since_epoch.checked_mul(100)?,
+    ))
 }
 
 /// The [`RecordedInputs`] to store: this run's observations (`seen`, absolute
