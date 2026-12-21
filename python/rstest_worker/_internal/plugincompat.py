@@ -3,9 +3,12 @@ inside a pool worker (which has no xdist master to coordinate them)."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import sys
 import zlib
+from collections.abc import Callable, Iterator
 from typing import Any
 
 # Every `workerinput` key rstest provisions in a pool worker, so a plugin's
@@ -352,7 +355,7 @@ def _patch_pytest_benchmark(config: Any) -> None:
         finally:
             if saved is not None:
                 os.environ["PYTEST_XDIST_WORKER"] = saved
-        orig_saving, orig_display = self.handle_saving, self.display
+        orig_saving = self.handle_saving
 
         def handle_saving() -> None:
             # Only the designate runs benchmarks: the others stay quiet instead
@@ -360,23 +363,75 @@ def _patch_pytest_benchmark(config: Any) -> None:
             if self.benchmarks:
                 orig_saving()
 
-        def display(tr: Any) -> None:
-            # Worker stdout is /dev/null; stderr is forwarded live.
-            if not self.groups:
-                return
-            from _pytest.config import create_terminal_writer
-
-            saved_tw = tr._tw
-            tr._tw = create_terminal_writer(config, sys.stderr)
-            try:
-                orig_display(tr)
-            finally:
-                tr._tw = saved_tw
-
-        self.handle_saving, self.display = handle_saving, display
+        # The table reaches the user via `forward_terminal_summaries`.
+        self.handle_saving = handle_saving
 
     __init__._rstest_patched = True  # ty: ignore[unresolved-attribute]
     cls.__init__ = __init__
+
+
+def stdout_is_null() -> bool:
+    """Worker stdout is /dev/null outside passthrough and pytest-output mode."""
+    try:
+        return os.path.samestat(os.fstat(1), os.stat(os.devnull))
+    except (OSError, AttributeError):
+        # ponytail: Windows NUL may not stat; no forwarding there yet.
+        return False
+
+
+@contextlib.contextmanager
+def captured_stdout(send: Callable[[str], None]) -> Iterator[io.StringIO]:
+    """`sys.stdout` into a buffer for the block; what was written, if any, is
+    then handed to `send` as one section."""
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            yield buf
+    finally:
+        text = buf.getvalue().strip("\n")
+        if text.strip():
+            send(text)
+
+
+def forward_terminal_summaries(config: Any, send: Callable[[str], None]) -> None:
+    """Hand plugins' `pytest_terminal_summary` output to `send` when worker
+    stdout is /dev/null (it would be lost): memray's and benchmark's tables, a
+    conftest's own section. Each third-party impl writes through a buffered
+    TerminalWriter, with `sys.stdout` on the same buffer, and its text is sent
+    as one section. Skipped: pytest's own sections (rstest renders those),
+    rstest's, xdist / pytest-cov (controller-only), and the report plugins
+    the replay process calls once for the whole run. Call before the terminal
+    reporter fires the hook (sessionfinish); idempotent per impl."""
+    if not stdout_is_null():
+        return
+    from _pytest.config import create_terminal_writer
+
+    from rstest_worker._internal.reportreplay import PLUGINS
+
+    skip = {"_pytest", "pytest", "rstest_worker", "xdist", "pytest_cov", *PLUGINS}
+    for impl in config.hook.pytest_terminal_summary.get_hookimpls():
+        orig = impl.function
+        if impl.hookwrapper or getattr(impl, "wrapper", False):
+            continue
+        if getattr(orig, "_rstest_forwarded", False):
+            continue
+        if str(getattr(orig, "__module__", "")).split(".", 1)[0] in skip:
+            continue
+
+        def forwarded(*args: Any, _orig: Any = orig) -> Any:
+            tr = config.pluginmanager.get_plugin("terminalreporter")
+            with captured_stdout(send) as buf:
+                if tr is None:
+                    return _orig(*args)
+                saved = tr._tw
+                tr._tw = create_terminal_writer(config, buf)
+                try:
+                    return _orig(*args)
+                finally:
+                    tr._tw = saved
+
+        forwarded._rstest_forwarded = True  # ty: ignore[unresolved-attribute]
+        impl.function = forwarded
 
 
 def benchmark_pinned(config: Any) -> bool:

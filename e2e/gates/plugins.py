@@ -463,7 +463,7 @@ def gate_pytest_benchmark_pool(g, args, binary):
         "6 passed" in r.stdout and n == 2,
         f"benchmarks={n} {r.stdout[-300:]}",
     )
-    check("benchmark: table forwarded", "benchmark: 2 tests" in r.stderr, r.stderr[-300:])
+    check("benchmark: table forwarded", "benchmark: 2 tests" in r.stdout, r.stdout[-300:])
     # Plain tests are skipped here, so the markers from the run above stay.
     r = gb.run("bm", "-n", "2", "--benchmark-only")
     check(
@@ -576,7 +576,7 @@ def gate_pytest_memray_limit_memory(g, args, binary):
         return
     # limit_memory is enforced per test *process* by pytest-memray, independent
     # of the --memray report flag (the flag only drives the terminal summary,
-    # which is the top-50 #44 🔶 -n 0 caveat). So the marker must fire the same
+    # which workers forward). So the marker must fire the same
     # way at -n 0 and under the pool: each worker tracks its own allocations, so
     # the over-limit test fails identically in both — parallel parity on the
     # feature, not just coexistence.
@@ -612,12 +612,18 @@ def gate_pytest_memray_limit_memory(g, args, binary):
         "1 failed, 1 passed" in r2.stdout,
         r2.stdout[-300:],
     )
+    r2 = gm.run("mem", "-n", "2", "--memray")
+    check(
+        "memray: --memray report forwarded from the workers",
+        "MEMRAY REPORT" in r2.stdout and "test_under" in r2.stdout,
+        r2.stdout[-400:],
+    )
 
 
 def gate_pytest_codspeed_coexists(g, args, binary):
     print("== pytest-codspeed (fixture/marker coexist; --codspeed runs under pool) ==")
     # Isolated venv: codspeed also registers a `benchmark` fixture (would clash
-    # with pytest-benchmark). Verdict under test: 🔶 -n 0 (top-50 #45). Without
+    # with pytest-benchmark). Verdict under test: ⚠️ (top-50 #45). Without
     # --codspeed the benchmark fixture + @mark.benchmark just run the target once
     # and must pass under the pool and at -n 0 (coexistence); with --codspeed the
     # measurement pass (walltime simulation absent valgrind) must complete under
@@ -643,6 +649,11 @@ def gate_pytest_codspeed_coexists(g, args, binary):
         "codspeed: --codspeed measurement completes under pool",
         "2 passed" in r.stdout,
         r.stdout[-300:],
+    )
+    check(
+        "codspeed: results table forwarded from the workers",
+        "Benchmark Results" in r.stdout and "test_fixture" in r.stdout,
+        r.stdout[-600:],
     )
 
 

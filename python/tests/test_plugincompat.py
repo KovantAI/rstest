@@ -1,7 +1,6 @@
 """Unit tests for third-party-plugin neutralization helpers."""
 
 import zlib
-from typing import Any
 
 from rstest_worker._internal import plugincompat
 from rstest_worker._internal.plugincompat import (
@@ -458,9 +457,6 @@ def _fake_benchmark_module(monkeypatch):
         def handle_saving(self):
             self.saved = True
 
-        def display(self, tr):
-            tr.shown = tr._tw
-
     mod = types.ModuleType("pytest_benchmark.session")
     setattr(mod, "BenchmarkSession", BenchmarkSession)  # noqa: B010
     monkeypatch.setitem(sys.modules, "pytest_benchmark.session", mod)
@@ -468,9 +464,6 @@ def _fake_benchmark_module(monkeypatch):
 
 
 class _BenchConfig:
-    option: Any
-    get_terminal_writer: Any
-
     def __init__(self, **opts):
         self._opts = opts
 
@@ -499,15 +492,10 @@ def test_patch_pytest_benchmark_keeps_auto_disable_without_measuring_flag(monkey
     assert cls(_BenchConfig(benchmark_json="j", benchmark_skip=True)).disabled is True
 
 
-def test_patch_pytest_benchmark_quiet_save_and_table_to_stderr(monkeypatch):
-    import sys
-    from types import SimpleNamespace
-
+def test_patch_pytest_benchmark_quiet_save(monkeypatch):
     cls = _fake_benchmark_module(monkeypatch)
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
     config = _BenchConfig(benchmark_json="j")
-    config.option = SimpleNamespace(color="no", code_highlight="no")
-    config.get_terminal_writer = None
     plugincompat._patch_pytest_benchmark(config)
     bs = cls(config)
     bs.handle_saving()
@@ -515,8 +503,3 @@ def test_patch_pytest_benchmark_quiet_save_and_table_to_stderr(monkeypatch):
     bs.benchmarks = ["x"]
     bs.handle_saving()
     assert bs.saved is True
-    bs.groups = ["g"]
-    tr = SimpleNamespace(_tw="stdout-writer")
-    bs.display(tr)
-    assert tr.shown._file is sys.stderr
-    assert tr._tw == "stdout-writer"

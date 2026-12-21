@@ -7,6 +7,14 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **Plugins' terminal summaries show under the pool.** At `-n ≥ 2` worker
+  stdout is not the terminal, so whatever a plugin or conftest wrote from
+  `pytest_terminal_summary` (pytest-memray's report, a custom section) or
+  printed at session finish (pytest-codspeed's results table) was lost.
+  Workers now send that output to rstest, which prints it in the run's
+  summary where pytest does: one section per worker, a section every worker
+  sent alike once. pytest-benchmark's table moves there from stderr. See
+  [Hook coverage](docs/guides/plugins.md#hook-coverage).
 - **Report plugins write whole-suite files under the pool.** pytest-html,
   pytest-json-report, pytest-json-ctrf, pytest-reportlog, pytest-md,
   pytest-nunit, pytest-csv and pytest-azurepipelines write from the xdist
