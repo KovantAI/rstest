@@ -17,7 +17,8 @@ is replaced by an rstest-native equivalent (coverage, timeouts, reruns,
 parallelism), and nothing needs porting**. The adjustments:
 
 - **pytest-html**: rstest's native merged report replaces its `--html`.
-- **pytest-sugar**: its terminal UI needs a `-n 0` run.
+- **pytest-sugar**: its terminal UI needs a `-n 0` run; under the pool,
+  `--output bar` gives the same per-test view.
 - **pytest-timeout**: rstest replaces it
   ([pytest-timeout](plugins.md#pytest-timeout)).
 - **pytest-cov**: `--cov` belongs on the rstest command line rather than in
@@ -53,7 +54,8 @@ neutralized. Four need one: pytest-cov needs `--cov` on the rstest command
 line (from `addopts` alone a parallel run writes no report), pytest-html's
 `--html` becomes rstest's native report (pytest-html's own layout takes
 `rstest -- --html=...`), pytest-sugar needs a `-n 0` run for its
-rendering, and pytest-timeout must be uninstalled or disabled with
+rendering (`--output bar` is the parallel equivalent), and pytest-timeout
+must be uninstalled or disabled with
 `-p no:timeout`.
 
 ## Plugin versions vs the vendored pytest 9

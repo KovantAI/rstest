@@ -163,7 +163,7 @@ def _repeat_rstest(suite, repeat, workers=None, warmup=0):
     def run():
         if COLD:
             shutil.rmtree(suite.cwd() / ".rstest_cache", ignore_errors=True)
-        return suite.run_rstest(workers=workers)
+        return suite.run_rstest(workers=workers, fresh_cache=False)
 
     return _repeat(run, repeat, warmup)
 

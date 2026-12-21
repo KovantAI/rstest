@@ -20,6 +20,14 @@ between 0.x releases and are listed here.
   gone. See
   [Report plugins under the pool](docs/guides/plugins.md#report-plugins-under-the-pool).
 
+### Fixes
+
+- **`--force-sugar` under the pool now says why nothing paints.** At
+  `-n ≥ 2` pytest-sugar runs in workers whose stdout is not the terminal, so
+  `--force-sugar` did nothing, silently. rstest now warns and points at
+  `--output bar`, its parallel equivalent (the default on a live terminal).
+  See [pytest-sugar](docs/guides/plugins.md).
+
 ## 0.15.0 (2026-12-21)
 
 ### Features

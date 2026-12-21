@@ -188,7 +188,7 @@ fn report_plugin_flags_no_longer_warn_under_the_pool() {
 }
 
 #[test]
-fn pool_plugin_warnings_cover_benchmark_compare_fail_only() {
+fn pool_plugin_warnings_cover_benchmark_compare_fail_and_force_sugar() {
     // pytest-benchmark measures under the pool: no warning for measuring flags.
     assert!(pool_plugin_warnings(2, &sv(&["--benchmark-only"])).is_empty());
     assert!(pool_plugin_warnings(2, &sv(&["--benchmark-json=b.json"])).is_empty());
@@ -198,6 +198,11 @@ fn pool_plugin_warnings_cover_benchmark_compare_fail_only() {
     assert!(b[0].contains("--benchmark-compare-fail"));
     // Single-worker: the plugin's own branch runs => no warning.
     assert!(pool_plugin_warnings(1, &sv(&["--benchmark-compare-fail=min:5%"])).is_empty());
+    // --force-sugar can't paint from a pool worker: one hint, none at -n 0/1.
+    let s = pool_plugin_warnings(2, &sv(&["--force-sugar"]));
+    assert_eq!(s.len(), 1);
+    assert!(s[0].contains("--output bar"));
+    assert!(pool_plugin_warnings(1, &sv(&["--force-sugar"])).is_empty());
 }
 
 #[test]

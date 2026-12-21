@@ -1469,18 +1469,31 @@ fn session_flag_present(args: &[String], flag: &str) -> bool {
 /// --ctrf, ...) need no warning: the run replays its reports into them
 /// (`plugin_reports`).
 fn pool_plugin_warnings(n: usize, args: &[String]) -> Vec<String> {
+    if n < 2 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
     // pytest-benchmark measures under the pool (the worker pins benchmark
     // tests to the serial tail), but a regression found by
     // --benchmark-compare-fail is raised in a worker's terminal summary,
     // which can't fail the rstest run.
-    if n >= 2 && session_flag_present(args, "--benchmark-compare-fail") {
-        return vec![
+    if session_flag_present(args, "--benchmark-compare-fail") {
+        out.push(
             "rstest: warning: --benchmark-compare-fail (pytest-benchmark) is honored at -n 0 \
              only; under the pool a regression is printed but does not fail the run"
                 .to_string(),
-        ];
+        );
     }
-    Vec::new()
+    // pytest-sugar paints from the process that owns the terminal; pool
+    // workers write to /dev/null, so --force-sugar does nothing there.
+    if session_flag_present(args, "--force-sugar") {
+        out.push(
+            "rstest: warning: --force-sugar (pytest-sugar) paints only at -n 0; \
+             rstest's --output bar is the parallel equivalent"
+                .to_string(),
+        );
+    }
+    out
 }
 
 /// pytest-xdist's `--looponfail` / `-f` (alone or clustered, e.g. `-fv`)
