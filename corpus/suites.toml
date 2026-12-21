@@ -148,6 +148,11 @@ noisy = [
     # Timing-sensitive dummyserver sockets and signal/EINTR tests.
     "test/with_dummyserver/test_socketlevel.py::TestProxyManager::test_connect_reconn",
     "test/test_connection.py::TestConnection::test_skip_header",
+    # macOS kernel race, not rstest: a SIGALRM from the test's interval timer
+    # can be posted after `setitimer(0)` returns, then lands once the test has
+    # restored SIG_DFL and kills the process (signal 14). The same
+    # cancel-then-restore loop in plain python3 dies the same way (2026-12-21).
+    "test/test_wait.py::test_eintr",
     # Order-dependent in the serial baseline: fails with pyOpenSSL deprecation
     # warnings (set_passwd_cb, X509.get_subject), as if pyOpenSSL were still
     # injected, only in a full run; passes alone, after test/contrib, and under
@@ -201,15 +206,35 @@ install = ["-e .", "pytest"]
 repo = "https://github.com/dateutil/dateutil"
 # attrs: tests/test_tzfile.py imports it since upstream's 4.0.0 prep (a78cbd8);
 # without it collection errors and pytest and rstest both exit 2.
-install = ["-e .", "pytest-cov", "hypothesis", "freezegun", "six", "attrs"]
+install = ["-e .", "pytest-cov", "hypothesis", "freezegun", "six", "attrs",
+           "--no-deps --target ../zinfo python-dateutil==2.9.0.post0"]
+# Upstream no longer commits src/dateutil/zoneinfo/dateutil-zoneinfo.tar.gz;
+# its CI builds it from IANA tzdata with zic. Without it ~40 tz tests fail on
+# both runners. The 2.9.0.post0 wheel (unpacked beside the checkout above, not
+# into the venv) ships the tarball built from tzdata 2024a, the exact
+# tzdata_file + sha512 the pinned zonefile_metadata.json names; copy it in.
+root_conftest = """
+import pathlib, shutil
+_here = pathlib.Path(__file__).parent
+_dst = _here / "src/dateutil/zoneinfo/dateutil-zoneinfo.tar.gz"
+if not _dst.exists():
+    shutil.copy(_here.parent / "zinfo/dateutil/zoneinfo/dateutil-zoneinfo.tar.gz", _dst)
+"""
 # pytest 9.1 non-Collection-parametrize deprecation vs `filterwarnings = error`
 # (see click); ignore that one warning on both runs to keep parity.
-args = ["-W", "ignore::pytest.PytestRemovedIn10Warning"]
+# --hypothesis-seed: test_tz_prop's test_gettz_returns_local fails on some
+# random draws under either runner (~1 in 4 runs): 1901-12-13 past its
+# NEGATIVE_EPOCHALYPSE bound ('LMT' vs 'EST', upstream GH #590 TODO), or the
+# 2008-11-02 DST fold. A fixed seed makes both runs draw the same examples.
+args = ["-W", "ignore::pytest.PytestRemovedIn10Warning", "--hypothesis-seed=0"]
 # The shallow, tagless clone makes setuptools_scm version the checkout 0.1.devN,
 # so a later step's `python-dateutil>=2.7` (freezegun) swaps the editable install
 # for PyPI's newest (3.0.0 warns on `dateutil.zoneinfo` import -> collection
 # error under `filterwarnings = error`). Pin the checkout to its real version.
-env = { SETUPTOOLS_SCM_PRETEND_VERSION = "2.9.0.post0" }
+# TZ: test_tz_prop's test_gettz_returns_local compares gettz() with the host's
+# local zone; under a WET-ish host zone it fails ('LMT' != 'WET' at 1901).
+# Upstream CI pins TZ=America/New_York, so do the same.
+env = { SETUPTOOLS_SCM_PRETEND_VERSION = "2.9.0.post0", TZ = "America/New_York" }
 
 [jsonschema]
 repo = "https://github.com/python-jsonschema/jsonschema"
