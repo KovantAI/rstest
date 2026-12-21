@@ -55,7 +55,7 @@ plugin's category, not yet runtime-verified.
 | 26 | pytest-dependency | 8.9M | ✅ Works | V | The tests a `depends` entry links run as one chain on one worker, in collection order, under every `--dist` mode (e2e gate: cross-file, warm-cache and auto-lazy cases). Chain members are not rerun. An explicit `--collect lazy` can split a chain across files (it warns; auto-lazy stays off for such suites). |
 | 27 | pytest-sugar | 8.2M | 🔶 `-n 0` | V | Terminal-rendering; sugar itself paints at `-n 0` only (rstest owns the terminal). Under the pool, use `--output bar` (the default on a live terminal at `-n ≥ 2`), rstest's parallel equivalent; `--force-sugar` at `-n ≥ 2` warns. Corpus-flagged as a benign silent/terminal case. |
 | 28 | allure-pytest | 8.1M | ✅ Works | V | Writes one result file per test to a results dir: one file per test across workers (e2e gate). |
-| 29 | pytest-custom-exit-code | 7.9M | ⚠️ Caveat | V | rstest computes the exit status from merged results; the plugin's per-worker exit hook is overridden: `--suppress-tests-failed-exit-code` cannot green a failing run (e2e gate). |
+| 29 | pytest-custom-exit-code | 7.9M | ✅ Works | V | rstest applies `--suppress-tests-failed-exit-code` and `--suppress-no-test-exit-code` to the merged exit status, from the command line or `addopts` (e2e gate). A failure from an rstest gate (`--durations-regress`, `--fail-on-leak`, `--doctor-fail-on`, diff coverage) still fails the run. |
 | 30 | pytest-instafail | 7.3M | 🔶 `-n 0` | V | Inline failure printing is terminal-owned; coexists under the pool (e2e gate). rstest streams failures natively (live progress). |
 | 31 | pytest-postgresql | 6.6M | ✅ Works | V | Per-worker DB instance on a free port (e2e `plugin-services` gate). |
 | 32 | pytest-recording | 6.1M | ✅ Works | V | VCR cassettes are per-test files; record and replay both parallel-safe. Corpus: langchain (`libs/langchain_v1` unit tests) VCR replay at `-n auto`. |
@@ -136,13 +136,13 @@ next verification tranche.
 
 ## Summary by verdict (ranks 1–50)
 
-- **✅ Works, 29:** the majority need nothing (json-ctrf, html, json-report, asyncio, mock, hypothesis, env, httpx, django, repeat, socket, syrupy, base-url, randomly, playwright, homeassistant, allure, postgresql, recording, aiohttp, dotenv, subtests, httpserver, bdd, factoryboy, snapshot, retry, random-order, dependency).
+- **✅ Works, 30:** the majority need nothing (json-ctrf, html, json-report, asyncio, mock, hypothesis, env, httpx, django, repeat, socket, syrupy, base-url, randomly, playwright, homeassistant, allure, custom-exit-code, postgresql, recording, aiohttp, dotenv, subtests, httpserver, bdd, factoryboy, snapshot, retry, random-order, dependency).
 - **🟦 Native, 6:** rstest has a first-class replacement (cov, timeout, rerunfailures, split, timeouts, github-actions-annotate).
 - **🔶 `-n 0`, 6:** terminal / benchmark / memory features want single-worker (sugar, instafail, testmon, durations, memray, codspeed).
-- **⚠️ Caveat, 4:** works with a limit (benchmark, custom-exit-code, order, ordering).
+- **⚠️ Caveat, 3:** works with a limit (benchmark, order, ordering).
 - **➖ N/A, 5:** no parallel interaction (xdist neutralized, metadata, unordered, icdiff, check).
 
-**40 of 50 run unchanged, via a native flag, or are unaffected; 4 more work
+**41 of 50 run unchanged, via a native flag, or are unaffected; 3 more work
 with a caveat; the remaining 6 want `-n 0` for one terminal / benchmark /
 memory feature.** None of them crash under the pool.
 
