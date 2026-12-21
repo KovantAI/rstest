@@ -209,6 +209,13 @@ assert 0.9 < dur < 3  # hard upper bound
 
 The `< 3` upper bound breaks under CPU saturation.
 
+On macOS the `test_eintr*` tests can also kill their worker with signal 14
+(SIGALRM). The kernel can post one more timer signal after
+`setitimer(ITIMER_REAL, 0)` returns; it arrives once the test has put back
+`SIG_DFL`, whose default action ends the process. The same cancel-then-restore
+loop in plain `python3`, with no test runner, dies the same way. Load widens
+the window, so a parallel run hits it more often than a serial one.
+
 ### anyio: subprocess-cancellation tests
 
 Spawn a subprocess, cancel it, assert termination within a deadline.

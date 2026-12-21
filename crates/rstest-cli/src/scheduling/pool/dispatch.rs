@@ -85,6 +85,20 @@ pub(super) enum Take {
 }
 
 impl Dispatch {
+    /// Move `last` (known absorbed-wait culprits) to the end of the queue,
+    /// so each runs last on its worker and the wait it leaves (a request its
+    /// session server keeps serving) goes into that worker's teardown, not
+    /// onto a later test. Call before dispatching starts. Only items behind
+    /// the lead prefix move: a lead item is a long pole or a fixture group.
+    pub(super) fn defer(&mut self, last: &HashSet<u64>) {
+        let (kept, moved): (Vec<u64>, Vec<u64>) = self.order[self.slow_count..]
+            .iter()
+            .partition(|i| !last.contains(i));
+        self.order.truncate(self.slow_count);
+        self.order.extend(kept);
+        self.order.extend(moved);
+    }
+
     /// The next take is a single long pole (head of `order`, nothing requeued
     /// ahead of it).
     pub(super) fn in_slow_zone(&self) -> bool {

@@ -775,3 +775,28 @@ fn loadfile_keeps_files_linked_by_a_chain_on_one_worker() {
     .unwrap();
     assert_eq!(drain(&mut d, 1, false), vec![vec![0, 1, 3, 4], vec![2]]);
 }
+
+#[test]
+fn a_known_culprit_goes_last_behind_the_lead() {
+    // psf/requests: `read_timeout` leaves the session `httpbin` server busy
+    // ~20s, and whichever `httpbin` test comes after it on its worker waits
+    // that out. Sent last, its wait goes into the worker's teardown.
+    let names = ids(&["pole", "read_timeout", "connect", "encoded", "retries"]);
+    let cache = HashMap::from([("pole".to_string(), 5.0)]);
+    let mut d = dispatch(
+        &names,
+        vec![],
+        HashMap::new(),
+        &cache,
+        Dist::Load,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!((d.order.clone(), d.slow_count), (vec![0, 1, 2, 3, 4], 1));
+    d.defer(&HashSet::from([1]));
+    assert_eq!(d.order, [0, 2, 3, 4, 1]);
+    // A lead item stays in the lead.
+    d.defer(&HashSet::from([0]));
+    assert_eq!(d.order, [0, 2, 3, 4, 1]);
+}

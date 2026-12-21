@@ -211,6 +211,11 @@ fn silent_master_warnings_cover_benchmark_and_multiple_flags() {
     let b = silent_master_plugin_warnings(2, &sv(&["--benchmark-compare-fail=min:5%"]));
     assert_eq!(b.len(), 1);
     assert!(b[0].contains("--benchmark-compare-fail"));
+    // --force-sugar can't paint from a pool worker: one hint, none at -n 0/1.
+    let s = silent_master_plugin_warnings(2, &sv(&["--force-sugar"]));
+    assert_eq!(s.len(), 1);
+    assert!(s[0].contains("--output bar"));
+    assert!(silent_master_plugin_warnings(1, &sv(&["--force-sugar"])).is_empty());
     // Several dark flags in one run => one warning each.
     let many =
         silent_master_plugin_warnings(2, &sv(&["--csv=r.csv", "--md=r.md", "--nunit-xml=n.xml"]));

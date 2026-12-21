@@ -183,7 +183,7 @@ fn waits_render_both_sides() {
     let out = cap.out();
     assert!(
         out.contains(
-            "  waits      leaves ~9.98s for the next test on its worker (3 of 3 runs); \
+            "  waits      leaves ~9.98s for a later test on its worker (3 of 3 runs); \
                  absorbed by t.py::a, t.py::b\n"
         ),
         "{out}"

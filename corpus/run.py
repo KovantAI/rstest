@@ -91,9 +91,15 @@ def _private_tmp(env):
     pytest and rstest alike (2026-11-02: flask, click, jinja2). Made under
     /tmp, shorter than macOS's /var/folders/.../T: AF_UNIX socket paths cap at
     104 bytes, and anyio's socket tests broke under the longer root.
+
+    Hypothesis's example database goes here too. In the checkout's .hypothesis
+    a failure one run happened to find (dateutil's 1901 tzname edge) replayed
+    in every later run, and rstest's finds leaked into the next pytest
+    baseline (2026-12-21).
     """
     path = tempfile.mkdtemp(prefix="rsc-", dir="/tmp" if os.path.isdir("/tmp") else None)
     env["TMPDIR"] = path
+    env["HYPOTHESIS_STORAGE_DIRECTORY"] = os.path.join(path, "hypothesis")
     try:
         yield
     finally:
@@ -555,7 +561,12 @@ class Suite:
             *self.target_args(),
         ]
 
-    def run_rstest(self, workers=None):
+    def run_rstest(self, workers=None, fresh_cache=True):
+        """`fresh_cache` (parity default): run on an empty cache, so flake
+        history and auto-quarantine from earlier parity runs can't change this
+        one's outcomes. It lives in the suite dir, wiped at the start rather
+        than the end, so the last run's journal stays for `rstest replay` /
+        `explain`. bench passes False: warm timing needs durations kept."""
         self.own_rootdir()
         snap = self.dir / "rstest.json"
         # Drop any prior snapshot: rstest exits non-zero and writes nothing on a
@@ -566,6 +577,10 @@ class Suite:
         log(f"  {self.name}: rstest starting ({nlabel}, --worker-timeout 120)")
         t0 = time.monotonic()
         env = self.env()
+        if fresh_cache:
+            cache = self.dir / "rstest_cache"
+            _wipe(cache)
+            env["RSTEST_CACHE"] = str(cache)
         with _private_tmp(env):
             r = sh(self.rstest_argv(snap, workers), cwd=self.cwd(), env=env)
         wall = time.monotonic() - t0
