@@ -281,3 +281,67 @@ fn names_the_test_that_queued_the_wait_on_a_shared_server() {
     // missed this case: `connect_b` carried a lump in 2 of its 4 runs.
     assert_eq!(absorbed_waits(&h, &o, &Sharing::default()), []);
 }
+
+#[test]
+fn a_culprit_stays_known_until_its_victim_runs_after_it_without_waiting() {
+    let h = history(
+        2,
+        &[
+            ("timeout", &[Some(0.1), Some(0.1)]),
+            ("a", &[Some(10.0), Some(0.02)]),
+            ("b", &[Some(0.02), Some(0.02)]),
+        ],
+    );
+    let culprits = [AbsorbedWait {
+        culprit: "timeout".into(),
+        lump_seconds: 9.98,
+        runs: 2,
+        of_runs: 2,
+        absorbed_by: vec!["a".into()],
+    }];
+    let none = Sharing::default();
+    let order = |w: &[&str]| vec![w.iter().map(|s| s.to_string()).collect::<Vec<_>>()];
+    let after = |known, w: &[&str], calls: &[(&str, f64)]| {
+        let calls: HashMap<&str, f64> = calls.iter().copied().collect();
+        next_known(known, &h, &[], &order(w), &calls, &none)
+    };
+    let timeout = BTreeMap::from([(
+        "timeout".to_string(),
+        Known {
+            lump_seconds: 9.98,
+            victims: vec!["a".into()],
+        },
+    )]);
+
+    // Learned from the culprit list.
+    let known = next_known(
+        BTreeMap::new(),
+        &h,
+        &culprits,
+        &order(&["a", "timeout"]),
+        &HashMap::new(),
+        &none,
+    );
+    assert_eq!(known, timeout);
+    // Sent last (nothing after it), and aged out of the journals: still
+    // known, or the next run puts it back in front of a test.
+    assert_eq!(
+        after(known.clone(), &["a", "b", "timeout"], &[("a", 0.02)]),
+        timeout
+    );
+    // Followed by a test it never slowed: no evidence either way.
+    assert_eq!(
+        after(known.clone(), &["timeout", "b"], &[("b", 0.02)]),
+        timeout
+    );
+    // Its victim right after it, slow again: still known.
+    assert_eq!(
+        after(known.clone(), &["timeout", "a"], &[("a", 10.0)]),
+        timeout
+    );
+    // Its victim right after it, fast: the wait is gone, so is the culprit.
+    assert_eq!(
+        after(known, &["timeout", "a"], &[("a", 0.02)]),
+        BTreeMap::new()
+    );
+}

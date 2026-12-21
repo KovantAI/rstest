@@ -676,6 +676,17 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                             keep.as_ref(),
                             &chains,
                         );
+                        // Shuffle sets its own order; the affinity modes
+                        // keep a group's order.
+                        if dist == Dist::Load && shuffle.is_none() {
+                            if let Some(d) = dispatch.as_mut() {
+                                let known = crate::reporting::absorbed::load_culprits();
+                                let last: HashSet<u64> = (0..ids.len() as u64)
+                                    .filter(|&i| known.contains_key(&ids[i as usize]))
+                                    .collect();
+                                d.defer(&last);
+                            }
+                        }
                         if mode == crate::reporting::progress::Mode::Verbose {
                             if let Some(l) = dispatch.as_ref().and_then(|d| d.failfast) {
                                 sink.warn(&failfast_note(l));

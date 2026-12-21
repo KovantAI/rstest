@@ -410,6 +410,14 @@ wait has its fastest recorded time saved to the duration cache (so the next
 run doesn't schedule it as a long pole), and
 [`--durations-regress`](slowdowns.md#what-counts-as-a-regression) doesn't
 judge it. The run history keeps the real time.
+
+A listed test is also remembered in `.rstest_cache/absorbed.json`, and
+`--dist load` (without `--shuffle`) dispatches it last, so it is the last test
+on its worker and the wait it leaves goes into that worker's fixture teardown
+instead of onto another test. A test that takes this long on its own (a long
+pole) keeps its place at the front. It stays remembered after it stops
+showing up here (sent last, it has no follower left to slow down), until a run
+puts one of the tests it slowed right after it and that test doesn't wait.
 [`rstest explain <nodeid>`](../reference/cli-commands.md#explain) shows either
 side for one test: the wait it leaves, or the waits it carried.
 

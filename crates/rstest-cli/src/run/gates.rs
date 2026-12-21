@@ -741,6 +741,7 @@ fn absorbed_waits(
     if let Some(order) = this_run {
         let calls: std::collections::HashMap<&str, f64> =
             run.durations().map(|(id, d)| (id.as_str(), d)).collect();
+        absorbed::record_culprits(history.get(), &culprits, order, &calls, &sharing);
         let carried = absorbed::absorbed_in_run(history.get(), &culprits, order, &calls, &sharing);
         for (test, culprit, fast) in carried {
             run.mark_absorbed(&test, &culprit, fast);

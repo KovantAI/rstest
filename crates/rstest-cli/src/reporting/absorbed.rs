@@ -6,9 +6,9 @@
 //! follower. Found by pairing the history's call times with the per-worker
 //! order the replay journals keep for the same runs (see [`Sharing`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::history::{is_pass, History};
 
@@ -282,6 +282,98 @@ pub fn absorbed_by(
         .collect();
     out.sort_by(|a, b| b.runs.cmp(&a.runs).then_with(|| a.culprit.cmp(&b.culprit)));
     out
+}
+
+/// `.rstest_cache/absorbed.json`: the known culprits, with the tests their
+/// wait landed on. Dispatch sends them last, so each ends its worker's run and
+/// the wait it leaves goes into session teardown instead of onto a test.
+pub const FILE: &str = "absorbed.json";
+const SCHEMA: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Known {
+    /// Its median lump, in seconds.
+    pub lump_seconds: f64,
+    /// Tests that carried it.
+    pub victims: Vec<String>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Stored {
+    schema: u32,
+    culprits: BTreeMap<String, Known>,
+}
+
+impl crate::cache::Versioned for Stored {
+    const SCHEMA: u32 = SCHEMA;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
+}
+
+/// The known culprits; missing or corrupt reads as none.
+pub fn load_culprits() -> BTreeMap<String, Known> {
+    crate::cache::load_versioned::<Stored>(&crate::cache::file(FILE))
+        .map(|s| s.culprits)
+        .unwrap_or_default()
+}
+
+/// Store [`next_known`] for this run.
+pub fn record_culprits(
+    history: &History,
+    culprits: &[AbsorbedWait],
+    order: &[Vec<String>],
+    calls: &HashMap<&str, f64>,
+    sharing: &Sharing,
+) {
+    let known = next_known(load_culprits(), history, culprits, order, calls, sharing);
+    let doc = Stored {
+        schema: SCHEMA,
+        culprits: known,
+    };
+    let _ = crate::cache::store_versioned(&crate::cache::file(FILE), &doc);
+}
+
+/// The known culprits after this run: the current `culprits`, plus the ones
+/// already known. Once sent last, a culprit has no follower left to lump, so
+/// it ages out of the journals; it must stay known anyway, or the next run
+/// puts it back in front of a test. It is dropped only on evidence: this run
+/// (`order`, `calls`) put one of its victims right after it, and that test
+/// did not wait.
+fn next_known(
+    mut known: BTreeMap<String, Known>,
+    history: &History,
+    culprits: &[AbsorbedWait],
+    order: &[Vec<String>],
+    calls: &HashMap<&str, f64>,
+    sharing: &Sharing,
+) -> BTreeMap<String, Known> {
+    for c in culprits {
+        let k = known.entry(c.culprit.clone()).or_insert_with(|| Known {
+            lump_seconds: 0.0,
+            victims: Vec::new(),
+        });
+        k.lump_seconds = c.lump_seconds;
+        for v in &c.absorbed_by {
+            if !k.victims.contains(v) {
+                k.victims.push(v.clone());
+            }
+        }
+    }
+    let fastest = fastest(history);
+    for (culprit, next) in order.iter().flat_map(|w| pairs(w, sharing)) {
+        let cleared = known
+            .get(culprit)
+            .is_some_and(|k| k.victims.iter().any(|v| v == next))
+            && matches!(
+                (calls.get(next), fastest.get(next)),
+                (Some(&call), Some(&fast)) if !is_lump(call, fast)
+            );
+        if cleared {
+            known.remove(culprit);
+        }
+    }
+    known
 }
 
 /// Each test's fastest recorded passing call.
