@@ -20,7 +20,9 @@ between 0.x releases and are listed here.
   that needs one sets it up; every other worker gets its (pickled) value, and
   it is torn down once, after the last worker using it. One docker-compose
   stack or broker per run instead of one per worker, for conftest and plugin
-  fixtures alike (pytest-docker, pytest-celery, pytest-docker-tools). See
+  fixtures alike (pytest-docker, pytest-celery, pytest-docker-tools).
+  `django_db_setup` is refused: sharing it would leave every worker but
+  one on the real database. See
   [Share one session fixture across workers](docs/guides/parallel-safety.md#share-one-session-fixture-across-workers).
 
 - **`rstest evaluate`: the adoption benchmark as one command.** Runs the
@@ -100,6 +102,41 @@ between 0.x releases and are listed here.
   collection still keeps full collection for a suite with such a file: the
   split still loses to it (aiohttp: 67s). See
   [Lazy collection](docs/concepts/lazy-collection.md#when-it-doesnt).
+
+### Fixes
+
+- **A session error no longer stops a `--collect lazy` run.** An error that
+  escapes a worker's pytest session (a warning raised at unconfigure under
+  `filterwarnings = error`, such as a leaked socket's `ResourceWarning`) was
+  taken for a collection error: the run exited 2 instead of 1. It now exits
+  1, as with full collection and pytest.
+
+- **pytest-benchmark measures under the pool.** `-n 2 --benchmark-only` failed
+  with "Can't have both --benchmark-only and --benchmark-disable", and
+  `--benchmark-json` / `--benchmark-autosave` wrote nothing at `-n ≥ 2`. With
+  a measuring flag, tests using the `benchmark` fixture now run alone on one
+  worker after the parallel phase, write the JSON, and print the table.
+  `--benchmark-compare-fail` still fails the run only at `-n 0` (rstest warns).
+
+- **pytest-dependency works under the pool.** It keeps each test's outcome
+  in the process that ran it, so a dependent on another worker than its
+  dependency was skipped although the dependency passed: always for a
+  cross-file `scope="session"` dependency, and from the second run on for a
+  dependent slow enough that the duration cache sent it out first. The run
+  stayed green. Now the tests a `depends` entry links form a chain that runs
+  on one worker, in collection order, under every `--dist` mode, `--shard`,
+  `--incremental` and `--budget`. Chain members are not rerun (a retry on
+  another worker would skip instead of failing). Auto-lazy collection stays
+  off for a suite with a chain across files, and an explicit `--collect lazy`
+  warns about it.
+
+- **`--incremental` no longer records a stale green after a save during
+  the run.** The hashes stored for the next run were read after the run, so
+  a test file (or a file it imports or covers) saved while the run was going
+  was stored as green under its new content, although the run tested the
+  old one. The next run skipped it, even if the edit broke it. Most likely
+  under `--watch`, where you save while a cycle runs. Now such a save drops
+  the record, and the next run skips nothing and records afresh.
 
 ## 0.14.0 (2026-12-11)
 

@@ -344,8 +344,12 @@ pub fn run_lazy_pool(
             Ok(Event::CollectError { path, longrepr }) => {
                 // A file collected again elsewhere (steal / redistribution)
                 // reports the same error: shown once.
+                // A `<session: X>` error escaped a worker's whole session
+                // (e.g. at unconfigure): recorded, not a collection abort,
+                // as in the eager pool (the worker's exit status 1 rides on).
+                let session_error = path.starts_with("<session: ");
                 pr.collect_error(path, longrepr, sink);
-                if !continue_on_collect_errors && !ctl.stopping {
+                if !continue_on_collect_errors && !ctl.stopping && !session_error {
                     // pytest aborts on collection errors; in lazy mode the
                     // error can surface mid-run - stop dispatching and wind
                     // down (already-final outcomes stay reported).

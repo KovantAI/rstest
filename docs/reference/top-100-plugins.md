@@ -44,7 +44,7 @@ plugin's category, not yet runtime-verified.
 | 14 | pytest-split | 21.0M | 🟦 Native | V | Group selection is deselection (honored under the pool: e2e gate); rstest sharding is native `--shard K/N`. |
 | 15 | pytest-repeat | 15.5M | ✅ Works | i | `@mark.repeat(N)` expands at collection, so the copies distribute across workers. No gate yet. |
 | 16 | pytest-json-report | 15.0M | 🔴 Silent / 🟦 | V | Report aggregator; no file at `-n ≥ 2`, written at `-n 0` (e2e gate). Use native `--report-json`. |
-| 17 | pytest-benchmark | 14.2M | 🔶 `-n 0` | V | Auto-disables at `-n ≥ 2` (sees the pool as xdist); benchmark at `-n 0`, read `--benchmark-json`. e2e gate: no `--benchmark-json` written at `-n ≥ 2`, measured + written at `-n 0`. |
+| 17 | pytest-benchmark | 14.2M | ⚠️ Caveat | V | With a measuring flag (`--benchmark-only`, `--benchmark-json`, `--benchmark-autosave`, ...) benchmark tests run alone on one worker after the parallel phase, so the numbers are real; the table prints on stderr. Without one it stays auto-disabled (target runs once). Caveat: `--benchmark-compare-fail` fails the run only at `-n 0`. e2e gate: JSON, autosave and `--benchmark-only` at `-n 2`, each benchmark after every plain test. |
 | 18 | pytest-socket | 13.9M | ✅ Works | V | Loads under the pool in the langchain and urllib3 corpus suites at `-n auto`; `--allow-hosts` fails a hidden call on every worker, alongside `--doctor` (e2e `pytest-socket` gate); `--disable-socket` is not exercised. The recommended way to fail the calls doctor's NETWORK ACCESS lists. |
 | 19 | syrupy | 13.4M | ✅ Works | V | Snapshot asserts are per-test; run `--snapshot-update` at `-n 0` to avoid same-file write races. Corpus: langchain (`libs/core`) + langgraph snapshot asserts at `-n auto`. |
 | 20 | pytest-unordered | 11.0M | ➖ N/A | V | Assertion helper; works under the pool (e2e gate). |
@@ -53,7 +53,7 @@ plugin's category, not yet runtime-verified.
 | 23 | pytest-icdiff | 9.7M | ➖ N/A | V | Assertion-diff repr; side-by-side diff reaches worker failure output (e2e gate). |
 | 24 | pytest-playwright | 9.6M | ✅ Works | V | Per-worker browser context; `page` fixture works under the pool (e2e `plugin-services` gate). Its `--output DIR` reaches the plugin unless DIR is one of rstest's `--output` style names (then use `-- --output DIR`; see [shadowed flags](cli.md#shadowed-flags)). |
 | 25 | pytest-homeassistant-custom-component | 9.4M | ✅ Works | V | Fixture bundle; per-worker `hass` fixture works under the pool (e2e `plugin-services` gate). |
-| 26 | pytest-dependency | 8.9M | ⚠️ Caveat | V | Cross-test deps may span workers at `-n ≥ 2`; honored at `-n 0` (dependent skipped when dep fails: e2e gate), or use `--dist loadscope`. |
+| 26 | pytest-dependency | 8.9M | ✅ Works | V | The tests a `depends` entry links run as one chain on one worker, in collection order, under every `--dist` mode (e2e gate: cross-file, warm-cache and auto-lazy cases). Chain members are not rerun. An explicit `--collect lazy` can split a chain across files (it warns; auto-lazy stays off for such suites). |
 | 27 | pytest-sugar | 8.2M | 🔶 `-n 0` | V | Terminal-rendering; not painted at `-n ≥ 2` (rstest owns the terminal). Corpus-flagged as a benign silent/terminal case. |
 | 28 | allure-pytest | 8.1M | ✅ Works | V | Writes one result file per test to a results dir: one file per test across workers (e2e gate). |
 | 29 | pytest-custom-exit-code | 7.9M | ⚠️ Caveat | V | rstest computes the exit status from merged results; the plugin's per-worker exit hook is overridden: `--suppress-tests-failed-exit-code` cannot green a failing run (e2e gate). |
@@ -139,15 +139,15 @@ next verification tranche.
 
 ## Summary by verdict (ranks 1–50)
 
-- **✅ Works, 25:** the majority need nothing (asyncio, mock, hypothesis, env, httpx, django, repeat, socket, syrupy, base-url, randomly, playwright, homeassistant, allure, postgresql, recording, aiohttp, dotenv, subtests, httpserver, bdd, factoryboy, snapshot, retry, random-order).
+- **✅ Works, 26:** the majority need nothing (asyncio, mock, hypothesis, env, httpx, django, repeat, socket, syrupy, base-url, randomly, playwright, homeassistant, allure, postgresql, recording, aiohttp, dotenv, subtests, httpserver, bdd, factoryboy, snapshot, retry, random-order, dependency).
 - **🟦 Native, 6:** rstest has a first-class replacement (cov, timeout, rerunfailures, split, timeouts, github-actions-annotate).
-- **🔶 `-n 0`, 7:** terminal / benchmark / memory features want single-worker (benchmark, sugar, instafail, testmon, durations, memray, codspeed).
-- **⚠️ Caveat, 4:** works with a limit (dependency, custom-exit-code, order, ordering).
+- **🔶 `-n 0`, 6:** terminal / benchmark / memory features want single-worker (sugar, instafail, testmon, durations, memray, codspeed).
+- **⚠️ Caveat, 4:** works with a limit (benchmark, custom-exit-code, order, ordering).
 - **🔴 Silent, 3:** report aggregators gated on the controller (json-ctrf, html, json-report); emit at `-n 0` or use a native artifact.
 - **➖ N/A, 5:** no parallel interaction (xdist neutralized, metadata, unordered, icdiff, check).
 
-**36 of 50 run unchanged or via a native flag; 4 more work with a caveat; the
-remaining 10 want `-n 0` for one reporting / ordering / benchmark feature.**
+**36 of 50 run unchanged or via a native flag; 5 more work with a caveat; the
+remaining 9 want `-n 0` for one reporting / ordering / benchmark feature.**
 None of them crash under the pool, but the 3 silent reporters produce no
 artifact there, so treat them as not working in parallel and use the native
 equivalent.
@@ -176,7 +176,7 @@ reporters have native rstest equivalents.
 ## Detecting dark plugins
 
 When a parallel run (`-n ≥ 2`) is invoked with a flag whose plugin goes dark under the pool (`--json-report`,
-`--report-log`, `--ctrf`, `--nunit-xml`, `--md`, `--benchmark*`), or with
+`--report-log`, `--ctrf`, `--nunit-xml`, `--md`), or with
 `--csv` (racy rather than dark), rstest prints a heads-up before the run
 naming the plugin and the parallel-safe alternative; see
 [the silent-no-op class](../guides/plugins.md#the-silent-no-op-class). This is

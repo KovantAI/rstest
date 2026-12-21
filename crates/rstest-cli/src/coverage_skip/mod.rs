@@ -288,6 +288,10 @@ pub struct ConfigState {
     /// relpath -> content id. [`skippable_now`] decides what a change to them
     /// re-runs (see [`RecordedInputs::unread`]).
     pub meta: HashMap<String, String>,
+    /// When this state was read, before the run. A file record would vouch
+    /// for that changed since was saved mid-run: the run tested the old
+    /// content, so its hash must not be stored. `None` = no check.
+    pub started: Option<std::time::SystemTime>,
 }
 
 /// Hash the current content of the project's config files (order-stable), so a
@@ -301,6 +305,7 @@ pub struct ConfigState {
 /// every unmeasured non-test first-party `.py` is folded too (module note), and
 /// the unmeasured test-named ones are returned in [`ConfigState::test_named`].
 pub fn config_state(scope: &Path, cov: &CovScope) -> ConfigState {
+    let started = Some(std::time::SystemTime::now());
     let mut h = Sha256::new();
     for name in CONFIG_FILES {
         if let Some(sha) = current_sha256(&scope.join(name)) {
@@ -362,6 +367,7 @@ pub fn config_state(scope: &Path, cov: &CovScope) -> ConfigState {
         test_named,
         index_cov_args: None,
         index_cov_cwd: None,
+        started,
     }
 }
 
@@ -827,7 +833,85 @@ pub fn record(
         index_cov_args: config.index_cov_args.clone(),
         index_cov_cwd: config.index_cov_cwd.clone(),
     };
-    let _ = cache::store_versioned(&cache::file_in(scope, FILE), &doc);
+    let path = cache::file_in(scope, FILE);
+    // A save that landed mid-run (common under --watch): the run tested the
+    // old content, but the hashes above, and covtool's index, are of the new
+    // one, so storing them would skip the edited test next run with a stale
+    // green. Drop the record instead; the next run skips nothing and records
+    // afresh.
+    if let Some(start) = config.started {
+        let index = crate::select::load_coverage_index().unwrap_or_default();
+        let mut vouched = doc
+            .test_file_hashes
+            .keys()
+            .chain(doc.import_hashes.keys())
+            .chain(index.files.keys());
+        if vouched.any(|f| saved_since(&cache::resolve(f), start)) {
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+    }
+    let _ = cache::store_versioned(&path, &doc);
+}
+
+/// Whether `path` exists and was written at or after `since`: the inode
+/// change time on Unix (which `mv` and `cp -p` move forward too), the NTFS
+/// ChangeTime on Windows, else mtime. Not mtime where avoidable: `touch -d`,
+/// `os.utime` or an unpacked archive can date it into the future, which would
+/// drop every record until the clock caught up. The change time can't be set
+/// that way: any such touch moves it to now.
+pub(crate) fn saved_since(path: &Path, since: std::time::SystemTime) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    let stamp = {
+        use std::os::unix::fs::MetadataExt;
+        u64::try_from(meta.ctime()).ok().and_then(|s| {
+            std::time::UNIX_EPOCH.checked_add(std::time::Duration::new(
+                s,
+                u32::try_from(meta.ctime_nsec()).unwrap_or(0),
+            ))
+        })
+    };
+    #[cfg(windows)]
+    let stamp = ntfs_change_time(path).or_else(|| meta.modified().ok());
+    #[cfg(not(any(unix, windows)))]
+    let stamp = meta.modified().ok();
+    stamp.is_some_and(|t| t >= since)
+}
+
+/// The file's ChangeTime (last data or metadata change), as a `SystemTime`.
+#[cfg(windows)]
+fn ntfs_change_time(path: &Path) -> Option<std::time::SystemTime> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileBasicInfo, GetFileInformationByHandleEx, FILE_BASIC_INFO,
+    };
+    let f = std::fs::File::open(path).ok()?;
+    // SAFETY: a zeroed FILE_BASIC_INFO is valid; the handle is open for the
+    // call and the buffer size matches the struct.
+    let mut info: FILE_BASIC_INFO = unsafe { std::mem::zeroed() };
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            f.as_raw_handle() as _,
+            FileBasicInfo,
+            (&raw mut info).cast(),
+            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    };
+    (ok != 0).then_some(())?;
+    filetime_to_system(info.ChangeTime)
+}
+
+/// A FILETIME (100ns ticks since 1601-01-01 UTC) as a `SystemTime`.
+#[cfg(any(windows, test))]
+fn filetime_to_system(ticks: i64) -> Option<std::time::SystemTime> {
+    const UNIX_EPOCH_TICKS: i64 = 116_444_736_000_000_000;
+    let since_epoch = u64::try_from(ticks.checked_sub(UNIX_EPOCH_TICKS)?).ok()?;
+    std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_nanos(
+        since_epoch.checked_mul(100)?,
+    ))
 }
 
 /// The [`RecordedInputs`] to store: this run's observations (`seen`, absolute

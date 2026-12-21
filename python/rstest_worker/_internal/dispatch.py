@@ -13,6 +13,8 @@ import pytest
 if TYPE_CHECKING:
     # Annotations only: the TypedDict schema costs ~2ms to import.
     from rstest_worker._internal import messages as m
+from rstest_worker._internal import depchains
+from rstest_worker._internal.plugincompat import benchmark_pinned
 from rstest_worker._internal.retry import flaky_reruns
 from rstest_worker._internal.stream import StreamPlugin
 
@@ -263,6 +265,14 @@ def _run_protocol(conn, item, nextitem) -> None:
         raise
 
 
+def _is_serial(item, bench: bool) -> bool:
+    """`@serial`, or a measured pytest-benchmark test: both run alone on one
+    worker after the parallel phase."""
+    if item.get_closest_marker("serial") is not None:
+        return True
+    return bench and "benchmark" in getattr(item, "fixturenames", ())
+
+
 class PoolDebuggerGuard:
     """Mixin for the pool-worker plugins: route `breakpoint()` and
     `pdb.set_trace()` to `_no_terminal_set_trace` (passthrough runs, where the
@@ -341,10 +351,9 @@ class ItemDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
             if cache is not None:
                 payload["cache_dir"] = str(cache._cachedir)
             payload.update(_session_roots(session.config))
+            bench = benchmark_pinned(session.config)
             payload["serial"] = [
-                i
-                for i, item in enumerate(session.items)
-                if item.get_closest_marker("serial") is not None
+                i for i, item in enumerate(session.items) if _is_serial(item, bench)
             ]
             flaky = {}
             groups = {}
@@ -361,6 +370,9 @@ class ItemDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
                 payload["flaky"] = flaky
             if groups:
                 payload["groups"] = groups
+            linked = depchains.chains(session.items, session.config)
+            if linked:
+                payload["chains"] = linked
         self._conn.send("collection_done", payload)
 
     def pytest_runtestloop(self, session):
@@ -592,11 +604,12 @@ class LazyDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
         by_path = {p: [] for p in paths}
         by_path.update(self._collect_by_path(session, wanted))
         total = 0
+        bench = benchmark_pinned(session.config)
         for path in paths:
             items = by_path[path]
             total += len(items)
             ids = [it.nodeid for it in items]
-            serial = [it.nodeid for it in items if it.get_closest_marker("serial") is not None]
+            serial = [it.nodeid for it in items if _is_serial(it, bench)]
             payload: m.FileCollectedPayload = {"path": path, "ids": ids}
             if serial:
                 payload["serial"] = serial

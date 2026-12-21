@@ -436,6 +436,19 @@ def gate_session_error_output(g, args, binary):
         in doc.get("collect_error_reprs", {}).get("<session: PytestWarning>", ""),
         json.dumps(doc.get("collect_error_reprs"))[:200],
     )
+    # The pools exit 1 too. The lazy pool took the session error for a
+    # mid-run collection error and forced exit 2 (corpus urllib3: leaked
+    # sockets GC'd at unconfigure, 2026-12-20).
+    for mode in (("-n", "2"), ("-n", "2", "--collect", "lazy")):
+        tag = " ".join(mode)
+        r = g.run(*mode, cwd=g.tmp / "sesserr", timeout=60)
+        check(
+            f"session error {tag}: exits 1 and shows the escaped traceback",
+            r.returncode == 1
+            and "1 passed" in r.stdout
+            and "ERROR <session: PytestWarning>" in r.stdout,
+            f"rc={r.returncode} " + r.stdout[-300:] + r.stderr[-200:],
+        )
 
 
 def gate_html_report(g, args, binary):

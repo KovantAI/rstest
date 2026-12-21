@@ -22,6 +22,7 @@ from rstest_worker._internal.marks import closest_marker
 from rstest_worker._internal.plugincompat import (
     _is_dist_internal,
     _neutralize_rerunfailures,
+    _patch_pytest_benchmark,
     _random_order_seed,
     _randomly_workerinput_seed,
     _seed_pytest_mypy,
@@ -598,6 +599,8 @@ class StreamPlugin:
         # workerinput["mypy_config_stash_serialized"]. This tryfirst configure
         # runs before the plugin's own, so the key is present when it reads it.
         _seed_pytest_mypy(config)
+        # Runs before pytest-benchmark's trylast configure builds its session.
+        _patch_pytest_benchmark(config)
         self._set_basetemp(config, worker_id)
         if os.environ.get("RSTEST_SHARED_FIXTURES"):
             from rstest_worker._internal.shared import SharedFixtures

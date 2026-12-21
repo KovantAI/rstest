@@ -71,6 +71,7 @@ class FakeItem:
         self.config = config
         # Hook relay; tests that drive per-item hooks set it.
         self.ihook: SimpleNamespace | None = None
+        self.fixturenames: list[str] = []
 
     def iter_markers(self):
         return [SimpleNamespace(name=n) for n in self._marks]
@@ -1173,3 +1174,46 @@ def test_run_protocol_pytest_exit_ends_the_whole_run(returncode, expected):
     with pytest.raises(pytest.exit.Exception):
         _run_protocol(conn, item, None)
     assert conn.sent == [("session_exit", {"reason": "enough", "returncode": expected})]
+
+
+# ── pytest-benchmark: measured benchmark tests go to the serial tail ─────────
+
+
+def _bench_items():
+    a = FakeItem("t.py::a")
+    a.fixturenames = ["benchmark"]
+    b = FakeItem("t.py::b")
+    b.fixturenames = ["tmp_path"]
+    return [a, b]
+
+
+@pytest.mark.parametrize(
+    ("bs", "serial"),
+    [
+        (SimpleNamespace(disabled=False, skip=False), [0]),  # measuring
+        (SimpleNamespace(disabled=True, skip=False), []),  # plain pool run
+        (SimpleNamespace(disabled=False, skip=True), []),  # --benchmark-skip
+        (None, []),  # pytest-codspeed's benchmark fixture, no _benchmarksession
+    ],
+)
+def test_eager_payload_pins_measured_benchmark_tests(monkeypatch, bs, serial):
+    monkeypatch.setenv("RSTEST_SEND_IDS", "1")
+    monkeypatch.setenv("RSTEST_WORKER_ID", "gw0")
+    conn = FakeConn()
+    config = SimpleNamespace(cache=None, _benchmarksession=bs)
+    ItemDispatchPlugin(conn).pytest_collection_finish(
+        SimpleNamespace(items=_bench_items(), config=config)
+    )
+    assert conn.sent[0][1]["serial"] == serial
+
+
+def test_lazy_collect_pins_measured_benchmark_tests():
+    conn = FakeConn()
+    config = SimpleNamespace(
+        invocation_params=_CWD_CONFIG.invocation_params,
+        _benchmarksession=SimpleNamespace(disabled=False, skip=False),
+    )
+    items = _bench_items()
+    session = SimpleNamespace(config=config, perform_collect=lambda paths, genitems: items)
+    LazyDispatchPlugin(conn)._collect_files(session, ["t.py"], {})
+    assert conn.sent[0][1]["serial"] == ["t.py::a"]

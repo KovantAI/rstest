@@ -54,6 +54,14 @@ pub(super) struct Dispatch {
     /// after all other workers are Done.
     pub(super) serial: VecDeque<u64>,
     pub(super) serial_active: bool,
+    /// pytest-dependency chains (see [`chain_units`]): first index -> every
+    /// index of the chain in collection order. Only the first sits in
+    /// `order`; taking it hands out the whole chain, so one worker runs it.
+    pub(super) units: std::collections::HashMap<u64, Vec<u64>>,
+    /// Chain members not in `order` and not yet handed out, for [`pending`].
+    ///
+    /// [`pending`]: Dispatch::pending
+    pub(super) hidden: usize,
 }
 
 /// A module or class whose tests [`fixture_lead`] kept together.
@@ -114,7 +122,7 @@ impl Dispatch {
 
     /// Parallel-phase items not yet handed out (queue remainder + requeued).
     pub(super) fn pending(&self) -> usize {
-        self.order.len() - self.cursor + self.requeued.len()
+        self.order.len() - self.cursor + self.requeued.len() + self.hidden
     }
 
     pub(super) fn take(&mut self, want: usize, is_designate: bool) -> Take {
@@ -162,6 +170,20 @@ impl Dispatch {
             break;
         }
         if !indices.is_empty() {
+            if !self.units.is_empty() {
+                // A chain's first test stands for the whole chain. Removed on
+                // first use, so a requeued member is never expanded again.
+                indices = indices
+                    .into_iter()
+                    .flat_map(|i| match self.units.remove(&i) {
+                        Some(unit) => {
+                            self.hidden -= unit.len() - 1;
+                            unit
+                        }
+                        None => vec![i],
+                    })
+                    .collect();
+            }
             return Take::Items(indices);
         }
         if !self.serial.is_empty() && self.serial_active && is_designate {
@@ -212,6 +234,7 @@ pub(super) fn build_dispatch(
     order: super::Order,
     shuffle: Option<u64>,
     keep: Option<&HashSet<u64>>,
+    chains: &std::collections::HashMap<u64, u64>,
 ) -> Option<Dispatch> {
     // --shard filter: an index not in `keep` is deselected everywhere
     // (parallel order, serial phase, groups). None keeps everything.
@@ -271,15 +294,27 @@ pub(super) fn build_dispatch(
         // never splits a group. Duration reordering is off; affinity is
         // the point.
         Dist::Loadfile | Dist::Loadscope => {
-            let key = |i: u64| dist.group_key(&ids[i as usize]);
-            let order: Vec<u64> = parallel().collect();
-            let mut ends = Vec::new();
-            for w in 1..order.len() {
-                if key(order[w]) != key(order[w - 1]) {
-                    ends.push(w);
-                }
+            // Files (or scopes) linked by a pytest-dependency chain merge
+            // into one unit, at the first one's position; each stays whole.
+            let keys = affinity_keys(ids, chains, |i| {
+                dist.group_key(&ids[i as usize]).to_string()
+            });
+            let mut units: Vec<Vec<u64>> = Vec::new();
+            let mut unit_of: std::collections::HashMap<&str, usize> =
+                std::collections::HashMap::new();
+            for i in parallel() {
+                let u = *unit_of.entry(keys[i as usize].as_str()).or_insert_with(|| {
+                    units.push(Vec::new());
+                    units.len() - 1
+                });
+                units[u].push(i);
             }
-            ends.push(order.len());
+            let mut order = Vec::new();
+            let mut ends = Vec::new();
+            for unit in units {
+                order.extend(unit);
+                ends.push(order.len());
+            }
             (order, 0, Some(ends))
         }
         Dist::Loadgroup => {
@@ -345,6 +380,18 @@ pub(super) fn build_dispatch(
         // the same permutation pattern as the parallel one.
         shuffle_slice(&mut serial, seed.wrapping_add(1));
     }
+    // pytest-dependency chains, load mode only: the affinity modes keep a
+    // file (or an xdist_group, which a chain joins) on one worker already.
+    let mut units = std::collections::HashMap::new();
+    if matches!(dist, Dist::Load) && !chains.is_empty() {
+        let present: HashSet<u64> = order.iter().copied().collect();
+        units = chain_units(chains, |i| present.contains(&i));
+        if !units.is_empty() {
+            let dur = |i: u64| cache.get(&ids[i as usize]).copied().unwrap_or(0.0);
+            (order, slow_count, lead_ends) = pin_chains(order, slow_count, lead_ends, &units, dur);
+        }
+    }
+    let hidden = units.values().map(|u| u.len() - 1).sum();
     // A first run (no test of this run has a recorded duration): load mode's
     // order is plain collection order, so keep chunks small.
     let cold = matches!(dist, Dist::Load) && !ids.iter().any(|id| cache.contains_key(id));
@@ -366,7 +413,113 @@ pub(super) fn build_dispatch(
         fixture_groups,
         failfast,
         partners,
+        units,
+        hidden,
     })
+}
+
+/// Each test's affinity key (`base`), with the keys of tests that share a
+/// pytest-dependency chain merged into one: loadfile/loadscope then keep
+/// every file a chain touches on one worker.
+pub(super) fn affinity_keys(
+    ids: &[String],
+    chains: &std::collections::HashMap<u64, u64>,
+    base: impl Fn(u64) -> String,
+) -> Vec<String> {
+    let keys: Vec<String> = (0..ids.len() as u64).map(&base).collect();
+    if chains.is_empty() {
+        return keys;
+    }
+    let mut parent: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    fn find(parent: &std::collections::HashMap<String, String>, k: &str) -> String {
+        let mut k = k.to_string();
+        while let Some(p) = parent.get(&k) {
+            k = p.clone();
+        }
+        k
+    }
+    for (&i, &root) in chains {
+        let (a, b) = (
+            find(&parent, &keys[i as usize]),
+            find(&parent, &keys[root as usize]),
+        );
+        if a != b {
+            parent.insert(a, b);
+        }
+    }
+    keys.iter().map(|k| find(&parent, k)).collect()
+}
+
+/// pytest-dependency chains as dispatch units: chain root -> its members
+/// that pass `present`, in collection order, keyed by the first of them.
+/// A chain with one member left (the rest deselected or serial) is no unit.
+pub(super) fn chain_units(
+    chains: &std::collections::HashMap<u64, u64>,
+    present: impl Fn(u64) -> bool,
+) -> std::collections::HashMap<u64, Vec<u64>> {
+    let mut by_root: std::collections::HashMap<u64, Vec<u64>> = std::collections::HashMap::new();
+    for (&i, &root) in chains {
+        if present(i) {
+            by_root.entry(root).or_default().push(i);
+        }
+    }
+    by_root
+        .into_values()
+        .filter(|m| m.len() > 1)
+        .map(|mut m| {
+            m.sort_unstable();
+            (m[0], m)
+        })
+        .collect()
+}
+
+/// Puts each chain at the head of the queue as one dispatch (its first test,
+/// which [`Dispatch::take`] expands), heaviest first: a chain runs serially
+/// on one worker, so it is a long pole. The old lead prefix follows, then the
+/// rest, both without the chain members.
+fn pin_chains(
+    order: Vec<u64>,
+    slow_count: usize,
+    lead_ends: Vec<usize>,
+    units: &std::collections::HashMap<u64, Vec<u64>>,
+    dur: impl Fn(u64) -> f64,
+) -> (Vec<u64>, usize, Vec<usize>) {
+    let member: HashSet<u64> = units.values().flatten().copied().collect();
+    let cost = |h: &u64| units[h].iter().map(|&i| dur(i)).sum::<f64>();
+    let mut heads: Vec<u64> = units.keys().copied().collect();
+    heads.sort_by(|a, b| cost(b).total_cmp(&cost(a)).then(a.cmp(b)));
+    let prefix: Vec<&[u64]> = if lead_ends.is_empty() {
+        order[..slow_count].chunks(1).collect()
+    } else {
+        let mut start = 0;
+        lead_ends
+            .iter()
+            .map(|&end| {
+                let unit = &order[start..end];
+                start = end;
+                unit
+            })
+            .collect()
+    };
+    let mut new_order = heads.clone();
+    let mut ends: Vec<usize> = (1..=heads.len()).collect();
+    for unit in prefix {
+        let before = new_order.len();
+        new_order.extend(unit.iter().filter(|i| !member.contains(i)));
+        if new_order.len() > before {
+            ends.push(new_order.len());
+        }
+    }
+    let new_slow = new_order.len();
+    new_order.extend(order[slow_count..].iter().filter(|i| !member.contains(i)));
+    // Empty lead_ends means "one item per dispatch" in the prefix, which is
+    // what a head needs; non-empty ones must cover every head.
+    let ends = if lead_ends.is_empty() {
+        Vec::new()
+    } else {
+        ends
+    };
+    (new_order, new_slow, ends)
 }
 
 /// [`crate::reporting::history::CoFail`] by queue index, over the tests this

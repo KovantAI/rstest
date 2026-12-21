@@ -29,6 +29,7 @@ fn dispatch(
         super::super::Order::Throughput,
         shuffle,
         keep,
+        &HashMap::new(),
     )
 }
 
@@ -68,6 +69,7 @@ fn a_first_run_dispatches_small_chunks() {
             super::super::Order::Throughput,
             None,
             None,
+            &HashMap::new(),
         )
         .unwrap()
         .chunk
@@ -136,6 +138,7 @@ fn failfast_dispatch_puts_red_first_and_singles_red_and_long_poles() {
         super::super::Order::FailFast,
         None,
         None,
+        &HashMap::new(),
     )
     .unwrap();
     // red (index 1) first, then the throughput tail: long pole, then rest.
@@ -171,6 +174,7 @@ fn cofail_queue(names: &[String], cofail: &[(&str, &[&str])]) -> Dispatch {
         super::super::Order::FailFast,
         None,
         None,
+        &HashMap::new(),
     )
     .unwrap()
 }
@@ -238,6 +242,7 @@ fn partners_map_to_queue_indices_of_dispatched_tests_only() {
         super::super::Order::FailFast,
         None,
         Some(&keep),
+        &HashMap::new(),
     )
     .unwrap();
     assert_eq!(d.partners, HashMap::from([(0, vec![1])]));
@@ -278,6 +283,7 @@ fn failfast_dispatch_caps_single_dispatch_suspect_prefix() {
         super::super::Order::FailFast,
         None,
         None,
+        &HashMap::new(),
     )
     .unwrap();
     assert_eq!(d.slow_count, FAILFAST_SUSPECT_CAP);
@@ -513,6 +519,7 @@ fn grouped(
         super::super::Order::Throughput,
         shuffle,
         None,
+        &HashMap::new(),
     )
     .unwrap()
 }
@@ -637,4 +644,134 @@ fn a_requeued_item_is_not_merged_into_a_lead_unit() {
     let mut d = grouped(&names, &HashMap::new(), &costs(&[("db.py", 3.0)]), 2, None);
     d.requeued.push_back(2);
     assert_eq!(drain(&mut d, 1, false), vec![vec![2], vec![0, 1], vec![2]]);
+}
+
+/// [`drain`] as the pool does it (`io.rs`): one item per take in the slow zone.
+fn drain_pool(d: &mut Dispatch, chunk: usize) -> Vec<Vec<u64>> {
+    let mut batches = Vec::new();
+    loop {
+        let want = if d.in_slow_zone() { 1 } else { chunk };
+        match d.take(want, false) {
+            Take::Items(items) => batches.push(items),
+            Take::Exhausted => return batches,
+        }
+    }
+}
+
+/// Load-mode build with pytest-dependency chains (index -> chain root).
+fn chained(
+    ids: &[String],
+    cache: &HashMap<String, f64>,
+    chains: &[(u64, u64)],
+    shuffle: Option<u64>,
+    keep: Option<&HashSet<u64>>,
+) -> Dispatch {
+    build_dispatch(
+        ids,
+        Vec::new(),
+        HashMap::new(),
+        cache,
+        &Default::default(),
+        &HashMap::new(),
+        4,
+        Dist::Load,
+        super::super::Order::Throughput,
+        shuffle,
+        keep,
+        &chains.iter().copied().collect(),
+    )
+    .unwrap()
+}
+
+/// The repro: the slow dependent (5) used to go out first, alone, as a cached
+/// long pole, on another worker than its dependency (2), which then skipped.
+#[test]
+fn a_chain_goes_out_whole_and_in_collection_order() {
+    let ids: Vec<String> = (0..20).map(|i| format!("t.py::t{i}")).collect();
+    let cache = HashMap::from([
+        ("t.py::t5".to_string(), 10.0),
+        ("t.py::t2".to_string(), 0.1),
+    ]);
+    let mut d = chained(&ids, &cache, &[(2, 2), (5, 2)], None, None);
+    assert_eq!(d.pending(), 20);
+    let batches = drain_pool(&mut d, 3);
+    let with = |i: u64| {
+        batches
+            .iter()
+            .filter(|b| b.contains(&i))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(with(2), vec![&vec![2, 5]]);
+    assert_eq!(with(5), vec![&vec![2, 5]]);
+    assert_eq!(batches[0], vec![2, 5], "a chain is a long pole: it leads");
+    let mut all: Vec<u64> = batches.concat();
+    all.sort_unstable();
+    assert_eq!(all, (0..20).collect::<Vec<_>>());
+    assert_eq!(d.pending(), 0);
+}
+
+#[test]
+fn a_chain_survives_shuffle_and_a_fixture_lead() {
+    let ids: Vec<String> = (0..20).map(|i| format!("t.py::t{i}")).collect();
+    for seed in [1, 7, 42] {
+        let mut d = chained(
+            &ids,
+            &HashMap::new(),
+            &[(3, 3), (9, 3), (15, 3)],
+            Some(seed),
+            None,
+        );
+        let batches = drain_pool(&mut d, 4);
+        assert!(
+            batches.contains(&vec![3, 9, 15]),
+            "seed {seed}: {batches:?}"
+        );
+    }
+}
+
+#[test]
+fn a_chain_cut_to_one_member_is_no_unit() {
+    let ids: Vec<String> = (0..6).map(|i| format!("t.py::t{i}")).collect();
+    let keep: HashSet<u64> = [0, 1, 2, 3, 4].into();
+    let mut d = chained(&ids, &HashMap::new(), &[(2, 2), (5, 2)], None, Some(&keep));
+    assert!(d.units.is_empty());
+    let all: Vec<u64> = drain(&mut d, 1, false).concat();
+    assert_eq!(all.len(), 5);
+}
+
+#[test]
+fn a_requeued_chain_member_is_not_expanded_again() {
+    let ids: Vec<String> = (0..4).map(|i| format!("t.py::t{i}")).collect();
+    let mut d = chained(&ids, &HashMap::new(), &[(0, 0), (1, 0)], None, None);
+    let Take::Items(first) = d.take(1, false) else {
+        panic!()
+    };
+    assert_eq!(first, vec![0, 1]);
+    d.requeued.push_back(0); // its worker crashed
+    let Take::Items(again) = d.take(1, false) else {
+        panic!()
+    };
+    assert_eq!(again, vec![0]);
+}
+
+#[test]
+fn loadfile_keeps_files_linked_by_a_chain_on_one_worker() {
+    let ids = ids(&["a.py::base", "a.py::x", "b.py::y", "c.py::cross", "c.py::z"]);
+    let chains: HashMap<u64, u64> = [(0, 0), (3, 0)].into();
+    let mut d = build_dispatch(
+        &ids,
+        Vec::new(),
+        HashMap::new(),
+        &HashMap::new(),
+        &Default::default(),
+        &HashMap::new(),
+        4,
+        Dist::Loadfile,
+        super::super::Order::Throughput,
+        None,
+        None,
+        &chains,
+    )
+    .unwrap();
+    assert_eq!(drain(&mut d, 1, false), vec![vec![0, 1, 3, 4], vec![2]]);
 }

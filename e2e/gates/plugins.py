@@ -421,41 +421,65 @@ def gate_doctest_modules(g, args, binary):
     check("doctest-modules -n 0", "1 failed, 2 passed" in r.stdout, r.stdout[-200:])
 
 
-def gate_pytest_benchmark_autodisable(g, args, binary):
-    print("== pytest-benchmark (auto-disables at -n>=2, measures at -n 0) ==")
+def gate_pytest_benchmark_pool(g, args, binary):
+    print("== pytest-benchmark (measures under the pool, serial tail) ==")
     # Isolated venv: pytest-benchmark registers a `benchmark` fixture that would
-    # collide with pytest-codspeed's, and it shuffles nothing, so keep it out of
-    # the shared venv. Verdict under test: 🔶 -n 0 (top-50 #17). Auto-disable is
-    # observable behaviorally — when the plugin sees the pool as xdist it skips
-    # measurement AND does not save --benchmark-json; at -n 0 it measures and
-    # writes the file. Asserting the artifact (not a terminal note rstest owns)
-    # makes the auto-disable a hard check.
+    # collide with pytest-codspeed's. With a measuring flag the worker lets the
+    # plugin measure and pins benchmark tests to the serial tail: each benchmark
+    # test asserts every plain test already finished (proves alone, after the
+    # parallel phase).
     bm_venv = Path(args.venv + "-benchmark").resolve()
     make_venv(bm_venv, extra_deps=["pytest-benchmark"])
     gb = Gate(binary, bm_venv)
+    plain = "".join(
+        f"def test_plain{i}(request):\n    request.addfinalizer(lambda: (MARKS / 'p{i}').touch())\n"
+        for i in range(4)
+    )
     gb.write(
         "bm/test_bm.py",
-        "def test_bench(benchmark):\n"
-        "    result = benchmark(lambda: sum(range(100)))\n"
-        "    assert result == 4950\n",
+        "import pathlib\n"
+        "MARKS = pathlib.Path(__file__).parent / 'marks'\n"
+        "MARKS.mkdir(exist_ok=True)\n"
+        + plain
+        + "".join(
+            f"def test_bench{i}(benchmark):\n"
+            "    assert sorted(p.name for p in MARKS.iterdir()) == ['p0', 'p1', 'p2', 'p3']\n"
+            "    assert benchmark(lambda: sum(range(100))) == 4950\n"
+            for i in range(2)
+        ),
     )
+    marks = gb.tmp / "bm" / "marks"
+
+    def fresh():
+        for p in marks.glob("*"):
+            p.unlink()
+
+    fresh()
     j2 = gb.tmp / "bench_n2.json"
     r = gb.run("bm", "-n", "2", f"--benchmark-json={j2}")
-    check("benchmark: passes under pool", "1 passed" in r.stdout, r.stdout[-300:])
+    n = len(json.loads(j2.read_text()).get("benchmarks", [])) if j2.exists() else 0
     check(
-        "benchmark: auto-disabled at -n>=2 (no --benchmark-json written)",
-        not j2.exists(),
-        f"json unexpectedly written at -n 2: {j2}",
+        "benchmark: -n 2 --benchmark-json measures after the parallel phase",
+        "6 passed" in r.stdout and n == 2,
+        f"benchmarks={n} {r.stdout[-300:]}",
     )
+    check("benchmark: table forwarded", "benchmark: 2 tests" in r.stderr, r.stderr[-300:])
+    # Plain tests are skipped here, so the markers from the run above stay.
+    r = gb.run("bm", "-n", "2", "--benchmark-only")
+    check(
+        "benchmark: -n 2 --benchmark-only runs (was UsageError)",
+        "2 passed, 4 skipped" in r.stdout,
+        r.stdout[-300:] + r.stderr[-300:],
+    )
+    fresh()
+    gb.run("bm", "-n", "2", "--benchmark-autosave")
+    saved = list((gb.tmp / ".benchmarks").rglob("*.json"))
+    check("benchmark: -n 2 --benchmark-autosave writes one file", len(saved) == 1, f"{saved}")
+    fresh()
     j0 = gb.tmp / "bench_n0.json"
     r = gb.run("bm", "-n", "0", f"--benchmark-json={j0}")
-    check("benchmark: passes at -n 0", "1 passed" in r.stdout, r.stdout[-300:])
     n = len(json.loads(j0.read_text()).get("benchmarks", [])) if j0.exists() else 0
-    check(
-        "benchmark: measured + json written at -n 0",
-        j0.exists() and n >= 1,
-        f"exists={j0.exists()} benchmarks={n}",
-    )
+    check("benchmark: -n 0 unchanged", "6 passed" in r.stdout and n == 2, r.stdout[-300:])
 
 
 def gate_pytest_html_real_plugin(g, args, binary):
@@ -1196,11 +1220,13 @@ def gate_pytest_bdd(g, args, binary):
 
 
 def gate_pytest_dependency(g, args, binary):
-    print("== pytest-dependency (honored at -n 0; cross-worker caveat) ==")
-    # Cross-test dependencies resolve within a single session: at -n 0 a failed
-    # dependency skips its dependents. At -n >= 2 dependents may land on another
-    # worker and not see the result — use -n 0 or --dist loadscope (the ⚠️ #26
-    # caveat). Assert the -n 0 semantics and that the pool run still completes.
+    print("== pytest-dependency (chains kept on one worker, in order) ==")
+    # pytest-dependency keeps outcomes per process: a dependent on another
+    # worker than its dependency used to skip although the dependency passed.
+    # Two repros that skipped on every run before chains were pinned: a
+    # cross-file session-scope dependency (cold and warm), and a same-file
+    # dependent slow enough (> 1s) that the warm duration cache sent it out
+    # first, on its own worker.
     gd = _plugin_gate(binary, args, "-dependency", ["pytest-dependency"])
     gd.write(
         "dp/test_dp.py",
@@ -1217,7 +1243,65 @@ def gate_pytest_dependency(g, args, binary):
         r.stdout[-300:],
     )
     r = gd.run("dp", "-n", "2")
-    check("dependency: pool run completes (no crash)", "failed" in r.stdout, r.stdout[-300:])
+    check(
+        "dependency: a failed dependency still skips its dependent (-n 2)",
+        "1 failed, 1 skipped" in r.stdout,
+        r.stdout[-300:],
+    )
+    mids = "".join(f"def test_mid{i}():\n    pass\n" for i in range(20))
+    gd.write(
+        "dc/test_a.py",
+        "import pytest, time\n"
+        "@pytest.mark.dependency()\n"
+        "def test_base():\n    pass\n" + mids + "@pytest.mark.dependency(depends=['test_base'])\n"
+        "def test_child():\n    time.sleep(1.1)\n",
+    )
+    gd.write(
+        "dc/test_b.py",
+        "import pytest\n"
+        "@pytest.mark.dependency(depends=['dc/test_a.py::test_base'], scope='session')\n"
+        "def test_cross():\n    pass\n",
+    )
+    gd.write(
+        "dc/test_filler.py",
+        "".join(f"def test_f{i}():\n    pass\n" for i in range(60)),
+    )
+    for run in ("cold", "warm", "warm again"):
+        r = gd.run("dc", "-n", "4", "-rs")
+        check(
+            f"dependency: chains pass under the pool, {run} (-n 4)",
+            "83 passed" in r.stdout and "skipped" not in r.stdout,
+            r.stdout[-400:],
+        )
+    # Auto-lazy (a big warm suite) batches one file at a time; a cross-file
+    # chain keeps it on full collection. Run 1 is cold (full), runs 2-3 are
+    # where auto-lazy used to kick in and split the chain.
+    gd.write(
+        "al/test_a.py",
+        "import pytest\n@pytest.mark.dependency()\ndef test_base():\n    pass\n",
+    )
+    gd.write(
+        "al/test_z.py",
+        "import pytest\n"
+        "@pytest.mark.dependency(depends=['al/test_a.py::test_base'], scope='session')\n"
+        "def test_cross():\n    pass\n",
+    )
+    for f in range(50):
+        gd.write(f"al/test_f{f}.py", "".join(f"def test_{i}():\n    pass\n" for i in range(50)))
+    for run in ("cold", "warm", "warm again"):
+        r = gd.run("al", "-n", "8", "-rs")
+        check(
+            f"dependency: a cross-file chain keeps auto-lazy off, {run} (-n 8)",
+            "2502 passed" in r.stdout and "skipped" not in r.stdout,
+            r.stdout[-400:],
+        )
+    for dist in ("loadfile", "loadscope", "loadgroup"):
+        r = gd.run("dc", "-n", "4", "-rs", "--dist", dist)
+        check(
+            f"dependency: chains pass under --dist {dist}",
+            "83 passed" in r.stdout and "skipped" not in r.stdout,
+            r.stdout[-400:],
+        )
 
 
 def gate_pytest_ordering(g, args, binary):

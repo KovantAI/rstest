@@ -39,6 +39,17 @@ import pytest
 ENV = "RSTEST_SHARED_FIXTURES"
 _POLL = 0.1
 
+# Known fixtures whose work is a side effect in the process that runs them, so
+# the shared value carries nothing the other workers need.
+_PROCESS_LOCAL = {
+    "django_db_setup": (
+        "can't be shared: it points only the worker that runs it at the test "
+        "database, so every other worker would keep the real database NAME and "
+        "run its tests against the real database. Remove it from shared-fixtures; "
+        "pytest-django already gives each worker its own test database"
+    ),
+}
+
 
 def _lock(fd: int, block: bool = True) -> bool:
     """Take an exclusive lock on `fd`'s file; False if `block` is off and
@@ -261,7 +272,9 @@ class SharedFixtures:
         if name not in self._names or getattr(fixturedef.func, "_rstest_shared", False):
             return None
         problem = None
-        if fixturedef.scope != "session":
+        if name in _PROCESS_LOCAL:
+            problem = _PROCESS_LOCAL[name]
+        elif fixturedef.scope != "session":
             problem = f"is {fixturedef.scope}-scoped; only session fixtures can be shared"
         elif fixturedef.params is not None:
             problem = "is parametrized; a shared fixture has one value per run"

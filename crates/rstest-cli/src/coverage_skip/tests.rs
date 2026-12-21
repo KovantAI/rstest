@@ -470,6 +470,7 @@ fn helper_change_busts_but_test_module_change_does_not() {
     assert!(helper_changed(&b, &now("A1", Some("U2"))), "helper edit");
     assert!(helper_changed(&b, &now("A1", None)), "helper deleted");
     let state = ConfigState {
+        started: None,
         fp: String::new(),
         test_named: now("A1", Some("U2")),
         index_cov_args: Some(Vec::new()),
@@ -880,6 +881,7 @@ fn record_and_read_round_trip_with_config_gate() {
     let green: HashSet<String> = ["t.py::test_a".to_string()].into_iter().collect();
     let lines: HashMap<String, u64> = [("t.py::test_a".to_string(), 7)].into_iter().collect();
     let cfg = |fp: &str| ConfigState {
+        started: None,
         fp: fp.to_string(),
         test_named: HashMap::new(),
         index_cov_args: Some(vec!["--cov=pkg".to_string()]),
@@ -1370,4 +1372,72 @@ fn inputs_are_trusted_only_from_a_run_of_every_green_test() {
     let next = next_inputs(Some(&prev), &seen, &ids(&["t.py::a"]), &HashSet::new()).unwrap();
     assert!(next.reads.contains("docs/x.md"));
     assert_eq!(next.spawners, ids(&["t.py::a"]).into_iter().collect());
+}
+
+#[test]
+fn a_test_file_saved_mid_run_is_not_recorded_green() {
+    let scope = std::env::temp_dir().join(format!("rstest-covskip-midrun-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scope);
+    std::fs::create_dir_all(&scope).unwrap();
+    let t = scope.join("t_w.py");
+    std::fs::write(&t, "def test_w(): pass\n").unwrap();
+    let id: HashSet<String> = [format!("{}::test_w", t.display())].into();
+    let cfg = |started| ConfigState {
+        fp: "A".to_string(),
+        started: Some(started),
+        ..ConfigState::default()
+    };
+    let rec = |started| {
+        record(
+            &scope,
+            &cfg(started),
+            id.clone(),
+            HashMap::new(),
+            &id,
+            None,
+            &Default::default(),
+        )
+    };
+    // Saved before the run started: recorded.
+    let before = std::time::SystemTime::now();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    rec(std::time::SystemTime::now());
+    assert_eq!(load(&scope, "A").green, id);
+    // Saved after the run started (the run tested the old body): the record
+    // is dropped, so the next run skips nothing.
+    std::fs::write(&t, "def test_w(): assert 0\n").unwrap();
+    rec(before);
+    assert!(load(&scope, "A").green.is_empty());
+    let _ = std::fs::remove_dir_all(&scope);
+}
+
+#[test]
+fn a_future_mtime_is_not_a_mid_run_save() {
+    // `os.utime`, `touch -d` or an unpacked archive can date mtime ahead of
+    // the clock. A file written before the run must not read as saved during
+    // it, or every record is dropped until the clock catches up (Windows used
+    // to compare mtime, so DV-13 flaked there).
+    let dir = std::env::temp_dir().join(format!("rstest-covskip-future-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("m.py");
+    std::fs::write(&f, "x = 1\n").unwrap();
+    let file = std::fs::File::options().write(true).open(&f).unwrap();
+    file.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(3600))
+        .unwrap();
+    drop(file);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert!(!saved_since(&f, std::time::SystemTime::now()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn filetime_converts_from_the_1601_epoch() {
+    let t = |ticks| filetime_to_system(ticks);
+    assert_eq!(t(116_444_736_000_000_000), Some(std::time::UNIX_EPOCH));
+    assert_eq!(
+        t(116_444_736_000_000_000 + 15),
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_nanos(1500))
+    );
+    assert_eq!(t(0), None);
 }

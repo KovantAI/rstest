@@ -124,6 +124,7 @@ class CollectionDonePayload(SessionRootsPayload, _CollectionDoneRequired, total=
     serial: list[int]  # indices of @pytest.mark.serial items
     flaky: dict[str, int]  # stringified index -> rerun budget
     groups: dict[str, str]  # stringified index -> xdist_group name
+    chains: dict[str, int]  # stringified index -> pytest-dependency chain root index
 
 
 class _FileCollectedRequired(TypedDict):

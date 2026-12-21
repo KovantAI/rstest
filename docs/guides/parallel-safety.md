@@ -148,6 +148,12 @@ ignores the setting.
   the fixture is torn down.
 - **Session scope, sync, not parametrized.** Anything else fails the tests
   that use it, naming the reason.
+- **Only the value is shared, not side effects.** A fixture that works by
+  changing its own process (setting env vars, patching settings) changes only
+  the worker that set it up. pytest-django's `django_db_setup` is refused for
+  this reason: shared, every other worker would keep the real database `NAME`
+  and run its tests against the real database. pytest-django already gives
+  each worker its own test database.
 - **Setup errors are shared too.** If setup fails or skips, every worker's
   tests that need it fail or skip the same way, without retrying setup.
 - **Below `-n 2`** there is one session and the fixture runs as usual.

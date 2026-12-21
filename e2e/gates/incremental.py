@@ -1690,3 +1690,38 @@ def gate_since_green_sharded(g, args, binary):
         r.returncode == 1 and doc.get("found") is False,
         f"rc={r.returncode} doc={str(doc)[:200]} " + r.stderr[-200:],
     )
+
+
+def gate_incremental_midrun_save(g, args, binary):
+    print("== incremental: a save during the run is not recorded green ==")
+    # The run tests a file's old content while the hashes stored for the next
+    # run are read afterwards (the --watch case: save while a cycle runs).
+    # test_w rewrites its own file to a failing body while it runs, so the
+    # edit lands mid-run deterministically. It must rerun (and fail) next time.
+    sp = g.tmp / "incrmidrun"
+    g.write("incrmidrun/test_other.py", "def test_other():\n    pass\n")
+    g.write(
+        "incrmidrun/test_w.py",
+        "def test_w():\n"
+        "    with open(__file__, 'w') as f:\n"
+        "        f.write('def test_w():\\n    assert 0\\n')\n",
+    )
+    cov = ["--cov=.", "--cov-context=test", "--cov-report="]
+
+    def run():
+        for stale in sp.glob(".coverage*"):
+            stale.unlink()
+        return g.run("-n", "2", *cov, "--incremental", cwd=sp)
+
+    r = run()
+    check(
+        "incremental mid-run save: the run that saw the old body passes",
+        r.returncode == 0,
+        r.stdout[-200:],
+    )
+    r = run()
+    check(
+        "incremental mid-run save: the edited test reruns and fails",
+        r.returncode != 0 and "1 failed" in r.stdout,
+        r.stderr[-200:] + r.stdout[-200:],
+    )
