@@ -577,10 +577,10 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                             }
                         }
                     }
-                    // A pytest-dependency chain member is never rerun: the
-                    // retry could land on another worker, where the chain's
-                    // earlier outcomes are unknown, and skip instead of
-                    // reporting the failure.
+                    // A chain member is never rerun: the retry could land on
+                    // another worker, where the chain's earlier outcomes are
+                    // unknown (pytest-dependency skips instead of reporting
+                    // the failure) or its order doesn't hold (pytest-order).
                     for &i in chains.keys() {
                         retry.marked.insert(i, 0);
                     }
@@ -676,6 +676,17 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                             keep.as_ref(),
                             &chains,
                         );
+                        // Shuffle sets its own order; the affinity modes
+                        // keep a group's order.
+                        if dist == Dist::Load && shuffle.is_none() {
+                            if let Some(d) = dispatch.as_mut() {
+                                let known = crate::reporting::absorbed::load_culprits();
+                                let last: HashSet<u64> = (0..ids.len() as u64)
+                                    .filter(|&i| known.contains_key(&ids[i as usize]))
+                                    .collect();
+                                d.defer(&last);
+                            }
+                        }
                         if mode == crate::reporting::progress::Mode::Verbose {
                             if let Some(l) = dispatch.as_ref().and_then(|d| d.failfast) {
                                 sink.warn(&failfast_note(l));
@@ -1440,10 +1451,12 @@ fn shard_partition(
     }
 }
 
-/// Cache file: whether the last full collection found a pytest-dependency
-/// chain across files (`cross`) or not (`none`). Lazy collection batches one
+/// Cache file: whether the last full collection found a pytest-dependency or
+/// pytest-order chain across files (`cross`) or not (`none`). Lazy collection batches one
 /// file at a time and would split such a chain, so auto-lazy reads this.
-pub(crate) const CROSS_FILE_CHAINS: &str = "dependency-chains";
+/// (Renamed from `dependency-chains` when ordering chains joined: a `none`
+/// from before then didn't look at pytest-order.)
+pub(crate) const CROSS_FILE_CHAINS: &str = "test-chains";
 
 /// Records [`CROSS_FILE_CHAINS`] from this full collection's chains (a write
 /// only when the verdict changes).

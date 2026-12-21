@@ -775,8 +775,8 @@ or a CI commit this clone hasn't fetched), it says so and `suspect_commits` is
 
 It also shows the test's side of an
 [absorbed wait](../guides/doctor.md#absorbed-waits), when there is one: a
-test that leaves work running for the next test on its worker (`leaves ~9.98s
-for the next test on its worker (3 of 3 runs); absorbed by ...`), or a test
+test that leaves work running for a later test on its worker (`leaves ~9.98s
+for a later test on its worker (3 of 3 runs); absorbed by ...`), or a test
 that ran right after such a test and was slower by its wait (`absorbed ~1.50s
 left by tests/test_api.py::test_timeout (2 run(s)), not its own time`).
 `--json` carries both under `waits` (`null` when neither applies). Like the

@@ -44,7 +44,10 @@ installed.
   `addopts`, a parallel run measures coverage in every worker, never combines
   or reports it, and still exits 0. Move `--cov`/`--cov-report` to the command
   line.
-- **pytest-reverse / pytest-ordering**: at `-n >= 2` the reordered list is
+- **pytest-order / pytest-ordering**: the ordered tests run as one chain on
+  one worker, in the plugin's order, at any `-n`. Order relative to unmarked
+  tests (`last` after everything else) holds only at `-n 0`.
+- **pytest-reverse**: at `-n >= 2` the reordered list is
   only where dispatch starts. Cached slow tests (1s or more) move to the
   front and tests on different workers run concurrently, so a strict order
   doesn't hold. If the order matters, use `-n 0`,

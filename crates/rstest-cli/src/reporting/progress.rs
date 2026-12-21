@@ -233,11 +233,13 @@ impl Progress {
         }
     }
 
-    /// Repaint the footer's elapsed timers between reports (tty only).
+    /// Repaint the footer's elapsed timers between reports (tty only), and
+    /// flush reports still buffered for `--stream-json`.
     pub fn tick(&mut self, sink: &mut Sink) {
         if let Some(f) = &mut self.footer {
             f.tick(sink.out());
         }
+        sink.flush_stream_if_due();
     }
 
     fn out_inline(&mut self, sink: &mut Sink, text: &str) {
@@ -458,7 +460,7 @@ impl Progress {
     /// Json mode). `longrepr` rides only on failures (it's large); `worker`
     /// only in pool runs.
     fn on_report_json(sink: &mut Sink, worker: Option<usize>, r: &Report) {
-        let line = sink.testreport(worker, r).to_string();
+        let line = sink.testreport_line(worker, r);
         sink.out_line(&line);
     }
 
@@ -493,55 +495,98 @@ impl Progress {
     }
 }
 
-/// Serialize one phase [`Report`] as the streaming-JSON `testreport` object —
-/// the single source of truth for that shape, shared by `--output json`
-/// (stdout) and `--stream-json` (side channel), so both stay byte-identical.
+/// One phase [`Report`] as the streaming-JSON `testreport` object: the
+/// single source of truth for that shape, shared by `--output json` (stdout)
+/// and `--stream-json` (side channel), so both stay byte-identical.
 /// `lineno`/`worker` are omitted when absent; `longrepr` rides failures only.
-pub(crate) fn testreport_json(worker: Option<usize>, r: &Report) -> serde_json::Value {
-    let mut obj = serde_json::json!({
-        "event": "testreport",
-        "nodeid": r.nodeid,
-        "when": r.when,
-        "outcome": r.outcome,
-        "duration": (r.duration * 10_000.0).round() / 10_000.0,
-        "wasxfail": r.wasxfail,
-    });
-    if let Some(w) = worker {
-        obj["worker"] = format!("gw{w}").into();
-    }
-    if let Some(l) = r.lineno {
-        obj["lineno"] = l.into();
-    }
-    // Phase wall-clock bounds (epoch seconds), for a per-worker timeline.
-    if let (Some(start), Some(stop)) = (r.start, r.stop) {
-        obj["start"] = start.into();
-        obj["stop"] = stop.into();
-    }
-    // Call-phase CPU time (process_time), present when measured (`--doctor` or a
-    // stream consumer). wall (`duration`) ≫ `cpu` ⇒ the test waited (sleep/IO)
-    // rather than computed — the inline wait-bound signal for editors. Setup /
-    // teardown reports also carry CPU for the doctor; the stream keeps its
-    // documented call-phase-only shape.
-    if let Some(c) = r.cpu.filter(|_| r.when == "call") {
-        obj["cpu"] = c.into();
-    }
-    if r.outcome == "failed" {
-        if let Some(lr) = &r.longrepr {
-            obj["longrepr"] = lr.as_str().into();
+/// Serialized straight from the borrowed report (no `serde_json::Value` tree
+/// per report). Fields are in sorted order: the bytes match what a `json!`
+/// object (a sorted map) wrote before.
+#[derive(serde::Serialize)]
+pub(crate) struct TestReportJson<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cpu: Option<f64>,
+    duration: f64,
+    event: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lineno: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    longrepr: Option<&'a str>,
+    nodeid: &'a str,
+    outcome: &'a str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    quarantined: bool,
+    #[serde(
+        skip_serializing_if = "<[_]>::is_empty",
+        serialize_with = "sections_json"
+    )]
+    sections: &'a [(String, String)],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stop: Option<f64>,
+    wasxfail: bool,
+    when: &'a str,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "worker_json"
+    )]
+    worker: Option<usize>,
+}
+
+impl<'a> TestReportJson<'a> {
+    pub(crate) fn new(worker: Option<usize>, r: &'a Report, quarantined: bool) -> Self {
+        // Phase wall-clock bounds (epoch seconds), for a per-worker timeline:
+        // both or neither.
+        let (start, stop) = match (r.start, r.stop) {
+            (Some(a), Some(b)) => (Some(a), Some(b)),
+            _ => (None, None),
+        };
+        Self {
+            // Call-phase CPU time (process_time), present when measured
+            // (`--doctor` or a stream consumer). wall (`duration`) >> `cpu`
+            // means the test waited (sleep/IO) rather than computed: the
+            // inline wait-bound signal for editors. Setup / teardown reports
+            // also carry CPU for the doctor; the stream keeps its documented
+            // call-phase-only shape.
+            cpu: r.cpu.filter(|_| r.when == "call"),
+            duration: (r.duration * 10_000.0).round() / 10_000.0,
+            event: "testreport",
+            lineno: r.lineno,
+            longrepr: r.longrepr.as_deref().filter(|_| r.outcome == "failed"),
+            nodeid: &r.nodeid,
+            outcome: &r.outcome,
+            quarantined,
+            // Captured stdout/stderr/log, present when a stream consumer
+            // requested it (RSTEST_STREAM_OUTPUT) or on a failure. Omitted
+            // when empty so quiet tests stay one compact line.
+            sections: &r.sections,
+            start,
+            stop,
+            wasxfail: r.wasxfail,
+            when: &r.when,
+            worker,
         }
     }
-    // Captured stdout/stderr/log, present when a stream consumer requested it
-    // (`--output json` / `--stream-json` set RSTEST_STREAM_OUTPUT) or on a
-    // failure. Omitted when empty so quiet tests stay one compact line.
-    if !r.sections.is_empty() {
-        obj["sections"] = r
-            .sections
-            .iter()
-            .map(|(name, text)| serde_json::json!({"name": name, "text": text}))
-            .collect::<Vec<_>>()
-            .into();
+}
+
+fn sections_json<S: serde::Serializer>(
+    sections: &&[(String, String)],
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(serde::Serialize)]
+    struct Section<'a> {
+        name: &'a str,
+        text: &'a str,
     }
-    obj
+    s.collect_seq(sections.iter().map(|(name, text)| Section { name, text }))
+}
+
+fn worker_json<S: serde::Serializer>(worker: &Option<usize>, s: S) -> Result<S::Ok, S::Error> {
+    match worker {
+        Some(w) => s.collect_str(&format_args!("gw{w}")),
+        None => s.serialize_none(),
+    }
 }
 
 /// Serialize a collection/import failure as the streaming-JSON `collecterror`

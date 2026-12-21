@@ -20,6 +20,10 @@ between 0.x releases and are listed here.
   (`.rstest_cache/selected_files.json`) and the automatic collection choice
   weighs only those. A selection seen for the first time is judged on the
   whole cache, as before. See [Lazy collection](docs/concepts/lazy-collection.md).
+- **A failed subtest's traceback header names the subtest.** The failures
+  section printed the bare nodeid for both the subtest and its parent, so two
+  identical `--- FAILED t.py::test_x ---` headers appeared. The subtest's now
+  reads `--- FAILED t.py::test_x (i=1) ---`, as pytest's does.
 
 ## 0.15.0 (2026-12-21)
 
@@ -147,6 +151,16 @@ between 0.x releases and are listed here.
   another worker would skip instead of failing). Auto-lazy collection stays
   off for a suite with a chain across files, and an explicit `--collect lazy`
   warns about it.
+
+- **pytest-order and pytest-ordering hold under the pool.** Both sort the
+  collected tests, but at `-n >= 2` the sorted tests went to different
+  workers and ran concurrently, so `@pytest.mark.order(2)` could run before
+  `order(1)`, or without it on its worker. Now the ordered tests form one
+  chain, the same as pytest-dependency's: one worker runs them in the
+  plugin's order, under every `--dist` mode. pytest-order's `--order-scope`
+  gives one chain per module or class, and a `before=`/`after=` mark pulls in
+  the test it names. Order relative to unmarked tests (`last` after
+  everything else) still holds only at `-n 0`.
 
 - **`--incremental` no longer records a stale green after a save during
   the run.** The hashes stored for the next run were read after the run, so

@@ -82,6 +82,11 @@ rstest keeps two caches in your project, its own `.rstest_cache/` and pytest's `
   test's fixture times. Fixture names are stored once and tests point at them.
   Written by every run that ran tests; local only (not pushed or pulled).
   Safe to delete: `explain` then shows no fixtures until the tests run again.
+- `absorbed.json`: the tests the doctor found
+  [leaving a wait behind](../guides/doctor.md#absorbed-waits), each with the
+  tests it slowed. `--dist load` dispatches them last. Written by parallel
+  runs; local only (not pushed or pulled). Safe to delete: such a test goes
+  back to its usual place until it is found again.
 - `report.html`: the history dashboard [`rstest report`](../reference/cli-commands.md#report)
   writes by default. Output, not input: no run reads it; leave it out of a
   CI cache.

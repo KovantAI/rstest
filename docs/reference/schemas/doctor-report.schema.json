@@ -203,18 +203,18 @@
           "type": "string"
         },
         "lump_seconds": {
-          "description": "Median extra call time of the test that ran next on its worker, in\nseconds (its call time minus its fastest recorded passing call).",
+          "description": "Median extra call time of the culprit's follower on its worker (the\nnext test, or the next one using the same session or module fixture),\nin seconds: its call time minus its fastest recorded passing call.",
           "type": "number",
           "format": "double"
         },
         "of_runs": {
-          "description": "Recorded runs where the culprit had a next test on its worker.",
+          "description": "Recorded runs where the culprit had a follower on its worker.",
           "type": "integer",
           "format": "uint",
           "minimum": 0
         },
         "runs": {
-          "description": "Recorded runs where the next test carried the lump.",
+          "description": "Recorded runs where the follower carried the lump.",
           "type": "integer",
           "format": "uint",
           "minimum": 0

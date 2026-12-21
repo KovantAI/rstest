@@ -1,5 +1,10 @@
 use super::*;
 
+/// A `testreport` object as JSON, to assert on fields.
+fn testreport_json(worker: Option<usize>, r: &Report) -> serde_json::Value {
+    serde_json::to_value(TestReportJson::new(worker, r, false)).unwrap()
+}
+
 fn report(when: &str, outcome: &str) -> Report {
     Report {
         start: None,
@@ -656,6 +661,7 @@ fn footer_routes_output_and_tracks_workers() {
     assert!(painted.contains("tests/test_live.py::t"), "{painted:?}");
     assert!(painted.contains("   0% (0/4)"), "{painted:?}");
     p.on_report(&mut sink, Some(0), &report("call", "passed"));
+    std::thread::sleep(crate::reporting::status::REPAINT_EVERY); // past the repaint throttle
     p.item_finished(&mut sink, 0);
     p.tick(&mut sink);
     p.finish(&mut sink);
@@ -696,4 +702,36 @@ fn teamcity_flaky_warns_per_test() {
             "##teamcity[message text='flaky: tests/test_a.py::test_x|[a|] passed only after 1 rerun' status='WARNING']"
         );
     assert!(lines[1].contains("passed only after 3 reruns' status='WARNING'"));
+}
+
+/// The exact bytes of a `testreport` line, every optional field set and
+/// none: `--output json` and `--stream-json` consumers (editors) parse this,
+/// and both channels must stay byte-identical. Keys are in sorted order.
+#[test]
+fn testreport_line_bytes_are_stable() {
+    let mut r = report("call", "failed");
+    r.nodeid = "t.py::test_\"q\"".into();
+    r.duration = 0.123456;
+    r.wasxfail = false;
+    r.lineno = Some(7);
+    r.start = Some(1700000000.5);
+    r.stop = Some(1700000001.25);
+    r.cpu = Some(0.01);
+    r.longrepr = Some("E  boom\n".into());
+    r.sections = vec![("Captured stdout call".into(), "hi\n".into())];
+    let (mut sink, _) = Sink::captured();
+    sink.set_quarantine(Some(regex::RegexSet::new(["test_"]).unwrap()));
+    assert_eq!(
+        sink.testreport_line(Some(3), &r),
+        r#"{"cpu":0.01,"duration":0.1235,"event":"testreport","lineno":7,"longrepr":"E  boom\n","nodeid":"t.py::test_\"q\"","outcome":"failed","quarantined":true,"sections":[{"name":"Captured stdout call","text":"hi\n"}],"start":1700000000.5,"stop":1700000001.25,"wasxfail":false,"when":"call","worker":"gw3"}"#
+    );
+    let plain = report("setup", "passed");
+    assert_eq!(
+        sink.testreport_line(None, &plain),
+        format!(
+            r#"{{"duration":{},"event":"testreport","nodeid":{},"outcome":"passed","wasxfail":false,"when":"setup"}}"#,
+            serde_json::to_string(&((plain.duration * 10_000.0).round() / 10_000.0)).unwrap(),
+            serde_json::to_string(&plain.nodeid).unwrap()
+        )
+    );
 }
