@@ -51,7 +51,7 @@ corpus parity floor under rstest.
 | pytest-django | 2 | django-allauth, pretix | ✅ parallel (pretix `-n auto`, django-allauth `-n 4`; [SQLite only](#what-pytest-djangos-evidence-covers)) |
 | pytest-run-parallel | 2 | markupsafe, pydantic | ✅ parallel (markupsafe `-n auto`) |
 | pytest-socket | 2 | langchain, urllib3 | ✅ parallel |
-| pytest-sugar | 2 | fastapi, pretix | ⚠️ loaded only; terminal plugin not painted at `-n ≥ 2` |
+| pytest-sugar | 2 | fastapi, pretix | ⚠️ loaded only; paints at `-n 0`, use `--output bar` under the pool |
 | syrupy | 2 | langchain, langgraph | ✅ parallel |
 | Faker | 1 | pydantic | 🔶 `-n 0` only |
 | langchain-tests | 1 | langchain | ✅ parallel |
@@ -83,7 +83,7 @@ corpus parity floor under rstest.
   `pytest-benchmark` (no measuring flag in the corpus), `pytest-codspeed`
   (inactive without `--codspeed`; when enabled, its results table is not
   printed under the pool), `pytest-sugar` (terminal
-  plugin, not painted). Coexistence is proven; the *feature* is `-n 0`-only by
+  plugin, paints at `-n 0`; `--output bar` is the parallel equivalent). Coexistence is proven; the *feature* is `-n 0`-only by
   the plugin's own design.
 
 ## Suites with no plugins (core pytest only)

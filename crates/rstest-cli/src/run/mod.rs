@@ -1529,6 +1529,15 @@ fn silent_master_plugin_warnings(n: usize, args: &[String]) -> Vec<String> {
                 .to_string(),
         );
     }
+    // pytest-sugar paints from the process that owns the terminal; pool
+    // workers write to /dev/null, so --force-sugar does nothing there.
+    if session_flag_present(args, "--force-sugar") {
+        out.push(
+            "rstest: warning: --force-sugar (pytest-sugar) paints only at -n 0; \
+             rstest's --output bar is the parallel equivalent"
+                .to_string(),
+        );
+    }
     out
 }
 

@@ -102,7 +102,7 @@ verified/inferred marker), see the
 | pytest-mypy | ✅ Works | V | each worker type-checks its own subset; see [below](#plugins-that-expect-an-xdist-controller) |
 | pytest-rerunfailures | 🟦 Native | V | unregistered inside pool workers; rstest owns reruns (`--reruns`, `--only-rerun`, `@mark.flaky(reruns=N)`, see [Special-cased](#special-cased)). The mark's budget, `condition`, `only_rerun`, `rerun_except` and `reruns_delay` are honored ([Flaky tests](flaky-tests.md#detect-reruns)). A `--reruns` in `addopts` works at `-n 0` but silently does nothing in the pool |
 | pytest-html | 🔴 Silent | V | at `-n ≥ 2` **no report is written**: a [silent no-op](#the-silent-no-op-class), not a crash. Use rstest's native `--html`, or see [HTML & aggregated reporting](#html-aggregated-reporting-under-parallelism) for the other paths. |
-| pytest-sugar | 🔶 `-n 0` | V | terminal rendering is **not painted at `-n ≥ 2`**: rstest owns the terminal. Non-visual behavior is unaffected; run at `-n 0` when you want its rendering |
+| pytest-sugar | 🔶 `-n 0` | V | terminal rendering is **not painted at `-n ≥ 2`**: rstest owns the terminal. Non-visual behavior is unaffected. Under the pool, use `--output bar` (the default on a live terminal at `-n ≥ 2`), rstest's parallel equivalent; run at `-n 0` for sugar's own rendering |
 | pytest-xdist | ➖ N/A | V | neutralized inside workers: rstest is the parallel runner and xdist's options parse but stay inert. Keep it installed while a conftest implements its hooks ([Controller-side hooks](migrate-from-xdist.md#controller-side-hooks)) |
 
 ### Plugins that expect an xdist controller
