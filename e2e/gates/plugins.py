@@ -1200,6 +1200,20 @@ srv.serve_forever()
 """
 
 
+def _wait_for_port(port_file, proc, timeout=60.0):
+    """The port a stub wrote to `port_file`. A fresh venv's first Python start
+    on a macOS runner can take over 10s, so wait long, but stop at once if the
+    stub died."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if port_file.exists() and (port := port_file.read_text()):
+            return port
+        if proc.poll() is not None:
+            raise RuntimeError(f"API stub exited ({proc.returncode}) before writing its port")
+        time.sleep(0.1)
+    raise RuntimeError(f"API stub wrote no port to {port_file} within {timeout}s")
+
+
 @contextlib.contextmanager
 def _api_stub(gate, name, src):
     """Serve the stub `src` from the gate's venv; yields (port, events), the
@@ -1218,11 +1232,7 @@ def _api_stub(gate, name, src):
     )
     events: list = []
     try:
-        for _ in range(100):
-            if port_file.exists() and port_file.read_text():
-                break
-            time.sleep(0.1)
-        yield port_file.read_text(), events
+        yield _wait_for_port(port_file, stub), events
     finally:
         stub.kill()
         stub.wait()
