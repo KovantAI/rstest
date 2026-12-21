@@ -448,7 +448,12 @@ def _fake_benchmark_module(monkeypatch):
 
     import pytest
 
+    class PerformanceRegression(Exception):
+        pass
+
     class BenchmarkSession:
+        regressed = False
+
         def __init__(self, config):
             self.disabled = bool(os.environ.get("PYTEST_XDIST_WORKER"))
             if self.disabled and config.getoption("benchmark_only"):
@@ -460,9 +465,12 @@ def _fake_benchmark_module(monkeypatch):
 
         def display(self, tr):
             tr.shown = tr._tw
+            if self.regressed:  # check_regressions() under --benchmark-compare-fail
+                raise PerformanceRegression("Performance has regressed.")
 
     mod = types.ModuleType("pytest_benchmark.session")
     setattr(mod, "BenchmarkSession", BenchmarkSession)  # noqa: B010
+    setattr(mod, "PerformanceRegression", PerformanceRegression)  # noqa: B010
     monkeypatch.setitem(sys.modules, "pytest_benchmark.session", mod)
     return BenchmarkSession
 
@@ -520,3 +528,23 @@ def test_patch_pytest_benchmark_quiet_save_and_table_to_stderr(monkeypatch):
     bs.display(tr)
     assert tr.shown._file is sys.stderr
     assert tr._tw == "stdout-writer"
+
+
+def test_patch_pytest_benchmark_compare_fail_fails_worker_session(monkeypatch):
+    from types import SimpleNamespace
+
+    cls = _fake_benchmark_module(monkeypatch)
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
+    config = _BenchConfig(benchmark_compare="0001", benchmark_compare_fail=["min:5%"])
+    config.option = SimpleNamespace(color="no", code_highlight="no")
+    config.get_terminal_writer = None
+    plugincompat._patch_pytest_benchmark(config)
+    bs = cls(config)
+    bs.groups, bs.regressed = ["g"], True
+    tr = SimpleNamespace(_tw="stdout-writer", _session=SimpleNamespace(exitstatus=0))
+    bs.display(tr)  # old code: PerformanceRegression escapes as a session error
+    assert tr._session.exitstatus == 1
+    assert tr._tw == "stdout-writer"
+    tr._session.exitstatus = 2  # a worse status is kept
+    bs.display(tr)
+    assert tr._session.exitstatus == 2

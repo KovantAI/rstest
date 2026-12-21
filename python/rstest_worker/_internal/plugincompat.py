@@ -332,7 +332,8 @@ def _patch_pytest_benchmark(config: Any) -> None:
     `_build_workerinput` sets) and disables itself; with `--benchmark-only` it
     then raises `UsageError`. Benchmark tests are pinned to the serial tail
     (`benchmark_pinned`), so they run alone on one worker and the numbers are
-    real. Patched on every worker: the designate can move after a crash.
+    real. A `--benchmark-compare-fail` regression fails the worker's session.
+    Patched on every worker: the designate can move after a crash.
     Idempotent; the wrapper re-checks the options per session."""
     mod = sys.modules.get("pytest_benchmark.session")
     if mod is None:
@@ -370,6 +371,13 @@ def _patch_pytest_benchmark(config: Any) -> None:
             tr._tw = create_terminal_writer(config, sys.stderr)
             try:
                 orig_display(tr)
+            except mod.PerformanceRegression:
+                # --benchmark-compare-fail: the plugin already logged which
+                # check failed. Left to escape, it surfaces as a session error
+                # with a traceback; fail this worker's session instead, so the
+                # run exits 1 as at -n 0 (pytest.main returns session.exitstatus).
+                if tr._session.exitstatus == 0:
+                    tr._session.exitstatus = 1
             finally:
                 tr._tw = saved_tw
 

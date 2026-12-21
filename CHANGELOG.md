@@ -22,6 +22,13 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **`--benchmark-compare-fail` fails a parallel run cleanly.** At `-n ≥ 2` a
+  pytest-benchmark regression escaped the worker as a session error: the run
+  printed a Python traceback, counted one extra error and still warned that
+  the flag is honored at `-n 0` only. The worker now fails its session the way
+  pytest does at `-n 0`: the "Performance has regressed" lines print, the run
+  exits 1, and the warning is gone. See
+  [pytest-benchmark](docs/guides/plugins.md#tested-compatibility).
 - **`--force-sugar` under the pool now says why nothing paints.** At
   `-n ≥ 2` pytest-sugar runs in workers whose stdout is not the terminal, so
   `--force-sugar` did nothing, silently. rstest now warns and points at

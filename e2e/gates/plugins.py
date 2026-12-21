@@ -480,6 +480,32 @@ def gate_pytest_benchmark_pool(g, args, binary):
     r = gb.run("bm", "-n", "0", f"--benchmark-json={j0}")
     n = len(json.loads(j0.read_text()).get("benchmarks", [])) if j0.exists() else 0
     check("benchmark: -n 0 unchanged", "6 passed" in r.stdout and n == 2, r.stdout[-300:])
+    # --benchmark-compare-fail under the pool: a regression fails the run
+    # (exit 1, no session-error traceback), a pass does not. The benchmark
+    # sleeps BM_SLEEP so the regression is deterministic.
+    gb.write(
+        "cf/test_cf.py",
+        "import os, time\n"
+        "def test_plain(): pass\n"
+        "def test_cf(benchmark):\n"
+        "    d = float(os.environ.get('BM_SLEEP', '0.005'))\n"
+        "    benchmark.pedantic(time.sleep, args=(d,), rounds=3, iterations=1)\n",
+    )
+    gb.run("cf", "-n", "2", "--benchmark-autosave")
+    cmp = ("cf", "-n", "2", "--benchmark-compare", "--benchmark-compare-fail=min:50%")
+    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.05"})
+    out = r.stdout + r.stderr
+    check(
+        "benchmark: -n 2 --benchmark-compare-fail fails on a regression",
+        r.returncode == 1 and "Performance has regressed" in out and "Traceback" not in out,
+        f"rc={r.returncode} {out[-500:]}",
+    )
+    r = gb.run(*cmp)
+    check(
+        "benchmark: -n 2 --benchmark-compare-fail passes without a regression",
+        r.returncode == 0 and "honored at -n 0" not in r.stderr,
+        f"rc={r.returncode} {(r.stdout + r.stderr)[-500:]}",
+    )
 
 
 def gate_pytest_html_real_plugin(g, args, binary):

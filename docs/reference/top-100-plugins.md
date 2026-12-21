@@ -43,7 +43,7 @@ plugin's category, not yet runtime-verified.
 | 14 | pytest-split | 21.0M | 🟦 Native | V | Group selection is deselection (honored under the pool: e2e gate); rstest sharding is native `--shard K/N`. |
 | 15 | pytest-repeat | 15.5M | ✅ Works | i | `@mark.repeat(N)` expands at collection, so the copies distribute across workers. No gate yet. |
 | 16 | pytest-json-report | 15.0M | ✅ Works | V | Report aggregator, replayed controller-side at `-n ≥ 2`: every test, a crashed one as failed, a `--reruns` attempt as a rerun (e2e gate). |
-| 17 | pytest-benchmark | 14.2M | ⚠️ Caveat | V | With a measuring flag (`--benchmark-only`, `--benchmark-json`, `--benchmark-autosave`, ...) benchmark tests run alone on one worker after the parallel phase, so the numbers are real; the table prints on stderr. Without one it stays auto-disabled (target runs once). Caveat: `--benchmark-compare-fail` fails the run only at `-n 0`. e2e gate: JSON, autosave and `--benchmark-only` at `-n 2`, each benchmark after every plain test. |
+| 17 | pytest-benchmark | 14.2M | ✅ Works | V | With a measuring flag (`--benchmark-only`, `--benchmark-json`, `--benchmark-autosave`, ...) benchmark tests run alone on one worker after the parallel phase, so the numbers are real; the table prints on stderr. Without one it stays auto-disabled (target runs once). A `--benchmark-compare-fail` regression fails the run (exit 1), as at `-n 0`. e2e gate: JSON, autosave, `--benchmark-only` and `--benchmark-compare-fail` at `-n 2`, each benchmark after every plain test. |
 | 18 | pytest-socket | 13.9M | ✅ Works | V | Loads under the pool in the langchain and urllib3 corpus suites at `-n auto`; `--allow-hosts` fails a hidden call on every worker, alongside `--doctor` (e2e `pytest-socket` gate); `--disable-socket` is not exercised. The recommended way to fail the calls doctor's NETWORK ACCESS lists. |
 | 19 | syrupy | 13.4M | ✅ Works | V | Snapshot asserts are per-test; run `--snapshot-update` at `-n 0` to avoid same-file write races. Corpus: langchain (`libs/core`) + langgraph snapshot asserts at `-n auto`. |
 | 20 | pytest-unordered | 11.0M | ➖ N/A | V | Assertion helper; works under the pool (e2e gate). |
@@ -136,13 +136,13 @@ next verification tranche.
 
 ## Summary by verdict (ranks 1–50)
 
-- **✅ Works, 29:** the majority need nothing (json-ctrf, html, json-report, asyncio, mock, hypothesis, env, httpx, django, repeat, socket, syrupy, base-url, randomly, playwright, homeassistant, allure, postgresql, recording, aiohttp, dotenv, subtests, httpserver, bdd, factoryboy, snapshot, retry, random-order, dependency).
+- **✅ Works, 30:** the majority need nothing (json-ctrf, html, json-report, asyncio, mock, hypothesis, env, httpx, django, repeat, socket, syrupy, base-url, randomly, playwright, homeassistant, allure, postgresql, recording, aiohttp, dotenv, subtests, httpserver, bdd, factoryboy, snapshot, retry, random-order, dependency, benchmark).
 - **🟦 Native, 6:** rstest has a first-class replacement (cov, timeout, rerunfailures, split, timeouts, github-actions-annotate).
 - **🔶 `-n 0`, 6:** terminal / benchmark / memory features want single-worker (sugar, instafail, testmon, durations, memray, codspeed).
-- **⚠️ Caveat, 4:** works with a limit (benchmark, custom-exit-code, order, ordering).
+- **⚠️ Caveat, 3:** works with a limit (custom-exit-code, order, ordering).
 - **➖ N/A, 5:** no parallel interaction (xdist neutralized, metadata, unordered, icdiff, check).
 
-**40 of 50 run unchanged, via a native flag, or are unaffected; 4 more work
+**41 of 50 run unchanged, via a native flag, or are unaffected; 3 more work
 with a caveat; the remaining 6 want `-n 0` for one terminal / benchmark /
 memory feature.** None of them crash under the pool.
 
