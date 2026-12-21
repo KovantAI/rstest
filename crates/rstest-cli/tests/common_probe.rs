@@ -117,3 +117,33 @@ fn ci_installs_python_deps_before_cargo_test_and_requires_them() {
     assert!(deps_at < cov_at, "deps must be installed before cargo test");
     assert!(cov.contains("RSTEST_TEST_REQUIRE: \"1\""), "{cov}");
 }
+
+#[test]
+fn ci_type_checks_the_worker_with_the_packages_its_tests_import() {
+    // The regression: the worker imports pytest-order lazily, and the unit
+    // test step installed it but the ty step did not, so ty failed with
+    // `unresolved-import` (and flagged a `ty: ignore` as unused).
+    let ci = lf(&std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/ci.yml"),
+    )
+    .expect("read ci.yml"));
+    let (_, ty) = step(&ci, "ty (type check worker)");
+    let (_, tests) = step(&ci, "worker unit tests (with coverage)");
+    let pins = tests
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .filter(|w| w[0] == "--with")
+        .map(|w| w[1].to_string())
+        .collect::<Vec<_>>();
+    assert!(
+        pins.iter().any(|p| p.starts_with("pytest-order==")),
+        "{tests}"
+    );
+    for pin in pins.iter().filter(|p| !p.starts_with("pytest-cov==")) {
+        assert!(
+            ty.contains(&format!("--with {pin} ")),
+            "ty step lacks {pin}: {ty}"
+        );
+    }
+}

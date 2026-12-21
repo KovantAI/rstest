@@ -72,7 +72,7 @@ The Python worker has its own checks (Linux in CI):
 uv lock --check                                          # lockfile up to date
 uvx ruff@0.16.5 check python/rstest_worker python/tests
 uvx ruff@0.16.5 format --check python/rstest_worker python/tests
-uvx --with msgpack --with pytest --with coverage ty@0.0.75 check python/rstest_worker
+uvx --with msgpack --with pytest --with coverage --with pytest-order ty@0.0.75 check python/rstest_worker
 uvx --with msgpack --with coverage --with pytest-cov --with pytest-order pytest python/tests
 ```
 

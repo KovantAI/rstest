@@ -310,6 +310,39 @@ fn collect_lazy_enabled_for_file_affine_dist() {
 }
 
 #[test]
+fn collect_lazy_warns_when_a_chain_spans_files() {
+    // The last full collection saw a pytest-dependency / pytest-order chain
+    // across files: an explicit --collect lazy still runs lazy, but warns
+    // that the chain may split.
+    let held = test_env::lock();
+    let dir = std::env::temp_dir().join(format!("rstest-lazy-chains-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _env = test_env::set_var(&held, "RSTEST_CACHE", &dir);
+    let run = |verdict: &str| {
+        std::fs::write(dir.join(pool::CROSS_FILE_CHAINS), verdict).unwrap();
+        let (mut sink, cap) = Sink::captured();
+        let lazy = collect_lazy(
+            &cli(),
+            &settings_collect(Some("lazy")),
+            "load",
+            std::path::Path::new("/nonexistent/python"),
+            &[],
+            8,
+            &DurationCache::default(),
+            &mut sink,
+        )
+        .unwrap();
+        assert!(lazy);
+        cap.err()
+    };
+    let err = run("cross");
+    assert!(err.contains("pytest-order chain spans files"), "got: {err}");
+    assert_eq!(run("none"), "");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn collect_lazy_rejects_incompatible_dist() {
     let s = settings_collect(Some("lazy"));
     // loadscope/loadgroup need a global id list; lazy is file-affine.
