@@ -36,9 +36,9 @@ _UNCALLED_HOOKS = frozenset(
 # (`.write(`, `write_line`) is deliberately absent.
 _SIDE_EFFECTS = frozenset({"register", "open", "write_text", "write_bytes", "dump", "add_cleanup"})
 
-# Plugins rstest already handles or documents (docs/reference/top-100-plugins.md
-# plus the SILENT_MASTER_FLAGS table in crates/rstest-cli/src/run/mod.rs):
-# never scanned, so the warning can't contradict the matrix.
+# Plugins rstest already handles or documents (docs/reference/top-100-plugins.md;
+# the report plugins are replayed after the run, reportreplay.py): never
+# scanned, so the warning can't contradict the matrix.
 CURATED = frozenset(
     [
         "pytest-asyncio",

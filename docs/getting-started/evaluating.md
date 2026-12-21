@@ -63,12 +63,11 @@ so judge speed on the second run (in ephemeral CI, persist `.rstest_cache`).
 - **Suites that can't move to pytest 9.** rstest always runs its vendored
   pytest 9 core
   ([Your suite runs on pytest 9](installation.md#your-suite-runs-on-pytest-9)).
-- **Reliance on controller-only report plugins at `-n ≥ 2`.** Some plugins
-  write their report only from pytest-xdist's
-  [controller](../concepts/glossary.md#controller) process, which rstest
-  doesn't have: pytest-html (from `addopts` or after `--`), pytest-reportlog
-  and pytest-json-report write nothing in parallel, and terminal-UI plugins such as pytest-sugar don't
-  paint. rstest's own `--html` works at any worker count
+- **Terminal-UI plugins at `-n ≥ 2`.** rstest owns the terminal, so
+  plugins such as pytest-sugar don't paint in parallel. Report plugins
+  that write from pytest-xdist's
+  [controller](../concepts/glossary.md#controller) (pytest-html,
+  pytest-reportlog, pytest-json-report, ...) do write their whole-suite file
   ([Known gaps](../concepts/compatibility.md#known-gaps)).
 - **Unstable parametrize ids.** Ids built from memory addresses, reprs,
   uuids or timestamps make workers collect different test sets, and when

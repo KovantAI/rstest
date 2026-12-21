@@ -55,6 +55,10 @@ pub struct WorkerEnv {
     /// `[tool.rstest] shared-fixtures`: session fixtures set up once per
     /// run, not once per worker (`rstest_worker._internal.shared`).
     pub shared_fixtures: Vec<String>,
+    /// Report plugins that write from the xdist controller only
+    /// (`rstest_worker._internal.reportreplay`): each pool worker spools its
+    /// reports into this folder, replayed once after the run. None = off.
+    pub report_spool: Option<PathBuf>,
 }
 
 /// [`WorkerEnv::quarantine`]: a session never counts a `--quarantine` file
@@ -84,6 +88,15 @@ pub(super) fn apply_network_env(command: &mut Command, env: &WorkerEnv) {
         command.env("RSTEST_NETWORK", "record");
         command.env("RSTEST_NETWORK_ALLOW", g.allow.join("\n"));
     }
+}
+
+/// `RSTEST_REPLAY_SPOOL`; removed when off (the fork-pool zygote does not
+/// clear [`INTERNAL_ENV`]).
+pub(super) fn apply_report_spool_env(command: &mut Command, env: &WorkerEnv) {
+    match &env.report_spool {
+        Some(dir) => command.env("RSTEST_REPLAY_SPOOL", dir),
+        None => command.env_remove("RSTEST_REPLAY_SPOOL"),
+    };
 }
 
 /// `RSTEST_SHARED_FIXTURES`, one name per line; removed when there are none
@@ -125,6 +138,7 @@ pub(super) const INTERNAL_ENV: &[&str] = &[
     "RSTEST_AUTO_QUARANTINE_MAX",
     "RSTEST_NETWORK",
     "RSTEST_NETWORK_ALLOW",
+    "RSTEST_REPLAY_SPOOL",
 ];
 
 /// Credentials rstest itself consumes and test code never needs. Stripped from
@@ -245,6 +259,7 @@ pub(super) fn build_worker_command(
     apply_maxfail_env(&mut command, env);
     apply_network_env(&mut command, env);
     apply_shared_fixtures_env(&mut command, env);
+    apply_report_spool_env(&mut command, env);
     // Exactly one worker ships the full id list (D5); the rest verify their
     // collection by count+hash. Worker 0 in a pool; the lone worker only
     // when the caller asks (collect-only discovery / migrate-check).
@@ -315,6 +330,30 @@ pub(super) fn apply_shared_worker_env(command: &mut Command, n: usize, env: &Wor
     apply_maxfail_env(command, env);
     apply_network_env(command, env);
     apply_shared_fixtures_env(command, env);
+    apply_report_spool_env(command, env);
+}
+
+/// The one controller-side session that replays the pool's spooled reports
+/// into report plugins (`python -m rstest_worker --replay-reports`). Same
+/// environment rules as a worker's: no internal variables, no xdist
+/// identity, no secrets (it loads the project's conftests).
+pub fn replay_command(python: &Path, spool: &Path, args: &[String]) -> Command {
+    let mut command = Command::new(python);
+    command
+        .args(["-m", "rstest_worker", "--replay-reports"])
+        .arg(spool)
+        .args(args)
+        .env("PYTHONPATH", worker_pythonpath())
+        .env(ORCHESTRATOR_VERSION_ENV, env!("CARGO_PKG_VERSION"))
+        .env_remove("PYTEST_XDIST_WORKER")
+        .env_remove("PYTEST_XDIST_WORKER_COUNT")
+        .env_remove("PYTEST_XDIST_TESTRUNUID")
+        .stdin(std::process::Stdio::null());
+    for key in INTERNAL_ENV {
+        command.env_remove(key);
+    }
+    scrub_secrets(&mut command);
+    command
 }
 
 /// What a session's own `-x` / `--maxfail` count must skip (see

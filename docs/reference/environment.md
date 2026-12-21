@@ -37,7 +37,9 @@ regex per line, exempt from `-x` / `--maxfail` the same way),
 same way) and `RSTEST_AUTO_QUARANTINE_MAX` (their cap, a percent of the session's
 tests), `RSTEST_TRACK_INPUTS` (set to `1` under `--incremental`, so workers
 record the files the project opens), plus `RSTEST_NETWORK` (`record` under `--doctor`) and `RSTEST_NETWORK_ALLOW` (the `network-allow` entries, one per
-line), `RSTEST_SHARED_FIXTURES` (the `shared-fixtures` names, one per line) coordinate
+line), `RSTEST_SHARED_FIXTURES` (the `shared-fixtures` names, one per line),
+`RSTEST_REPLAY_SPOOL` (the folder pool workers spool their reports to when a
+report plugin such as pytest-html or pytest-json-report is on) coordinate
 workers and may change between versions. Don't depend on them. rstest clears
 them before starting each worker and sets only the ones the run needs (for
 example `RSTEST_DOCTOR` only under `--doctor`, `--doctor-json`, `--doctor-md` or
@@ -135,6 +137,7 @@ Standard variables from CI systems and tools that rstest reads when present:
 | `GITHUB_BASE_REF`, `CI_MERGE_REQUEST_DIFF_BASE_SHA`, `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, `BUILDKITE_PULL_REQUEST_BASE_BRANCH` | the pull-request base for a bare `--changed`, probed in that order (see [Selecting changed tests: CI usage](../guides/changed.md#ci-usage)) |
 | `GITHUB_STEP_SUMMARY` | doctor runs append their markdown report to this file on GitHub Actions |
 | `GITHUB_WORKSPACE`, `BUILD_SOURCESDIRECTORY` | the repository root that `--output github` / `--output azure` annotation paths are made relative to, when it contains the rootdir; otherwise the nearest ancestor holding `.git` |
+| `TF_BUILD` | on Azure Pipelines (set), a pool run replays plugin reports controller-side even with no report flag, so pytest-azurepipelines' `##vso` lines cover the whole suite (see [Plugins](../guides/plugins.md)) |
 | `BUILDKITE` | on Buildkite (non-empty), doctor reports and flaky tests are published with `buildkite-agent annotate` |
 | `COV_CORE_SOURCE` | set by a pytest-cov parent process: coverage is measuring this run, so [`--fork-pool=app`](cli.md#-fork-pool) falls back to `core` (and `--watch` keeps the plain spawn path) |
 | `UV_PYTHON_INSTALL_DIR`, `XDG_DATA_HOME`, `APPDATA` | locating uv-managed interpreters during interpreter discovery (`UV_PYTHON_INSTALL_DIR` first, else uv's default under `XDG_DATA_HOME` or `~/.local/share` on Unix, `%APPDATA%` on Windows) |

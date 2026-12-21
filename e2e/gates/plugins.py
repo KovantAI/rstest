@@ -483,11 +483,12 @@ def gate_pytest_benchmark_pool(g, args, binary):
 
 
 def gate_pytest_html_real_plugin(g, args, binary):
-    print("== pytest-html (real plugin: ini --html at -n 0 vs pool) ==")
+    print("== pytest-html (real plugin: ini --html at -n 0 and under the pool) ==")
     # rstest owns a command-line --html (native report, gated in reporting.py),
-    # so the real plugin only sees --html when it comes from ini addopts. There
-    # it writes its own report at -n 0 and nothing at -n >= 2 (its writer is
-    # gated on the xdist master). This pins the documented 🔴 Silent verdict.
+    # so the real plugin only sees --html when it comes from ini addopts or
+    # after `--`. Its writer is gated on the xdist controller; under the pool
+    # rstest replays the workers' reports into one controller-side session, so
+    # the plugin writes the whole suite there too.
     gh = _plugin_gate(binary, args, "-html", ["pytest-html"])
     gh.write("hp/test_h.py", _OK_BAD)
     gh.write("hp/pytest.ini", "[pytest]\naddopts = --html=plugin.html\n")
@@ -502,9 +503,10 @@ def gate_pytest_html_real_plugin(g, args, binary):
     )
     out.unlink(missing_ok=True)
     r = gh.run("-n", "2", cwd=hp)
+    doc = out.read_text() if out.exists() else ""
     check(
-        "html plugin: silent (no report) at -n 2",
-        "1 failed, 1 passed" in r.stdout and not out.exists(),
+        "html plugin: writes the whole suite at -n 2 (replayed reports)",
+        "1 failed, 1 passed" in r.stdout and "1 Failed" in doc and "1 Passed" in doc,
         f"exists={out.exists()} {r.stdout[-200:]}",
     )
     # The documented recipe: `--` hands --html to pytest (and so the plugin).
@@ -653,6 +655,15 @@ def _plugin_gate(binary, args, suffix, deps):
 
 # One passing + one failing test — the fixture several coexistence gates reuse.
 _OK_BAD = "def test_ok():\n    assert True\ndef test_bad():\n    assert False\n"
+
+# The report-plugin gates' suite: a pass, a failure, a skip, spread over workers.
+_SUITE = (
+    "import pytest\n"
+    "def test_ok():\n    assert True\n"
+    "def test_bad():\n    assert False\n"
+    "@pytest.mark.skip(reason='no')\ndef test_skipped():\n    pass\n"
+)
+_SUITE_TOTAL = 3
 
 
 def gate_pytest_subtests(g, args, binary):
@@ -899,18 +910,39 @@ def gate_pytest_icdiff(g, args, binary):
 
 
 def gate_pytest_snapshot(g, args, binary):
-    print("== pytest-snapshot (update at -n 0, assert under pool) ==")
-    # Write snapshots single-worker (avoid same-file write races), then assert
-    # them under the pool — the parallel-safe half of the workflow.
+    print("== pytest-snapshot (--snapshot-update forces one process, assert under pool) ==")
+    # --snapshot-update writes baselines; rstest runs it in one process even
+    # under an explicit -n 4 (no same-file write races) and says so. Then the
+    # snapshots assert under the pool: the parallel-safe half of the workflow.
     gs = _plugin_gate(binary, args, "-snapshot", ["pytest-snapshot"])
     gs.write(
         "sn/test_sn.py",
         "def test_snap(snapshot):\n    snapshot.assert_match('hello world\\n', 'greeting.txt')\n",
     )
-    r = gs.run(".", "-n", "0", "--snapshot-update", cwd=gs.tmp / "sn")
-    check("snapshot: created at -n 0", "napshot" in r.stdout, r.stdout[-300:])
+    r = gs.run(".", "-n", "4", "--snapshot-update", cwd=gs.tmp / "sn")
+    check(
+        "snapshot: --snapshot-update at -n 4 runs in one process, with a note",
+        "napshot" in r.stdout
+        and "--snapshot-update runs the session in a single process" in r.stderr,
+        r.stdout[-300:] + r.stderr[-300:],
+    )
     r = gs.run(".", "-n", "2", cwd=gs.tmp / "sn")
     check("snapshot: asserts under pool", "1 passed" in r.stdout, r.stdout[-300:])
+
+
+def gate_pytest_deadfixtures(g, args, binary):
+    print("== pytest-deadfixtures (--dead-fixtures forces one process) ==")
+    # A whole-suite scan that prints its own report: under the pool the worker's
+    # stdout went to /dev/null and the report was lost.
+    gd = _plugin_gate(binary, args, "-deadfixtures", ["pytest-deadfixtures"])
+    gd.write(
+        "df/test_df.py",
+        "import pytest\n"
+        "@pytest.fixture\ndef never_used_fx():\n    return 1\n"
+        "def test_a():\n    pass\n",
+    )
+    r = gd.run("df", "-n", "2", "--dead-fixtures")
+    check("deadfixtures: report printed at -n 2", "never_used_fx" in r.stdout, r.stdout[-400:])
 
 
 def gate_pytest_factoryboy(g, args, binary):
@@ -952,39 +984,75 @@ def gate_pytest_allure(g, args, binary):
     )
 
 
-def gate_pytest_json_report_silent(g, args, binary):
-    print("== pytest-json-report (silent at -n>=2, native --report-json) ==")
-    # Report aggregators gate on the xdist master; under the pool there is none,
-    # so no file is written (🔴 Silent, top-50 #16). At -n 0 the single session
-    # writes it. Use rstest's native --report-json instead under the pool.
+def gate_pytest_json_report_pool(g, args, binary):
+    print("== pytest-json-report (whole-suite file under the pool) ==")
+    # Report aggregators write from the xdist controller only. Under the pool
+    # rstest replays every worker's reports into one controller-side session
+    # after the run, so the file lists every test (top-100 #16).
     gj = _plugin_gate(binary, args, "-jsonreport", ["pytest-json-report"])
-    gj.write("jr/test_jr.py", "def test_x():\n    assert True\ndef test_y():\n    assert True\n")
-    j2 = gj.tmp / "jr_n2.json"
-    r = gj.run("jr", "-n", "2", "--json-report", f"--json-report-file={j2}")
+    gj.write("jr/test_jr.py", _SUITE)
+    for n in ("0", "2"):
+        out = gj.tmp / f"jr_n{n}.json"
+        out.unlink(missing_ok=True)
+        r = gj.run("jr", "-n", n, "--json-report", f"--json-report-file={out}")
+        doc = json.loads(out.read_text()) if out.exists() else {}
+        check(
+            f"json-report: every test at -n {n}",
+            doc.get("summary", {}).get("total") == _SUITE_TOTAL
+            and doc.get("summary", {}).get("failed") == 1,
+            f"summary={doc.get('summary')} {r.stdout[-300:]}",
+        )
+    # A worker that dies mid-test: the test shows as failed in the file, as
+    # xdist's controller reports it.
+    gj.write("jrcrash/test_c.py", "import os\ndef test_ok(): pass\ndef test_dies(): os._exit(1)\n")
+    out = gj.tmp / "jr_crash.json"
+    out.unlink(missing_ok=True)
+    gj.run("jrcrash", "-n", "2", "--json-report", f"--json-report-file={out}")
+    doc = json.loads(out.read_text()) if out.exists() else {}
+    outcomes = {t["nodeid"].split("::")[-1]: t["outcome"] for t in doc.get("tests", [])}
     check(
-        "json-report: silent at -n>=2 (no file)",
-        "2 passed" in r.stdout and not j2.exists(),
-        f"passed? {'2 passed' in r.stdout} file_exists={j2.exists()}",
+        "json-report: a crashed test is failed in the file",
+        outcomes == {"test_ok": "passed", "test_dies": "failed"},
+        f"outcomes={outcomes}",
     )
-    j0 = gj.tmp / "jr_n0.json"
-    r = gj.run("jr", "-n", "0", "--json-report", f"--json-report-file={j0}")
-    check("json-report: written at -n 0", j0.exists(), f"file_exists={j0.exists()}")
+    # --reruns: an attempt that failed before the pass is a rerun, not a
+    # failure. (json-report then keeps `rerun` as the test's outcome, as it
+    # does under xdist with pytest-rerunfailures.)
+    gj.write(
+        "jrrerun/test_r.py",
+        "from pathlib import Path\n"
+        "def test_flaky():\n"
+        "    mark = Path(__file__).with_name('failed-once')\n"
+        "    if not mark.exists():\n"
+        "        mark.write_text('x')\n"
+        "        assert False\n",
+    )
+    (gj.tmp / "jrrerun" / "failed-once").unlink(missing_ok=True)
+    out = gj.tmp / "jr_rerun.json"
+    out.unlink(missing_ok=True)
+    r = gj.run("jrrerun", "-n", "2", "--reruns", "1", "--json-report", f"--json-report-file={out}")
+    doc = json.loads(out.read_text()) if out.exists() else {}
+    check(
+        "json-report: --reruns attempt counted once",
+        doc.get("summary", {}).get("failed") is None and doc.get("summary", {}).get("total") == 1,
+        f"summary={doc.get('summary')} {r.stdout[-300:]}",
+    )
 
 
-def gate_pytest_json_ctrf_silent(g, args, binary):
-    print("== pytest-json-ctrf (silent at -n>=2, native --report-json) ==")
+def gate_pytest_json_ctrf_pool(g, args, binary):
+    print("== pytest-json-ctrf (whole-suite file under the pool) ==")
     gj = _plugin_gate(binary, args, "-ctrf", ["pytest-json-ctrf"])
-    gj.write("cf/test_cf.py", "def test_x():\n    assert True\ndef test_y():\n    assert True\n")
-    j2 = gj.tmp / "ctrf_n2.json"
-    r = gj.run("cf", "-n", "2", f"--ctrf={j2}")
-    check(
-        "json-ctrf: silent at -n>=2 (no file)",
-        "2 passed" in r.stdout and not j2.exists(),
-        f"passed? {'2 passed' in r.stdout} file_exists={j2.exists()}",
-    )
-    j0 = gj.tmp / "ctrf_n0.json"
-    r = gj.run("cf", "-n", "0", f"--ctrf={j0}")
-    check("json-ctrf: written at -n 0", j0.exists(), f"file_exists={j0.exists()}")
+    gj.write("cf/test_cf.py", _SUITE)
+    for n in ("0", "2"):
+        out = gj.tmp / f"ctrf_n{n}.json"
+        out.unlink(missing_ok=True)
+        r = gj.run("cf", "-n", n, f"--ctrf={out}")
+        summary = json.loads(out.read_text())["results"]["summary"] if out.exists() else {}
+        check(
+            f"json-ctrf: every test at -n {n}",
+            summary.get("tests") == _SUITE_TOTAL and summary.get("failed") == 1,
+            f"summary={summary} {r.stdout[-300:]}",
+        )
 
 
 def gate_pytest_mypy(g, args, binary):
@@ -1040,71 +1108,76 @@ def gate_pytest_mypy(g, args, binary):
     )
 
 
-def gate_report_aggregators_silent(g, args, binary):
-    print("== report aggregators (no dead-master crash; silent at -n>=2) ==")
-    # pytest-reportlog / -md / -nunit / -csv each write ONE whole-suite artifact.
-    # Under the pool there is no master to aggregate: reportlog/nunit write
-    # nothing (🔴 Silent), -md writes an empty "0 tests" report, and -csv writes a
-    # racy per-worker file (⚠️ Caveat) — top-100 #81/#84/#91/#98. The hard,
-    # verified property this gate protects across all four is that merely
-    # installing + invoking them does NOT crash the worker (no KeyError /
-    # traceback) at -n>=2, and the artifact still lands at -n 0. Use rstest's
-    # native --report-json / --junitxml under the pool instead.
+def _count_reportlog(text):
+    return sum(1 for ln in text.splitlines() if '"when": "teardown"' in ln and '"TestReport"' in ln)
+
+
+def gate_report_aggregators_pool(g, args, binary):
+    print("== report aggregators (whole-suite artifact under the pool) ==")
+    # pytest-reportlog / -md / -nunit / -csv each write ONE whole-suite artifact
+    # from the xdist controller (top-100 #81/#84/#91/#98). Under the pool the
+    # workers' reports are replayed into one controller-side session, so the
+    # artifact at -n 2 lists every test, as at -n 0.
     cases = [
-        ("reportlog", "pytest-reportlog", lambda f: [f"--report-log={f}"]),
-        ("md", "pytest-md", lambda f: [f"--md={f}"]),
-        ("nunit", "pytest-nunit", lambda f: [f"--nunit-xml={f}"]),
-        ("csv", "pytest-csv", lambda f: [f"--csv={f}"]),
+        ("reportlog", "pytest-reportlog", lambda f: [f"--report-log={f}"], _count_reportlog),
+        (
+            "md",
+            "pytest-md",
+            lambda f: [f"--md={f}"],
+            lambda t: int(t.split(" tests ran")[0].split()[-1]) if " tests ran" in t else 0,
+        ),
+        ("nunit", "pytest-nunit", lambda f: [f"--nunit-xml={f}"], lambda t: t.count("<test-case ")),
+        ("csv", "pytest-csv", lambda f: [f"--csv={f}"], lambda t: len(t.strip().splitlines()) - 1),
     ]
-    for name, dep, flags in cases:
+    for name, dep, flags, count in cases:
         gp = _plugin_gate(binary, args, "-agg-" + name, [dep])
-        gp.write(
-            "ag/test_ag.py",
-            "def test_x():\n    assert True\ndef test_y():\n    assert True\n",
-        )
-        f2 = gp.tmp / f"{name}_n2.out"
-        r = gp.run("ag", "-n", "2", *flags(f2), timeout=90)
-        out = r.stdout + r.stderr
-        check(
-            f"{name}: no crash under the pool (session completes, no KeyError)",
-            "2 passed" in r.stdout and "KeyError" not in out and "Traceback" not in out,
-            out[-500:],
-        )
-        f0 = gp.tmp / f"{name}_n0.out"
-        r0 = gp.run("ag", "-n", "0", *flags(f0), timeout=90)
-        check(
-            f"{name}: artifact written at -n 0",
-            f0.exists(),
-            f"file_exists={f0.exists()} " + (r0.stdout + r0.stderr)[-300:],
-        )
+        gp.write("ag/test_ag.py", _SUITE)
+        for n in ("0", "2"):
+            out = gp.tmp / f"{name}_n{n}.out"
+            out.unlink(missing_ok=True)
+            r = gp.run("ag", "-n", n, *flags(out), timeout=90)
+            text = out.read_text() if out.exists() else ""
+            check(
+                f"{name}: every test in the artifact at -n {n}",
+                count(text) == _SUITE_TOTAL,
+                f"count={count(text)} " + (r.stdout + r.stderr)[-400:],
+            )
+
+
+def gate_azurepipelines_pool(g, args, binary):
+    print("== pytest-azurepipelines (##vso lines under the pool) ==")
+    # It prints its `##vso[results.publish` line from pytest_sessionfinish and
+    # writes the NUnit file through pytest-nunit, controller-only. On Azure
+    # Pipelines (TF_BUILD) the pool run replays its reports, so both appear.
+    ga = _plugin_gate(binary, args, "-azure", ["pytest-azurepipelines"])
+    ga.write("az/test_az.py", _SUITE)
+    # No report flag at all: TF_BUILD alone turns the replay on.
+    r = ga.run("az", "-n", "2", env_extra={"TF_BUILD": "True"})
+    check(
+        "azurepipelines: ##vso lines for the whole suite at -n 2",
+        "##vso[results.publish" in r.stdout and "1 test(s) failed, 3 test(s) collected" in r.stdout,
+        r.stdout[-400:],
+    )
+    # Off Azure Pipelines nothing is replayed (no second session, no ##vso).
+    r = ga.run("az", "-n", "2", env_drop=("TF_BUILD",))
+    check("azurepipelines: no replay without TF_BUILD", "##vso" not in r.stdout, r.stdout[-300:])
 
 
 def gate_silent_master_warning(g, args, binary):
-    print("== silent-master plugin warning (-n>=2 + dark report flag) ==")
-    # rstest warns before the run when a parallel run pairs with a plugin flag
-    # whose artifact goes dark under the pool (aggregates on the absent xdist
-    # master), pointing at the native parallel-safe path. Argv-driven — fires
-    # whether or not the plugin is installed; here pytest-reportlog is installed
-    # so the session itself also succeeds.
+    print("== report plugin flags under the pool: no warning ==")
+    # rstest used to warn that a report plugin goes dark under the pool; the
+    # replay writes its file now, so the warning is gone.
     gp = _plugin_gate(binary, args, "-agg-reportlog", ["pytest-reportlog"])
     gp.write("wn/test_wn.py", "def test_a():\n    assert True\n")
     rl = gp.tmp / "r.jsonl"
     r = gp.run("wn", "-n", "2", f"--report-log={rl}")
     out = r.stdout + r.stderr
     check(
-        "warn: fires at -n>=2, names the plugin + native path",
-        "warning:" in out and "pytest-reportlog" in out and "--report-json" in out,
+        "no warning at -n>=2, and the report is written",
+        "warning:" not in out and "1 passed" in r.stdout and rl.exists(),
         out[-400:],
     )
-    check("warn: run still completes", "1 passed" in r.stdout, r.stdout[-200:])
-    # Single-worker: the plugin's own master branch runs, so no warning.
-    r0 = gp.run("wn", "-n", "0", f"--report-log={rl}")
-    check(
-        "warn: silent at -n 0 (no false positive)",
-        "warning:" not in (r0.stdout + r0.stderr),
-        (r0.stdout + r0.stderr)[-300:],
-    )
-    # rstest OWNS --junitxml (rendered from merged results) — never warn on it.
+    # rstest OWNS --junitxml (rendered from merged results), no replay needed.
     rx = gp.tmp / "r.xml"
     r2 = gp.run("wn", "-n", "2", f"--junitxml={rx}")
     check(
@@ -1534,16 +1607,21 @@ def gate_shared_fixtures_docker(g, args, binary):
 
 
 def gate_pytest_custom_exit_code(g, args, binary):
-    print("== pytest-custom-exit-code (rstest owns the exit status) ==")
-    # rstest computes the process exit status from merged results, so the plugin's
-    # per-worker exit hook is overridden: --suppress-tests-failed-exit-code cannot
-    # turn a failing run green (the ⚠️ #29 caveat).
+    print("== pytest-custom-exit-code (flags apply to rstest's merged exit status) ==")
+    # The plugin rewrites each worker's session status, never the merged one
+    # rstest exits with; rstest applies --suppress-tests-failed-exit-code itself.
     gc = _plugin_gate(binary, args, "-customexit", ["pytest-custom-exit-code"])
     gc.write("ce/test_ce.py", _OK_BAD)
     r = gc.run("ce", "-n", "2", "--suppress-tests-failed-exit-code")
     check(
-        "custom-exit-code: rstest exit status wins over the plugin",
-        "1 failed, 1 passed" in r.stdout and r.returncode == 1,
+        "custom-exit-code: --suppress-tests-failed-exit-code greens a failing pool run",
+        "1 failed, 1 passed" in r.stdout and r.returncode == 0,
+        f"rc={r.returncode} " + r.stdout[-300:],
+    )
+    r = gc.run("ce", "-n", "2")
+    check(
+        "custom-exit-code: without the flag a failing pool run still exits 1",
+        r.returncode == 1,
         f"rc={r.returncode} " + r.stdout[-300:],
     )
 

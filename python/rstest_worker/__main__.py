@@ -65,6 +65,11 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "--template-server":
         _template_server(sys.argv[2:])
         return
+    # After a pool run: one controller-side session for report plugins.
+    if len(sys.argv) > 1 and sys.argv[1] == "--replay-reports":
+        from rstest_worker._internal import reportreplay
+
+        sys.exit(reportreplay.main(sys.argv[2:]))
     cmd_arg, evt_arg = int(sys.argv[1]), int(sys.argv[2])
     if os.name == "nt":
         # The orchestrator passes HANDLE values on Windows; convert to

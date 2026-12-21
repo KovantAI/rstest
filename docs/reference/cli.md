@@ -1127,9 +1127,9 @@ A crash at `-n 0` still ends the run before any report is written.
 Write a self-contained HTML report of the merged run: one file with inline CSS
 and a small script for sort, filter, search and expand, readable with
 JavaScript disabled. Rendered on the orchestrator from merged results, so it
-works under the parallel pool, where pytest-html writes nothing at `-n 2` or
-more (it only writes from a non-worker node). rstest owns the flag:
-pytest-html never receives it, and the layout is rstest's. Not written under a
+works at every worker count. rstest owns the flag: pytest-html never
+receives it, and the layout is rstest's (pytest-html's own takes `--html`
+after `--`). Not written under a
 passthrough-IO flag (`--pdb`, `-s`, `--co`, ...), which has no merged run.
 
 The test table has an **earlier runs** column: each test's last 20 outcomes
@@ -1370,6 +1370,12 @@ inherited stdio, and pytest renders its own output:
 --collect-only / --co     -s / --capture=...     --pdb     --trace     --debug
 ```
 
+Stepwise (`--sw`, `--sw-skip`, `--sw-reset` and their long forms) counts too, and
+so do plugin flags whose feature needs one process: `--dead-fixtures`,
+`--find-dependencies` (whole-suite tools that print their own report) and the
+baseline write modes `--snapshot-update`, `--force-regen`, `--mpl-generate-path`,
+`--mpl-generate-hash-library` (parallel workers would race on the same files).
+
 This **overrides any `-n` value or `[tool.rstest]` worker count**: `rstest -n 8
 --pdb` runs one session, with no worker banner. When the worker count was set
 explicitly above 1, rstest warns on stderr, naming the flag:
@@ -1410,8 +1416,7 @@ $ rstest tests -- -m "not slow" -k pattern
 Everything after `--` goes to the pytest session untouched, including names
 rstest would otherwise claim. At `-n 0` that is how you reach a plugin whose
 flag rstest owns, e.g. pytest-html's own layout with
-`rstest -n 0 -- --html=report.html` (in parallel the plugin writes nothing;
-use rstest's own [`--html`](#-html-path) there).
+`rstest -- --html=report.html` (rstest's own is [`--html`](#-html-path)).
 
 (Usually unnecessary: unknown flags forward automatically.)
 

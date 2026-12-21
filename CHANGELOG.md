@@ -13,6 +13,26 @@ between 0.x releases and are listed here.
   values hold a Docker client, which does not pickle: each worker now gets the
   value bound to its own client. See
   [Share one session fixture](docs/guides/parallel-safety.md#share-one-session-fixture-across-workers).
+- **Single-process plugin flags run in one process automatically.**
+  `--dead-fixtures`, `--find-dependencies`, `--snapshot-update`,
+  `--force-regen`, `--mpl-generate-path` and `--mpl-generate-hash-library`
+  now switch the run to one process with pytest's own output, like `--pdb`.
+  Under the pool the deadfixtures and find-dependencies reports went to a
+  worker's `/dev/null`, and baseline writes from several workers raced on
+  the same files. An explicit `-n N` with one of these flags warns that it
+  is ignored.
+- **Report plugins write whole-suite files under the pool.** pytest-html,
+  pytest-json-report, pytest-json-ctrf, pytest-reportlog, pytest-md,
+  pytest-nunit, pytest-csv and pytest-azurepipelines write from the xdist
+  controller only, so at `-n ≥ 2` they wrote nothing, an empty report or a
+  racy per-worker file. Each pool worker now spools its reports, and after
+  the run rstest replays them into one controller-side session: every
+  plugin writes its file for the whole suite, crashed tests included as
+  failures and `--reruns` attempts as reruns. Under Azure Pipelines
+  (`TF_BUILD`) pytest-azurepipelines gets its `##vso` lines the same way.
+  The warning that these flags produce no usable report under the pool is
+  gone. See
+  [Report plugins under the pool](docs/guides/plugins.md#report-plugins-under-the-pool).
 
 ### Fixes
 
@@ -22,7 +42,13 @@ between 0.x releases and are listed here.
   still used it. It now runs with the shared teardown. celery's
   `celery_session_app` and `celery_session_worker` are refused in
   `shared-fixtures`, since their worker thread runs only in one process.
-
+- **pytest-custom-exit-code's flags now set rstest's exit status.**
+  `--suppress-tests-failed-exit-code` and `--suppress-no-test-exit-code`
+  changed each worker's status but not the merged one rstest exits with, so
+  a failing run under the pool (or with `--reruns`) still exited 1. rstest
+  now applies them itself, from the command line or `addopts`. A failure
+  from an rstest gate (`--durations-regress`, `--fail-on-leak`,
+  `--doctor-fail-on`, diff coverage) still fails the run.
 - **`--force-sugar` under the pool now says why nothing paints.** At
   `-n ≥ 2` pytest-sugar runs in workers whose stdout is not the terminal, so
   `--force-sugar` did nothing, silently. rstest now warns and points at

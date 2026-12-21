@@ -1,0 +1,189 @@
+"""`RSTEST_REPLAY_SPOOL`: pool workers spool what an xdist controller would
+receive; one replay session feeds it to report plugins after the run."""
+
+from __future__ import annotations
+
+import json
+import sys
+import uuid
+import warnings
+
+import pytest
+from rstest_worker._internal import reportreplay
+
+SRC = """
+import warnings
+
+def test_pass():
+    pass
+
+def test_fail():
+    assert False
+
+def test_warns():
+    warnings.warn("careful", DeprecationWarning)
+"""
+
+
+class Recorder:
+    """Stands in for a report plugin on the replay side."""
+
+    def __init__(self) -> None:
+        self.reports: list[tuple[str, str, str]] = []
+        self.warnings: list[str] = []
+        self.collected: list[str] = []
+        self.finish: tuple[int, int] | None = None
+
+    def pytest_collection_modifyitems(self, items):
+        self.collected = [i.nodeid for i in items]
+
+    def pytest_runtest_logreport(self, report):
+        self.reports.append((report.nodeid.split("::")[-1], report.when, report.outcome))
+
+    def pytest_warning_recorded(self, warning_message, when, nodeid, location):
+        self.warnings.append(str(warning_message.message))
+
+    def pytest_sessionfinish(self, session, exitstatus):
+        self.finish = (int(exitstatus), session.testscollected)
+
+
+class SpoolHere:
+    """Registers the worker-side spool, as `maybe_register` does in a pool."""
+
+    def __init__(self, spool) -> None:
+        self._spool = str(spool)
+
+    def pytest_configure(self, config):
+        config.pluginmanager.register(reportreplay.Spool(self._spool, config), "spool")
+
+
+def _worker_session(tmp_path, monkeypatch, spool):
+    name = f"test_rr_{uuid.uuid4().hex[:8]}"
+    (tmp_path / f"{name}.py").write_text(SRC)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    pytest.main(
+        [str(tmp_path), "-q", "-p", "no:cacheprovider", "-p", "no:randomly"],
+        plugins=[SpoolHere(spool)],
+    )
+    sys.modules.pop(name, None)
+
+
+def _replay(tmp_path, spool):
+    rec = Recorder()
+    pytest.main(
+        [str(tmp_path), "-q", "-p", "no:cacheprovider", "-p", "no:randomly"],
+        plugins=[reportreplay.Replay(str(spool)), rec],
+    )
+    return rec
+
+
+def test_spooled_reports_replay_into_a_session_that_collects_nothing(tmp_path, monkeypatch):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    _worker_session(tmp_path, monkeypatch, spool)
+    rec = _replay(tmp_path, spool)
+    assert rec.collected == []  # no collection: the spool is the run
+    calls = [(n, o) for n, w, o in rec.reports if w == "call"]
+    assert calls == [("test_pass", "passed"), ("test_fail", "failed"), ("test_warns", "passed")]
+    assert rec.warnings == ["careful"]
+    assert rec.finish == (1, 3)
+
+
+def _line(kind, data):
+    return json.dumps({"kind": kind, "data": data}) + "\n"
+
+
+def _report(nodeid, when, outcome, stop):
+    return {
+        "$report_type": "TestReport",
+        "nodeid": nodeid,
+        "location": [nodeid.split("::")[0], 0, nodeid],
+        "keywords": {},
+        "outcome": outcome,
+        "longrepr": "boom" if outcome == "failed" else None,
+        "when": when,
+        "sections": [],
+        "duration": 0.0,
+        "start": stop,
+        "stop": stop,
+        "user_properties": [],
+    }
+
+
+def test_load_merges_workers_by_stop_time_and_dedups_collection(tmp_path):
+    collect = {
+        "$report_type": "CollectReport",
+        "nodeid": "t_bad.py",
+        "outcome": "failed",
+        "longrepr": "x",
+        "result": [],
+        "sections": [],
+    }
+    warning = {"message": "w", "category": "builtins.UserWarning", "filename": "f", "lineno": 1}
+    warning.update({"when": "collect", "nodeid": "", "location": None})
+    (tmp_path / "gw0-1.jsonl").write_text(
+        _line("report", collect)
+        + _line("warning", warning)
+        + _line("report", _report("t.py::a", "call", "passed", 3.0))
+        + '{"kind": "rep'  # the torn last line of a killed worker
+    )
+    (tmp_path / "gw1-2.jsonl").write_text(
+        _line("report", collect)
+        + _line("warning", warning)
+        + _line("report", _report("t.py::b", "call", "passed", 1.0))
+    )
+    collects, tests, crashes, recorded = reportreplay.load(str(tmp_path))
+    assert [c["nodeid"] for c in collects] == ["t_bad.py"]
+    assert [t["nodeid"] for t in tests] == ["t.py::b", "t.py::a"]
+    assert crashes == []
+    assert len(recorded) == 1
+
+
+def test_failures_before_the_last_attempt_become_reruns(tmp_path):
+    attempt = lambda outcome, t: [  # noqa: E731
+        _report("t.py::a", "setup", "passed", t),
+        _report("t.py::a", "call", outcome, t + 0.1),
+        _report("t.py::a", "teardown", "passed", t + 0.2),
+    ]
+    lines = [*attempt("failed", 1.0), *attempt("failed", 2.0), *attempt("passed", 3.0)]
+    (tmp_path / "gw0-1.jsonl").write_text("".join(_line("report", r) for r in lines))
+    _, tests, _, _ = reportreplay.load(str(tmp_path))
+    calls = [t["outcome"] for t in tests if t["when"] == "call"]
+    assert calls == ["rerun", "rerun", "passed"]
+
+
+def test_a_crashed_test_replays_as_a_failure_then_a_teardown(tmp_path):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    (spool / "gw0-1.jsonl").write_text(_line("report", _report("t.py::ok", "call", "passed", 1.0)))
+    (spool / "~crashed.jsonl").write_text(
+        _line("crash", {"nodeid": "t.py::dies", "when": "call", "longrepr": "worker gw0 crashed"})
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        rec = _replay(tmp_path, spool)
+    assert ("dies", "call", "failed") in rec.reports
+    assert ("dies", "teardown", "passed") in rec.reports
+    assert rec.finish == (1, 2)
+
+
+def test_workers_spool_only_in_a_pool_with_a_report_plugin_loaded(monkeypatch, tmp_path):
+    registered = []
+
+    class Config:
+        class pluginmanager:
+            register = staticmethod(lambda plugin, name: registered.append(name))
+
+    monkeypatch.setenv(reportreplay.ENV, str(tmp_path))
+    monkeypatch.delenv("RSTEST_WORKER_ID", raising=False)
+    monkeypatch.setitem(sys.modules, "pytest_md", object())
+    reportreplay.maybe_register(Config)
+    assert registered == []  # single session: the plugin writes its own file
+    monkeypatch.setenv("RSTEST_WORKER_ID", "gw0")
+    reportreplay.maybe_register(Config)
+    assert registered == ["rstest-report-spool"]
+    for name in reportreplay.PLUGINS:
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    registered.clear()
+    reportreplay.maybe_register(Config)
+    assert registered == []  # Azure Pipelines run without the plugin

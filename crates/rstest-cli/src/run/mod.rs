@@ -14,6 +14,7 @@ mod gates;
 mod incremental;
 mod lazy;
 mod monorepo;
+mod plugin_reports;
 mod quarantine;
 mod workers;
 
@@ -434,11 +435,7 @@ fn resolve_run_config(
     // A one-worker rerun pool is 1 worker everywhere downstream (banner,
     // doctor, report-json meta), never 0.
     let n = if single_worker_reruns { 1 } else { n };
-    // Heads-up when this parallel run pairs with a plugin flag that goes dark
-    // under the pool (silent/empty/racy report), pointing at the native
-    // parallel-safe path. Argv-driven, so it fires whether or not the plugin is
-    // installed — passing the flag is the intent signal.
-    for warning in silent_master_plugin_warnings(n, args) {
+    for warning in pool_plugin_warnings(n, args) {
         sink.warn(&warning);
     }
     let verbosity = verbosity(args.iter().map(String::as_str));
@@ -518,6 +515,8 @@ fn resolve_run_config(
         quarantine: None,
         network: network_guard(settings, instrument),
         shared_fixtures: settings.shared_fixtures.clone().unwrap_or_default(),
+        // Set in run_pipeline, once the selection settled the args.
+        report_spool: None,
     };
 
     // Session args forward verbatim: the vendored core owns ini semantics
@@ -971,6 +970,11 @@ fn run_pipeline(
         })
         .flatten();
     cfg.worker_env.warm = warm_run.as_ref().map(|w| w.env.clone());
+    cfg.worker_env.report_spool = plugin_reports::spool_dir(
+        !passthrough && (n > 1 || single_worker_reruns),
+        &scope,
+        &args,
+    );
     let selection = DispatchSelection {
         shuffle_seed: inc.shuffle_seed,
         shard: inc.shard,
@@ -1054,11 +1058,41 @@ fn run_pipeline(
         baseline: &inc.baseline,
         replay: pinned.is_some(),
     };
+    let session_status = outcome.exitstatus;
     let exitstatus = gates::run_post_gates(&cfg, &mut outcome, &args, &post, history, sink);
     // Never return before the workers do: a caller (or the next --watch run)
     // may read what they write on exit.
     outcome.reap_workers();
-    exitstatus
+    if let (Ok(_), Some(spool)) = (&exitstatus, &cfg.worker_env.report_spool) {
+        let machine_stdout = matches!(mode, progress::Mode::Json | progress::Mode::Tap);
+        plugin_reports::replay(&python, spool, &outcome.run, &args, machine_stdout, sink);
+    }
+    // A status an rstest gate raised (coverage, leaks, durations, doctor) is
+    // rstest's own and stays; the plugin only rewrites the session's.
+    exitstatus.map(|s| {
+        if s == session_status {
+            custom_exit_status(s, &crate::cov_scope::effective_pytest_args(&scope, &args))
+        } else {
+            s
+        }
+    })
+}
+
+/// pytest-custom-exit-code: its `pytest_sessionfinish` rewrites each worker's
+/// status, never the merged one rstest exits with, so apply its two flags
+/// here (tests failed 1 -> 0, no tests collected 5 -> 0). The flags parse
+/// only with the plugin loaded, so their presence means it is.
+fn custom_exit_status(status: i32, args: &[String]) -> i32 {
+    let suppressed = match status {
+        1 => "--suppress-tests-failed-exit-code",
+        5 => "--suppress-no-test-exit-code",
+        _ => return status,
+    };
+    if args.iter().any(|a| a == suppressed) {
+        0
+    } else {
+        status
+    }
 }
 
 /// Dispatch a subcommand (`rstest verify-vendor` / `try` / `migrate-check` /
@@ -1448,49 +1482,6 @@ fn warn_windows_timeout(
     }
 }
 
-/// Session flags whose owning plugin produces **no usable artifact** under the
-/// parallel pool: each writes one whole-suite file gated on the xdist master,
-/// which rstest has none of, so at `-n ≥ 2` the file is missing, empty, or a
-/// racy per-worker fragment (see `docs/reference/top-100-plugins.md`). Format:
-/// `(flag, plugin, suggestion)`.
-///
-/// rstest OWNS `--html` / `--junitxml` / `--report-json` and renders them from
-/// merged results (parallel-safe), so those are deliberately absent — passing
-/// them is the *fix*, not a hazard. `--json-report` (pytest-json-report) is a
-/// distinct flag from rstest's `--report-json` and IS forwarded, hence listed.
-const SILENT_MASTER_FLAGS: &[(&str, &str, &str)] = &[
-    (
-        "--json-report",
-        "pytest-json-report",
-        "use rstest's native --report-json, or run -n 0",
-    ),
-    (
-        "--report-log",
-        "pytest-reportlog",
-        "use rstest's native --report-json, or run -n 0",
-    ),
-    (
-        "--ctrf",
-        "pytest-json-ctrf",
-        "use rstest's native --report-json, or run -n 0",
-    ),
-    (
-        "--nunit-xml",
-        "pytest-nunit",
-        "use rstest's native --junitxml, or run -n 0",
-    ),
-    (
-        "--md",
-        "pytest-md",
-        "run -n 0 (its report is empty under the pool)",
-    ),
-    (
-        "--csv",
-        "pytest-csv",
-        "use rstest's native --report-json, or run -n 0 (its CSV is racy under the pool)",
-    ),
-];
-
 /// True when `flag` appears in `args` as a bare token (`--report-log out.x`) or
 /// its `=`-joined form (`--report-log=out.x`).
 fn session_flag_present(args: &[String], flag: &str) -> bool {
@@ -1498,26 +1489,16 @@ fn session_flag_present(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag || a.starts_with(&eq))
 }
 
-/// Warn when a run pairs `-n ≥ 2` with a session flag whose plugin goes dark
-/// under the pool, naming the parallel-safe alternative. Pure (returns the
-/// lines) so the mapping is unit-tested without a Sink; the caller emits each
-/// via `sink.warn`. Empty at `n < 2` (single-worker — the plugin's own master
-/// branch runs, so its artifact is produced normally).
-fn silent_master_plugin_warnings(n: usize, args: &[String]) -> Vec<String> {
+/// Warn when a pool run (`n >= 2`) passes a plugin flag the pool can't fully
+/// honor. Pure (returns the lines) so it is unit-tested without a Sink. Report
+/// plugins that write from the xdist controller (pytest-html, --json-report,
+/// --ctrf, ...) need no warning: the run replays its reports into them
+/// (`plugin_reports`).
+fn pool_plugin_warnings(n: usize, args: &[String]) -> Vec<String> {
     if n < 2 {
         return Vec::new();
     }
-    let mut out: Vec<String> = SILENT_MASTER_FLAGS
-        .iter()
-        .filter(|(flag, _, _)| session_flag_present(args, flag))
-        .map(|(flag, plugin, suggest)| {
-            format!(
-                "rstest: warning: {flag} ({plugin}) produces no usable report under the parallel \
-                 pool — it aggregates on the xdist master, which rstest has none of; {suggest}. \
-                 See docs/reference/top-100-plugins.md"
-            )
-        })
-        .collect();
+    let mut out = Vec::new();
     // pytest-benchmark measures under the pool (the worker pins benchmark
     // tests to the serial tail), but a regression found by
     // --benchmark-compare-fail is raised in a worker's terminal summary,

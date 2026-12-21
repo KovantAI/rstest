@@ -1,7 +1,6 @@
-//! Orchestrator-side HTML report. pytest-html registers its writer only on a
-//! node without `workerinput` (its xdist-master check); every rstest worker has
-//! one, so at `-n ≥ 2` no writer is registered and `--html` produces nothing.
-//! rstest instead renders a single self-contained file from the MERGED run.
+//! Orchestrator-side HTML report: rstest owns `--html` and renders a single
+//! self-contained file from the MERGED run (pytest-html's own report, via
+//! `-- --html=...`, is replayed after the run: `run::plugin_reports`).
 //!
 //! One file, no external assets: inline CSS + a small vanilla-JS layer for
 //! sort/filter/search/expand. The static markup (summary, failures, the
