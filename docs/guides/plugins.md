@@ -58,6 +58,9 @@ rstest's compatibility battery, on real suites:
 - **pytest-reportportal**: with `--reportportal` at `-n ≥ 2`, rstest starts
   a [controller session](#live-controller-pytest-reportportal) before the pool
   that owns the launch and the plugin's `pytest_configure_node`.
+- **pytest-pytestrail**: with `--pytestrail` at `-n ≥ 2`, the same session
+  creates and closes the one TestRail run, and a steps case stays on one
+  worker ([details](#pytest-pytestrail)).
 - **pytest-rerunfailures**: inside pool workers rstest
   [unregisters the plugin](../concepts/xdist-hooks.md#when-self-provisioning-cant-apply-pytest-rerunfailures)
   and handles reruns itself, crash-aware, honoring `@mark.flaky`. rstest's `--reruns` fire at every worker count, including
@@ -161,10 +164,34 @@ $ rstest -n auto -- --reportportal
 4. After the run, the session's `pytest_sessionfinish` finishes the launch.
 
 When report plugins are on as well, the same session replays their reports
-([below](#report-plugins-under-the-pool)). If the controller session fails
+([below](#report-plugins-under-the-pool)). pytest-pytestrail gets the same
+session ([next](#pytest-pytestrail)). If the controller session fails
 before the pool starts (a usage error, say), rstest warns and the workers
 start without its keys. A launch that cannot start (ReportPortal
 unreachable) fails the workers with the plugin's `KeyError`, as under xdist.
+
+#### pytest-pytestrail
+
+pytest-pytestrail has no xdist support: every process that configures it
+creates its own TestRail run (`--tr-project-id`) and closes it at the end
+(`--tr-close-on-complete`), and a steps case
+(`pytestrail.steps_case(...).step(N)`) is sent by the process that ran its
+last step, with only the steps that process ran. Under xdist that means one
+run per worker plus an empty one, results spread over them, and runs closed
+while other workers still report into them.
+
+With `--pytestrail` (or ini `pytestrail = true`) at `-n ≥ 2`, rstest starts
+the same controller session:
+
+- It creates the one run. Every worker reports into it; with
+  `--tr-test-run` they all report into that run.
+- It closes the run once, after every worker finished.
+- All steps of a steps case run on one worker, in step order, so the case
+  is sent once with every step.
+
+Don't pass `-q`: the plugin loads the run's case IDs in
+`pytest_report_header`, which pytest skips under `-q`, so every test is
+deselected. Plain pytest behaves the same way.
 
 Where a plugin is risky, rstest also ships a native equivalent:
 [`--shuffle`](../reference/cli.md#-shuffleseed) (≈pytest-randomly),

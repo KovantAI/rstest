@@ -116,11 +116,24 @@ fn warn_on_exit(status: std::io::Result<std::process::ExitStatus>, sink: &mut Si
 /// (`reportreplay.READY`).
 const READY: &str = "rstest-controller-ready";
 
-/// pytest-reportportal's flag. Its controller starts the launch and pickles
-/// its service into each worker's `workerinput` (`pytest_configure_node`);
-/// without one every worker KeyErrors at configure.
-fn controller_wanted(effective_args: &[String]) -> bool {
-    super::session_flag_present(effective_args, "--reportportal")
+/// The plugins that need a controller are on:
+/// - pytest-reportportal (`--reportportal`): its controller starts the launch
+///   and pickles its service into each worker's `workerinput`
+///   (`pytest_configure_node`); without one every worker KeyErrors at
+///   configure.
+/// - pytest-pytestrail (`--pytestrail`, or ini `pytestrail = true`): every
+///   process that configures it creates and closes its own TestRail run; the
+///   controller does both once.
+fn controller_wanted(effective_args: &[String], ini: &[(String, Vec<String>)]) -> bool {
+    ["--reportportal", "--pytestrail"]
+        .iter()
+        .any(|flag| super::session_flag_present(effective_args, flag))
+        || ini.iter().any(|(key, value)| {
+            key == "pytestrail"
+                && value.first().is_some_and(|v| {
+                    matches!(v.to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")
+                })
+        })
 }
 
 /// A controller-side session alive for the whole pool run, as xdist's
@@ -150,7 +163,12 @@ impl Controller {
         spool: Option<&Path>,
         sink: &mut Sink,
     ) -> Option<Self> {
-        if !pool || !controller_wanted(&crate::cov_scope::effective_pytest_args(scope, args)) {
+        if !pool
+            || !controller_wanted(
+                &crate::cov_scope::effective_pytest_args(scope, args),
+                &crate::config::discover(scope, &mut std::io::sink()).extra,
+            )
+        {
             return None;
         }
         let dir = crate::scratch::dir().join("controller");
@@ -164,7 +182,7 @@ impl Controller {
             Ok(c) => c,
             Err(e) => {
                 sink.warn(&format!(
-                    "rstest: could not start the --reportportal controller session: {e}"
+                    "rstest: could not start the controller session (--reportportal, --pytestrail): {e}"
                 ));
                 return None;
             }
@@ -179,8 +197,8 @@ impl Controller {
                     drop(stdin);
                     let status = child.wait();
                     sink.warn(&format!(
-                        "rstest: the --reportportal controller session ended before the run \
-                         ({}); workers start without its launch",
+                        "rstest: the controller session (--reportportal, --pytestrail) ended \
+                         before the run ({}); workers start without it",
                         status.map_or_else(|e| e.to_string(), |s| s.to_string())
                     ));
                     return None;
@@ -298,10 +316,14 @@ mod tests {
     }
 
     #[test]
-    fn controller_wanted_for_reportportal_only() {
-        assert!(controller_wanted(&sv(&["--reportportal", "tests"])));
-        assert!(!controller_wanted(&sv(&["--ctrf=r.json", "tests"])));
-        assert!(!controller_wanted(&sv(&["--reportportalx"])));
+    fn controller_wanted_for_reportportal_and_pytestrail() {
+        assert!(controller_wanted(&sv(&["--reportportal", "tests"]), &[]));
+        assert!(controller_wanted(&sv(&["--pytestrail"]), &[]));
+        assert!(!controller_wanted(&sv(&["--ctrf=r.json", "tests"]), &[]));
+        assert!(!controller_wanted(&sv(&["--reportportalx"]), &[]));
+        let ini = |v: &str| vec![("pytestrail".to_string(), sv(&[v]))];
+        assert!(controller_wanted(&[], &ini("True")));
+        assert!(!controller_wanted(&[], &ini("false")));
     }
 
     #[test]

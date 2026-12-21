@@ -20,6 +20,7 @@ from rstest_worker._internal import inputs
 from rstest_worker._internal.leakcheck import XLEAK_HELP, LeakTracker, _fixture_key
 from rstest_worker._internal.marks import closest_marker
 from rstest_worker._internal.plugincompat import (
+    _adopt_pytestrail_run,
     _is_dist_internal,
     _neutralize_rerunfailures,
     _patch_pytest_benchmark,
@@ -600,6 +601,7 @@ class StreamPlugin:
             from rstest_worker._internal import reportreplay
 
             reportreplay.load_controller_input(config, worker_id)
+            _adopt_pytestrail_run(config)
         # workerinput now exists; seed pytest-retry's server_port before its own
         # (non-tryfirst) pytest_configure reads it and KeyErrors.
         _seed_pytest_retry(config)

@@ -14,11 +14,13 @@ that collects nothing and feeds the spool to those hooks. It has no
 pytest-reportportal needs more: a controller alive before the workers start,
 which starts one launch and hands it to each worker through
 `pytest_configure_node` (`workerinput["py_test_service"]`), then finishes the
-launch at the end. For that the orchestrator starts this session before the
-pool (`--controller`): it runs those hooks, writes the keys they set per
-worker to a file the workers read at configure (`RSTEST_CONTROLLER_INPUT`),
-and waits. After the run it replays the spool, if any, and its
-sessionfinish finishes the launch.
+launch at the end. pytest-pytestrail likewise creates and closes its TestRail
+run in every process that configures it. For both the orchestrator starts
+this session before the pool (`--controller`): it runs those hooks (and adds
+`plugincompat.controller_keys`), writes the keys per worker to a file the
+workers read at configure (`RSTEST_CONTROLLER_INPUT`), and waits. After the
+run it replays the spool, if any, and its sessionfinish finishes the launch
+(and closes the TestRail run).
 """
 
 from __future__ import annotations
@@ -225,6 +227,7 @@ class Controller:
         self._command_fd = command_fd
 
     def worker_input(self, config: Any) -> dict[str, dict[str, str]]:
+        from rstest_worker._internal.plugincompat import controller_keys
         from rstest_worker._internal.xdistnode import (
             _call_node_impl,
             _XdistGatewayShim,
@@ -237,12 +240,13 @@ class Controller:
             if _top(plugin) in CONTROLLER_PLUGINS
             if (impl := getattr(plugin, "pytest_configure_node", None)) is not None
         ]
+        shared = controller_keys(config)
         out: dict[str, dict[str, str]] = {}
         for i in range(self._workers):
             wid = f"gw{i}"
             node = _XdistNodeShim.__new__(_XdistNodeShim)
             node.config = config
-            node.workerinput = {"workerid": wid, "workercount": self._workers}
+            node.workerinput = {**shared, "workerid": wid, "workercount": self._workers}
             node.gateway = _XdistGatewayShim(wid)
             for impl in impls:
                 _call_node_impl(impl, node)

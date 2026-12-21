@@ -27,6 +27,15 @@ between 0.x releases and are listed here.
   worker the plugin's `workerinput` keys, and finishes the launch after the
   run. See
   [Live controller: pytest-reportportal](docs/guides/plugins.md#live-controller-pytest-reportportal).
+- **pytest-pytestrail reports the pool run into one TestRail run.** The
+  plugin has no xdist support, so at `-n ≥ 2` each worker created its own
+  run (`--tr-project-id`), closed its run while others still reported
+  (`--tr-close-on-complete`), and a steps case was sent with only the steps
+  its last worker ran. With `--pytestrail` (or ini `pytestrail = true`),
+  rstest's controller session now creates the run and closes it after the
+  run, workers report into it, and every step of a steps case runs on one
+  worker, in order. See
+  [pytest-pytestrail](docs/guides/plugins.md#pytest-pytestrail).
 
 ### Fixes
 
