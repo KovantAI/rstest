@@ -379,11 +379,12 @@ fn gather(nodeid: &str) -> ExplainReport {
     }
 
     let waits = {
+        use crate::reporting::absorbed;
         let orders = crate::replay::recent_orders();
-        let culprits = crate::reporting::absorbed::absorbed_waits(&recorded, &orders);
+        let sharing = absorbed::Sharing::new(crate::reporting::fixture_uses::load(), &recorded);
+        let culprits = absorbed::absorbed_waits(&recorded, &orders, &sharing);
         let leaves = culprits.iter().find(|c| c.culprit == nodeid).cloned();
-        let absorbs =
-            crate::reporting::absorbed::absorbed_by(&recorded, &culprits, &orders, nodeid);
+        let absorbs = absorbed::absorbed_by(&recorded, &culprits, &orders, &sharing, nodeid);
         (leaves.is_some() || !absorbs.is_empty()).then_some(Waits { leaves, absorbs })
     };
 
@@ -645,7 +646,7 @@ fn render(sink: &mut Sink, r: &ExplainReport) {
         let mut label = "  waits      ";
         if let Some(l) = &w.leaves {
             sink.out_line(&format!(
-                "{label}{} ~{:.2}s for the next test on its worker ({} of {} runs); absorbed by {}",
+                "{label}{} ~{:.2}s for a later test on its worker ({} of {} runs); absorbed by {}",
                 pal.yellow("leaves"),
                 l.lump_seconds,
                 l.runs,

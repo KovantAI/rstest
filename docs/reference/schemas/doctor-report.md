@@ -34,9 +34,9 @@ Source: `--doctor-json`
 |---|---|---|---|
 | `absorbed_by` | array of string | yes | Tests that carried it, most recent first (up to 3). |
 | `culprit` | string | yes | The test that leaves the wait behind. |
-| `lump_seconds` | number | yes | Median extra call time of the test that ran next on its worker, in seconds (its call time minus its fastest recorded passing call). |
-| `of_runs` | integer | yes | Recorded runs where the culprit had a next test on its worker. |
-| `runs` | integer | yes | Recorded runs where the next test carried the lump. |
+| `lump_seconds` | number | yes | Median extra call time of the culprit's follower on its worker (the next test, or the next one using the same session or module fixture), in seconds: its call time minus its fastest recorded passing call. |
+| `of_runs` | integer | yes | Recorded runs where the culprit had a follower on its worker. |
+| `runs` | integer | yes | Recorded runs where the follower carried the lump. |
 
 ### CoverageWaste
 

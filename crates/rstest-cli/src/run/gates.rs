@@ -733,11 +733,15 @@ fn absorbed_waits(
     if this_run.is_none() && !want_doctor {
         return Vec::new();
     }
-    let culprits = absorbed::absorbed_waits(history.get(), &orders);
+    // This run's declared fixtures over the cached ones (recorded later).
+    let mut uses = crate::reporting::fixture_uses::load();
+    uses.extend(run.fixture_uses.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let sharing = absorbed::Sharing::new(uses, history.get());
+    let culprits = absorbed::absorbed_waits(history.get(), &orders, &sharing);
     if let Some(order) = this_run {
         let calls: std::collections::HashMap<&str, f64> =
             run.durations().map(|(id, d)| (id.as_str(), d)).collect();
-        let carried = absorbed::absorbed_in_run(history.get(), &culprits, order, &calls);
+        let carried = absorbed::absorbed_in_run(history.get(), &culprits, order, &calls, &sharing);
         for (test, culprit, fast) in carried {
             run.mark_absorbed(&test, &culprit, fast);
         }

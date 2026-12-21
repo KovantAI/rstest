@@ -444,9 +444,9 @@ pub fn render_markdown(r: &DoctorReport) -> String {
             Section::AbsorbedWaits(c) => {
                 md.push_str(
                     "### Absorbed waits\n\n> A test that leaves work running when it ends (a \
-                     request a test server keeps serving, a thread holding a lock) makes the \
-                     next test on its worker wait it out, and that wait is recorded as the \
-                     next test's time.\n\n",
+                     request a test server keeps serving, a thread holding a lock) makes a \
+                     later test on its worker wait it out, and that wait is recorded as that \
+                     test's time.\n\n",
                 );
                 md.push_str("| Lump | Runs | Test | Absorbed by |\n|---:|---:|---|---|\n");
                 for w in c.rows {
@@ -822,8 +822,8 @@ pub fn render(sink: &mut Sink, r: &DoctorReport) {
             }
             Section::AbsorbedWaits(c) => {
                 sink.out_line(
-                    "\nABSORBED WAITS (a test leaves work running when it ends; the next test on its \
-                     worker waits it out, and that wait is recorded as the next test's time):",
+                    "\nABSORBED WAITS (a test leaves work running when it ends; a later test on its \
+                     worker waits it out, and that wait is recorded as that test's time):",
                 );
                 for w in c.rows {
                     sink.out_line(&format!(

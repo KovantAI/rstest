@@ -374,7 +374,7 @@ Its setup time includes any fixture it fetches with
 
 ### ABSORBED WAITS
 
-Tests that leave work running when they end, which the next test on the same
+Tests that leave work running when they end, which a later test on the same
 worker then waits out. A typical case: a test asks a single-threaded test
 server (pytest-httpbin) for a slow response and gives up after a short client
 timeout, but the server keeps working on it, and the next test to call the
@@ -382,17 +382,24 @@ server waits until it is done. That wait is recorded as the next test's
 time, so the next run schedules an innocent, fast test as a long pole.
 
 ```text
-ABSORBED WAITS (a test leaves work running when it ends; the next test on its worker waits it out, and that wait is recorded as the next test's time):
+ABSORBED WAITS (a test leaves work running when it ends; a later test on its worker waits it out, and that wait is recorded as that test's time):
   ~  9.98s  3 of 3 runs  tests/test_requests.py::TestTimeout::test_read_timeout  -> absorbed by tests/test_requests.py::test_json, tests/test_requests.py::test_urllib3_retries
   finish or cancel that work in the test's teardown (or give its server a short timeout); until then the next test's duration is not its own
 ```
 
 The check pairs the run history with the replay journals of the same runs
-(`.rstest_cache/replay/`, the last 10 parallel runs), which record which test
-ran right after which on each worker. A test is listed when, in at least 2
-runs and in at least two thirds of the runs where it had a next test, that
-next test took at least 1 second and at least 3 times longer than its fastest
-recorded passing run. The lump is the median of that extra time. A test that
+(`.rstest_cache/replay/`, the last 10 parallel runs), which record the order
+tests ran in on each worker. Each test is paired with the one before it. When
+it uses a session- or module-scoped fixture (from `.rstest_cache/fixture_uses.json`),
+it is paired instead with the nearest of the 10 tests before it that uses the
+same fixture: tests in between that never touch the server didn't leave its
+wait, and aren't slowed by it. A test is listed when, in at least 2 runs, its
+follower took at least 1 second and at least 3 times longer than its fastest
+recorded passing run, and that happened in at least two thirds of the runs
+where it had a follower, or in at least two thirds of the runs where one
+particular follower sharing its fixture came next (a test that declares the
+server fixture but never calls it follows without waiting, and doesn't hide
+the one that waits every time). The lump is the median of that extra time. A test that
 is merely noisy doesn't qualify: its slow runs don't keep following the same
 test. Only parallel runs (`-n 2` or more) write journals, so a suite run
 single-worker only never shows this section. Top 10, largest lump first.
