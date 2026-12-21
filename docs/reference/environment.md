@@ -137,6 +137,7 @@ Standard variables from CI systems and tools that rstest reads when present:
 | `GITHUB_BASE_REF`, `CI_MERGE_REQUEST_DIFF_BASE_SHA`, `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, `BUILDKITE_PULL_REQUEST_BASE_BRANCH` | the pull-request base for a bare `--changed`, probed in that order (see [Selecting changed tests: CI usage](../guides/changed.md#ci-usage)) |
 | `GITHUB_STEP_SUMMARY` | doctor runs append their markdown report to this file on GitHub Actions |
 | `GITHUB_WORKSPACE`, `BUILD_SOURCESDIRECTORY` | the repository root that `--output github` / `--output azure` annotation paths are made relative to, when it contains the rootdir; otherwise the nearest ancestor holding `.git` |
+| `TF_BUILD` | on Azure Pipelines (set), a pool run replays plugin reports controller-side even with no report flag, so pytest-azurepipelines' `##vso` lines cover the whole suite (see [Plugins](../guides/plugins.md)) |
 | `BUILDKITE` | on Buildkite (non-empty), doctor reports and flaky tests are published with `buildkite-agent annotate` |
 | `COV_CORE_SOURCE` | set by a pytest-cov parent process: coverage is measuring this run, so [`--fork-pool=app`](cli.md#-fork-pool) falls back to `core` (and `--watch` keeps the plain spawn path) |
 | `UV_PYTHON_INSTALL_DIR`, `XDG_DATA_HOME`, `APPDATA` | locating uv-managed interpreters during interpreter discovery (`UV_PYTHON_INSTALL_DIR` first, else uv's default under `XDG_DATA_HOME` or `~/.local/share` on Unix, `%APPDATA%` on Windows) |

@@ -404,12 +404,10 @@ Feature: First-time evaluator onboarding
       # run/monorepo.rs refuses --shard at a monorepo root.
       Then no paragraph of "docs/**/*.md" matches "(?i)orthogonal[^.]*monorepo mode"
 
-    Scenario: EV-50 the report-aggregator gap names every controller-gated report plugin
-      # The evaluator page and the top-100 matrix both list reportlog and
-      # json-report as writing nothing at -n >= 2.
-      Given the table row of "docs/concepts/compatibility.md" starting with "| Plugins that aggregate worker output"
-      Then that docs section contains "pytest-reportlog"
-      And that docs section contains "pytest-json-report"
+    Scenario: EV-50 no page still says report plugins write nothing in a pool
+      # run/plugin_reports.rs replays pytest-html, reportlog and json-report
+      # controller-side, so the old -n >= 2 gap is closed.
+      Then no paragraph of "docs/**/*.md" matches "(?i)writes? nothing at\s+`?-n"
 
     Scenario: EV-51 every definition of full collection defers to the lazy auto-default list
       # Full collection is whatever auto doesn't pick, which includes path
