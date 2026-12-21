@@ -293,6 +293,39 @@ fn collect_lazy_enabled_for_file_affine_dist() {
 }
 
 #[test]
+fn collect_lazy_warns_when_a_chain_spans_files() {
+    // The last full collection saw a pytest-dependency / pytest-order chain
+    // across files: an explicit --collect lazy still runs lazy, but warns
+    // that the chain may split.
+    let held = test_env::lock();
+    let dir = std::env::temp_dir().join(format!("rstest-lazy-chains-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _env = test_env::set_var(&held, "RSTEST_CACHE", &dir);
+    let run = |verdict: &str| {
+        std::fs::write(dir.join(pool::CROSS_FILE_CHAINS), verdict).unwrap();
+        let (mut sink, cap) = Sink::captured();
+        let lazy = collect_lazy(
+            &cli(),
+            &settings_collect(Some("lazy")),
+            "load",
+            std::path::Path::new("/nonexistent/python"),
+            &[],
+            8,
+            &DurationCache::default(),
+            &mut sink,
+        )
+        .unwrap();
+        assert!(lazy);
+        cap.err()
+    };
+    let err = run("cross");
+    assert!(err.contains("pytest-order chain spans files"), "got: {err}");
+    assert_eq!(run("none"), "");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn collect_lazy_rejects_incompatible_dist() {
     let s = settings_collect(Some("lazy"));
     // loadscope/loadgroup need a global id list; lazy is file-affine.
@@ -691,6 +724,7 @@ fn lazy_layout_fits_an_even_suite_the_walk_reproduces() {
     ]);
     assert!(lazy_layout_fits(
         &cache,
+        None,
         &walked(&["tests/test_a.py", "tests/test_b.py"]),
         2,
         None
@@ -704,6 +738,7 @@ fn lazy_layout_rejects_items_the_walk_cannot_see() {
     let cache = timings(&[("tests/test_a.py::t", 1.0), ("pkg/mod.py::pkg.mod.f", 1.0)]);
     assert!(!lazy_layout_fits(
         &cache,
+        None,
         &walked(&["tests/test_a.py"]),
         1,
         None
@@ -717,6 +752,7 @@ fn lazy_layout_accepts_walked_files_without_timings() {
     let cache = timings(&[("tests/test_a.py::t", 1.0)]);
     assert!(lazy_layout_fits(
         &cache,
+        None,
         &walked(&["tests/test_a.py", "tests/test_skipped_on_linux.py"]),
         1,
         None
@@ -729,6 +765,7 @@ fn lazy_layout_rejects_a_file_longer_than_a_worker_share() {
     let cache = timings(&[("test_a.py::t", 10.0), ("test_b.py::t", 10.0)]);
     assert!(!lazy_layout_fits(
         &cache,
+        None,
         &walked(&["test_a.py", "test_b.py"]),
         8,
         None
@@ -737,6 +774,7 @@ fn lazy_layout_rejects_a_file_longer_than_a_worker_share() {
     let cache = timings(&[("test_a.py::t", 0.03), ("test_b.py::t", 0.001)]);
     assert!(lazy_layout_fits(
         &cache,
+        None,
         &walked(&["test_a.py", "test_b.py"]),
         8,
         None
@@ -749,6 +787,7 @@ fn lazy_layout_rejects_a_file_longer_than_a_worker_share() {
     ]);
     assert!(!lazy_layout_fits(
         &cache,
+        None,
         &walked(&["test_big.py", "test_c.py", "test_d.py"]),
         2,
         None
@@ -817,7 +856,7 @@ fn lazy_layout_weighs_files_by_test_count_too() {
         "tests/test_markers.py",
         "tests/test_specifiers.py",
     ]);
-    assert!(!lazy_layout_fits(&cache, &files, 14, None));
+    assert!(!lazy_layout_fits(&cache, None, &files, 14, None));
 }
 
 #[test]
@@ -833,10 +872,53 @@ fn lazy_layout_lets_the_long_pole_use_the_collection_lazy_saves() {
         .keys()
         .map(|id| id.split("::").next().unwrap().to_string())
         .collect();
-    assert!(!lazy_layout_fits(&cache, &files, 14, None));
-    assert!(lazy_layout_fits(&cache, &files, 14, Some(10.0)));
+    assert!(!lazy_layout_fits(&cache, None, &files, 14, None));
+    assert!(lazy_layout_fits(&cache, None, &files, 14, Some(10.0)));
     // A cheap-to-collect suite saves too little to cover the same pole.
-    assert!(!lazy_layout_fits(&cache, &files, 14, Some(2.0)));
+    assert!(!lazy_layout_fits(&cache, None, &files, 14, Some(2.0)));
+}
+
+#[test]
+fn lazy_layout_judges_only_the_files_this_selection_ran() {
+    // agent-library -n 14 (2026-11-17): one `-m agentdojo` run cached a
+    // 1,662s benchmark file that default runs deselect, and its long pole
+    // kept every default run on full collection.
+    let mut cache: std::collections::HashMap<String, f64> = (0..28)
+        .map(|i| (format!("tests/test_{i}.py::t"), 1.0))
+        .collect();
+    cache.insert("tests/agent_dojo/bench_test.py::t".into(), 1_662.7);
+    let mut files: Vec<String> = cache
+        .keys()
+        .map(|id| id.split("::").next().unwrap().to_string())
+        .collect();
+    assert!(!lazy_layout_fits(&cache, None, &files, 14, None));
+    let default_run: std::collections::HashSet<String> =
+        (0..28).map(|i| format!("tests/test_{i}.py")).collect();
+    assert!(lazy_layout_fits(
+        &cache,
+        Some(&default_run),
+        &files,
+        14,
+        None
+    ));
+    // A deselected tier the walk can't see no longer fails the walk check,
+    // but a selected file it can't see still does.
+    files.retain(|f| !f.contains("agent_dojo"));
+    assert!(lazy_layout_fits(
+        &cache,
+        Some(&default_run),
+        &files,
+        14,
+        None
+    ));
+    files.retain(|f| f != "tests/test_0.py");
+    assert!(!lazy_layout_fits(
+        &cache,
+        Some(&default_run),
+        &files,
+        14,
+        None
+    ));
 }
 
 #[test]

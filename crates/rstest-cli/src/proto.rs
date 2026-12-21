@@ -374,9 +374,10 @@ pub enum Event {
         /// --dist loadgroup affinity.
         #[serde(default)]
         groups: Option<std::collections::HashMap<String, String>>,
-        /// pytest-dependency chains (index -> the chain's first index): the
-        /// tests a `depends` entry links, kept on one worker in collection
-        /// order (pytest-dependency keeps outcomes per process).
+        /// pytest-dependency / pytest-order chains (index -> the chain's
+        /// first index): the tests a `depends` entry or an ordering mark
+        /// links, kept on one worker in collection order (pytest-dependency
+        /// keeps outcomes per process; an order holds only within a worker).
         #[serde(default)]
         chains: Option<std::collections::HashMap<String, u64>>,
         /// pytest's rootdir (`config.rootpath`, rides with `ids`): what every

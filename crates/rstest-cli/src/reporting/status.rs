@@ -31,9 +31,38 @@ pub struct StatusFooter {
     /// Bar mode: render a filled progress bar as the header instead of the
     /// plain `[done/total]` counter.
     bar: bool,
+    /// Off a tty: when output was last flushed (see [`OFF_TTY_FLUSH_EVERY`]).
+    /// On a tty: when the footer was last painted (see [`REPAINT_EVERY`]).
+    last_flush: Instant,
+    /// Visible columns of `tail_line` (escapes take none), kept as dots
+    /// accrue so a dot can tell it won't wrap onto the footer.
+    tail_cols: usize,
+    /// Terminal width and when it was read (see [`WIDTH_TTL`]).
+    width: Option<(usize, Instant)>,
+    /// Full lines printed within [`REPAINT_EVERY`] of a paint, held back
+    /// (newline-terminated) and written in one go before the next paint.
+    held: String,
 }
 
 const BAR_WIDTH: usize = 30;
+
+/// Off a tty, flush at most this often. Lines already go out at each
+/// newline (stdout is line-buffered); this is for the progress dots, which
+/// cost a write syscall each when flushed per test (~193k on pandas), yet
+/// should still show up live in a CI log. An idle run still flushes: the
+/// event loop's idle tick refreshes the footer.
+const OFF_TTY_FLUSH_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// On a tty, repaint the footer for a footer-only change (a test started or
+/// finished, a tick) at most this often, and between paints write a dot
+/// straight at the rest cursor. Each paint is an erase, ~(workers + 2)
+/// lines of escapes and a flush: about 3 per test before (~580k and
+/// ~400 MB on pandas).
+pub(crate) const REPAINT_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// How long a read terminal width is trusted: `TIOCGWINSZ` is a syscall,
+/// and a resize showing up half a second late is fine.
+const WIDTH_TTL: std::time::Duration = std::time::Duration::from_millis(500);
 
 impl StatusFooter {
     /// Create a footer for `workers` slots. `live` is the palette's
@@ -48,6 +77,10 @@ impl StatusFooter {
             painted_lines: 0,
             tail_line: String::new(),
             bar: false,
+            last_flush: Instant::now(),
+            tail_cols: 0,
+            width: None,
+            held: String::new(),
         }
     }
 
@@ -66,7 +99,7 @@ impl StatusFooter {
         if let Some(slot) = self.running.get_mut(worker) {
             *slot = Some((nodeid, Instant::now()));
         }
-        self.refresh(w);
+        self.refresh_throttled(w);
     }
 
     /// Record that `worker` finished its test; bumps the done count and
@@ -76,19 +109,27 @@ impl StatusFooter {
             *slot = None;
         }
         self.done += 1;
-        self.refresh(w);
+        self.refresh_throttled(w);
     }
 
     /// Periodic tick: refresh elapsed times.
     pub fn tick(&mut self, w: &mut dyn Write) {
-        self.refresh(w);
+        self.refresh_throttled(w);
     }
 
     /// Print a full line of run output (failure blocks, verbose lines...).
     pub fn print_line(&mut self, w: &mut dyn Write, text: &str) {
+        self.tail_line.clear();
+        self.tail_cols = 0;
+        if self.painted_lines > 0 && self.recently_painted() {
+            // Its newline would move into the footer: hold it for the next
+            // paint rather than erase and repaint the footer per line.
+            self.held.push_str(text);
+            self.held.push('\n');
+            return;
+        }
         self.erase(w);
         let _ = writeln!(w, "{text}");
-        self.tail_line.clear();
         self.repaint(w);
     }
 
@@ -96,10 +137,23 @@ impl StatusFooter {
     /// current real-output line so the rest cursor can be restored after the
     /// footer is repainted.
     pub fn print_inline(&mut self, w: &mut dyn Write, text: &str) {
+        let cols = visible_cols(text);
+        if self.painted_lines > 0 && self.recently_painted() && self.held.is_empty() {
+            // The footer is on screen below the rest cursor: text that stays
+            // on the cursor's row (no newline, no wrap) leaves it intact.
+            let room = self.terminal_width().saturating_sub(1);
+            if !text.contains('\n') && self.tail_cols + cols <= room {
+                let _ = write!(w, "{text}");
+                self.tail_line.push_str(text);
+                self.tail_cols += cols;
+                return; // flushed by the next paint (or tick)
+            }
+        }
         self.erase(w);
         let _ = write!(w, "{text}");
         if self.enabled {
             self.tail_line.push_str(text);
+            self.tail_cols += cols;
         }
         self.repaint(w);
     }
@@ -111,28 +165,53 @@ impl StatusFooter {
         let _ = w.flush();
     }
 
-    fn refresh(&mut self, w: &mut dyn Write) {
+    /// Repaint for a footer-only change, unless the footer was painted
+    /// within [`REPAINT_EVERY`]: it stays on screen, a little stale.
+    fn refresh_throttled(&mut self, w: &mut dyn Write) {
+        if self.painted_lines > 0 && self.recently_painted() {
+            return;
+        }
         self.erase(w);
         self.repaint(w);
+    }
+
+    fn recently_painted(&self) -> bool {
+        self.enabled && self.last_flush.elapsed() < REPAINT_EVERY
+    }
+
+    fn terminal_width(&mut self) -> usize {
+        match self.width {
+            Some((cols, at)) if at.elapsed() < WIDTH_TTL => cols,
+            _ => {
+                let cols = terminal_width();
+                self.width = Some((cols, Instant::now()));
+                cols
+            }
+        }
     }
 
     /// Clear the footer. Precondition: cursor is at the rest position (end of
     /// real output) with the footer BELOW it, so `CSI 0J` wipes the footer
     /// without touching prior output. Scroll-safe: no absolute cursor used.
+    /// Held lines (see `held`) are written right after, so every path that
+    /// erases to print or repaint puts them out first, in order.
     fn erase(&mut self, w: &mut dyn Write) {
         if !self.enabled || self.painted_lines == 0 {
             return;
         }
-        let _ = write!(w, "\x1b[0J");
+        let _ = write!(w, "\x1b[0J{}", std::mem::take(&mut self.held));
         self.painted_lines = 0;
     }
 
     fn repaint(&mut self, w: &mut dyn Write) {
         if !self.enabled {
-            let _ = w.flush();
+            if self.last_flush.elapsed() >= OFF_TTY_FLUSH_EVERY {
+                let _ = w.flush();
+                self.last_flush = Instant::now();
+            }
             return;
         }
-        let width = terminal_width();
+        let width = self.terminal_width();
         // Footer lines stop one column short of the edge: a line that fills
         // the row leaves some terminals in a pending-wrap state.
         let room = width.saturating_sub(1).max(1);
@@ -194,6 +273,7 @@ impl StatusFooter {
         let _ = write!(w, "{out}");
         self.painted_lines = lines;
         let _ = w.flush();
+        self.last_flush = Instant::now();
     }
 }
 
@@ -253,6 +333,27 @@ fn head(s: &str, max: usize) -> &str {
     &s[..cut]
 }
 
+/// Columns `s` takes on screen: one per char, none for ANSI CSI escapes.
+fn visible_cols(s: &str) -> usize {
+    let mut n = 0;
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for c in chars.by_ref() {
+                    if ('@'..='~').contains(&c) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        n += 1;
+    }
+    n
+}
+
 /// The part of a pending output line (progress chars, possibly wrapped by
 /// the terminal) that sits on its last screen row: what to reprint after a
 /// `\r` to put the cursor back at the line's true end. ANSI color escapes
@@ -289,7 +390,8 @@ fn last_row(line: &str, width: usize) -> &str {
 }
 
 /// Columns of the terminal on stdout: the tty's own size, else `COLUMNS`,
-/// else 80. Re-read on every repaint so a resize takes effect.
+/// else 80. The footer caches it for [`WIDTH_TTL`], so a resize takes effect
+/// within that.
 pub(crate) fn terminal_width() -> usize {
     #[cfg(unix)]
     {

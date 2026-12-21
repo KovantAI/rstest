@@ -246,7 +246,10 @@ impl Run {
                 (longrepr.as_str(), None)
             };
             if !line_form || wrap != FailureWrap::Plain {
-                sink.out_line(&open(&format!("{label} {attribution}{nodeid}"), idx));
+                // A failed subtest is named as pytest's head_line: `t (i=1)`.
+                let desc = f.subtest_desc.as_deref().map(|d| format!(" {d}"));
+                let desc = desc.unwrap_or_default();
+                sink.out_line(&open(&format!("{label} {attribution}{nodeid}{desc}"), idx));
             } else if idx == 0 {
                 // The blank line a header would have opened with.
                 sink.out_line("");

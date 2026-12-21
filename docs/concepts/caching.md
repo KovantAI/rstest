@@ -47,6 +47,12 @@ rstest keeps two caches in your project, its own `.rstest_cache/` and pytest's `
   longer than full at the same worker count, the automatic choice keeps full
   collection ([Lazy collection](lazy-collection.md)). Same TTL as `wall.json`.
   Safe to delete; the choice then goes by the other checks alone.
+- `selected_files.json`: per set of run args (hashed, with
+  `PYTEST_ADDOPTS`), the files that reported tests in runs with those args,
+  for the last 16 such sets. The automatic collection choice weighs only
+  these files, so a tier one `-m` run cached doesn't decide for runs that
+  deselect it ([Lazy collection](lazy-collection.md)). Safe to delete; the
+  choice then weighs every cached file.
 - `flakes.json`: sparse record of tests that flaked (passed only on rerun,
   via [`--reruns`](../guides/flaky-tests.md) / `@pytest.mark.flaky`) or
   hard-failed, quarantined failures included. Used to surface repeat

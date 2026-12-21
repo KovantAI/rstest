@@ -3,8 +3,8 @@
 The 100 most-downloaded pytest plugins (30-day PyPI counts via
 [pythontest.com/top-pytest-plugins](https://pythontest.com/top-pytest-plugins/),
 Aug–Sep 2026), each classified for how it behaves under rstest's parallel pool.
-Ranks 1–50 are runtime-verified except pytest-env, pytest-repeat and
-pytest-order (marked `i`: no e2e gate or corpus suite loads them yet); ranks 51–100 are
+Ranks 1–50 are runtime-verified except pytest-env and pytest-repeat
+(marked `i`: no e2e gate or corpus suite loads them yet); ranks 51–100 are
 classified by category, with the code-touched and genuinely-risky ones
 (pytest-mypy, the report aggregators) and the plugins a corpus suite loads in
 parallel also runtime-`V`.
@@ -59,7 +59,7 @@ plugin's category, not yet runtime-verified.
 | 30 | pytest-instafail | 7.3M | 🔶 `-n 0` | V | Inline failure printing is terminal-owned; coexists under the pool (e2e gate). rstest streams failures natively (live progress). |
 | 31 | pytest-postgresql | 6.6M | ✅ Works | V | Per-worker DB instance on a free port (e2e `plugin-services` gate). |
 | 32 | pytest-recording | 6.1M | ✅ Works | V | VCR cassettes are per-test files; record and replay both parallel-safe. Corpus: langchain (`libs/langchain_v1` unit tests) VCR replay at `-n auto`. |
-| 33 | pytest-order | 6.1M | ⚠️ Caveat | i | Ordering holds only within a worker; `-n 0` or `--dist loadfile`/`loadscope`. No gate yet; inferred from pytest-ordering (#48), which is gated. |
+| 33 | pytest-order | 6.1M | ✅ Works | V | Ordered tests run as one chain on one worker, in the plugin's order, under every `--dist` mode (e2e gate); `--order-scope` gives one chain per module or class. Order relative to unmarked tests (`last` after everything else) holds only at `-n 0`. Chain members are not rerun. |
 | 34 | pytest-aiohttp | 6.0M | ✅ Works | V | Vetted; per-test aiohttp loop. |
 | 35 | pytest-dotenv | 5.5M | ✅ Works | V | `.env` loaded per worker (e2e gate). |
 | 36 | pytest-subtests | 4.9M | ✅ Works | V | Sub-results ride the normal report hook; failing subtests attributed per worker (e2e gate). |
@@ -74,7 +74,7 @@ plugin's category, not yet runtime-verified.
 | 45 | pytest-codspeed | 2.9M | 🔶 `-n 0` | V | The `benchmark` fixture + `@mark.benchmark` coexist under the pool and `--codspeed` measurement completes at any `-n` (e2e gate), but its results table is printed only at `-n 0`; measure at `-n 0` for stable numbers. |
 | 46 | pytest-random-order | 2.8M | ✅ Works | V | rstest seeds the `workerinput["random_order_seed"]` its `pytest_configure` reads unconditionally: without it the plugin KeyError'd every `-n ≥ 2` run (a dead controller path, now closed; e2e gate). All workers share the seed; global execution order still follows rstest's duration-first dispatch, so use `-n 0` or native `--shuffle` for a strict end-to-end shuffle. |
 | 47 | pytest-factoryboy | 2.8M | ✅ Works | V | Fixture generation; registered factory fixture resolves on workers (e2e gate). |
-| 48 | pytest-ordering | 2.8M | ⚠️ Caveat | V | Same as pytest-order: `@mark.run(order=N)` honored at `-n 0` (e2e gate); not gated under the pool, where order isn't guaranteed. |
+| 48 | pytest-ordering | 2.8M | ✅ Works | V | Same as pytest-order: the `@mark.run(order=N)` tests run as one chain on one worker, in order (e2e gate). |
 | 49 | pytest-snapshot | 2.6M | ✅ Works | V | Asserts parallel-safe; update at `-n 0`, assert under the pool (e2e gate). |
 | 50 | pytest-retry | 2.6M | ✅ Works | V | [Each worker runs its own report server](../concepts/xdist-hooks.md#numprocesses-visibility), with or without pytest-xdist (e2e gate, langgraph corpus). Native reruns also available. |
 | 51 | pytest-docker | 2.4M | ⚠️ Caveat | i | Session docker-compose fixture → one stack **per worker**. Fine if the service is per-worker; for one stack per run list it in [`shared-fixtures`](../guides/parallel-safety.md#share-one-session-fixture-across-workers) (its value must pickle). |

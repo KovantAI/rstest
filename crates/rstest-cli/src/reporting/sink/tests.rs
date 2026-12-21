@@ -103,9 +103,12 @@ fn emit_collect_error_writes_a_collecterror_line() {
 fn testreport_marks_only_failures_the_quarantine_matches() {
     let (mut sink, _cap) = Sink::captured();
     let flagged = |sink: &Sink, nodeid, when, outcome| {
-        sink.testreport(None, &report(nodeid, when, outcome))
-            .get("quarantined")
-            .cloned()
+        serde_json::from_str::<serde_json::Value>(
+            &sink.testreport_line(None, &report(nodeid, when, outcome)),
+        )
+        .unwrap()
+        .get("quarantined")
+        .cloned()
     };
     // No quarantine: never flagged.
     assert_eq!(flagged(&sink, "t.py::flaky", "call", "failed"), None);
@@ -131,4 +134,47 @@ fn emit_report_is_a_noop_without_an_attached_stream() {
     sink.emit_event(serde_json::json!({"event": "done", "exitstatus": 0}));
     assert_eq!(cap.out(), "");
     assert_eq!(cap.err(), "");
+}
+
+/// `--stream-json` reports are buffered and flushed at most every
+/// `STREAM_FLUSH_EVERY` (or by the idle tick), not one write per report;
+/// any other event (`sessionfinish`, `rundone`) goes out at once.
+#[test]
+fn stream_reports_are_flushed_on_a_timer_and_events_at_once() {
+    #[derive(Clone, Default)]
+    struct Inner(Arc<Mutex<(usize, Vec<u8>)>>); // (write calls, bytes)
+    impl Write for Inner {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            let mut g = self.0.lock().unwrap();
+            g.0 += 1;
+            g.1.extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let inner = Inner::default();
+    let (mut sink, _cap) = Sink::captured();
+    sink.attach_stream(Box::new(inner.clone()));
+    for i in 0..50 {
+        sink.emit_report(None, &report(&format!("t.py::t{i}"), "call", "passed"));
+    }
+    assert_eq!(
+        inner.0.lock().unwrap().0,
+        0,
+        "buffered, not written per report"
+    );
+
+    std::thread::sleep(super::STREAM_FLUSH_EVERY);
+    sink.flush_stream_if_due();
+    let (writes, lines) = {
+        let g = inner.0.lock().unwrap();
+        (g.0, String::from_utf8_lossy(&g.1).lines().count())
+    };
+    assert_eq!((writes, lines), (1, 50));
+
+    sink.emit_event(serde_json::json!({"event": "sessionfinish"}));
+    let g = inner.0.lock().unwrap();
+    assert!(String::from_utf8_lossy(&g.1).ends_with("{\"event\":\"sessionfinish\"}\n"));
 }
