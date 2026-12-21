@@ -310,7 +310,9 @@ at `-n 0`, it's not parallelism.
 Flags that need pytest's own terminal or a single global order switch to
 this mode automatically: `--co`/`--collect-only`, `-s`, `--capture=...`,
 `--pdb`, `--trace`, `--sw`/`--stepwise`, `--sw-skip`/`--stepwise-skip`,
-`--sw-reset`/`--stepwise-reset`, and rstest's `--debug` (see
+`--sw-reset`/`--stepwise-reset`, rstest's `--debug`, and the plugin
+flags `--dead-fixtures`, `--find-dependencies`, `--snapshot-update`,
+`--force-regen`, `--mpl-generate-path`, `--mpl-generate-hash-library` (see
 [Passthrough-IO flags](../reference/cli.md#passthrough-io-flags)).
 
 ## If your suite already uses pytest-xdist

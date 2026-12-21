@@ -1370,6 +1370,12 @@ inherited stdio, and pytest renders its own output:
 --collect-only / --co     -s / --capture=...     --pdb     --trace     --debug
 ```
 
+Stepwise (`--sw`, `--sw-skip`, `--sw-reset` and their long forms) counts too, and
+so do plugin flags whose feature needs one process: `--dead-fixtures`,
+`--find-dependencies` (whole-suite tools that print their own report) and the
+baseline write modes `--snapshot-update`, `--force-regen`, `--mpl-generate-path`,
+`--mpl-generate-hash-library` (parallel workers would race on the same files).
+
 This **overrides any `-n` value or `[tool.rstest]` worker count**: `rstest -n 8
 --pdb` runs one session, with no worker banner. When the worker count was set
 explicitly above 1, rstest warns on stderr, naming the flag:

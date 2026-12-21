@@ -204,10 +204,25 @@ pub(crate) fn parse_durations(args: &[String]) -> Option<(usize, f64)> {
 
 /// Session flags that need pytest's own terminal (or stdin): run a single
 /// worker with inherited stdio and let the vendored core render. Stepwise is
-/// here too because it is inherently sequential and wants `-n 0` like xdist.
+/// here too because it is inherently sequential and wants `-n 0` like xdist,
+/// and so are [`SINGLE_PROCESS_PLUGIN_FLAGS`].
 pub(crate) fn needs_passthrough_io(session_args: &[String]) -> bool {
     passthrough_trigger(session_args).is_some()
 }
+
+/// Plugin flags whose feature needs one process: a whole-suite tool that
+/// prints its own report (`--dead-fixtures`, `--find-dependencies`), or a
+/// write mode where workers race on the same baseline files (syrupy /
+/// pytest-snapshot `--snapshot-update`, pytest-regressions `--force-regen`,
+/// pytest-mpl `--mpl-generate-path` / `--mpl-generate-hash-library`).
+const SINGLE_PROCESS_PLUGIN_FLAGS: &[&str] = &[
+    "--dead-fixtures",
+    "--find-dependencies",
+    "--snapshot-update",
+    "--force-regen",
+    "--mpl-generate-path",
+    "--mpl-generate-hash-library",
+];
 
 /// The first session flag that forces the passthrough path (for messages),
 /// matching [`needs_passthrough_io`]. `-s` counts clustered too (`-sv`), and
@@ -231,6 +246,9 @@ pub(crate) fn passthrough_trigger(session_args: &[String]) -> Option<&str> {
                     | "--stepwise-reset"
             ) || a.starts_with("--capture=")
                 || has_short(a, 's')
+                || SINGLE_PROCESS_PLUGIN_FLAGS
+                    .iter()
+                    .any(|f| a == f || a.strip_prefix(f).is_some_and(|r| r.starts_with('=')))
         })
         .map(String::as_str)
 }

@@ -373,6 +373,27 @@ fn path_args_skip_option_values_that_exist_on_disk() {
 }
 
 #[test]
+fn single_process_plugin_flags_force_passthrough() {
+    for flag in [
+        "--dead-fixtures",
+        "--find-dependencies",
+        "--snapshot-update",
+        "--force-regen",
+        "--mpl-generate-path=baseline",
+        "--mpl-generate-hash-library=h.json",
+    ] {
+        assert!(needs_passthrough_io(&v(&["-q", flag])), "{flag}");
+    }
+    // Two-token value form, and no prefix false positive.
+    assert!(needs_passthrough_io(&v(&[
+        "--mpl-generate-path",
+        "baseline"
+    ])));
+    assert!(!needs_passthrough_io(&v(&["--mpl-generate-pathx"])));
+    assert!(!needs_passthrough_io(&v(&["--mpl"])));
+}
+
+#[test]
 fn passthrough_flags() {
     assert!(needs_passthrough_io(&v(&["--co"])));
     assert!(needs_passthrough_io(&v(&["-s"])));

@@ -15,6 +15,14 @@ between 0.x releases and are listed here.
   summary where pytest does: one section per worker, a section every worker
   sent alike once. pytest-benchmark's table moves there from stderr. See
   [Hook coverage](docs/guides/plugins.md#hook-coverage).
+- **Single-process plugin flags run in one process automatically.**
+  `--dead-fixtures`, `--find-dependencies`, `--snapshot-update`,
+  `--force-regen`, `--mpl-generate-path` and `--mpl-generate-hash-library`
+  now switch the run to one process with pytest's own output, like `--pdb`.
+  Under the pool the deadfixtures and find-dependencies reports went to a
+  worker's `/dev/null`, and baseline writes from several workers raced on
+  the same files. An explicit `-n N` with one of these flags warns that it
+  is ignored.
 - **Report plugins write whole-suite files under the pool.** pytest-html,
   pytest-json-report, pytest-json-ctrf, pytest-reportlog, pytest-md,
   pytest-nunit, pytest-csv and pytest-azurepipelines write from the xdist
@@ -30,6 +38,13 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **pytest-custom-exit-code's flags now set rstest's exit status.**
+  `--suppress-tests-failed-exit-code` and `--suppress-no-test-exit-code`
+  changed each worker's status but not the merged one rstest exits with, so
+  a failing run under the pool (or with `--reruns`) still exited 1. rstest
+  now applies them itself, from the command line or `addopts`. A failure
+  from an rstest gate (`--durations-regress`, `--fail-on-leak`,
+  `--doctor-fail-on`, diff coverage) still fails the run.
 - **`--force-sugar` under the pool now says why nothing paints.** At
   `-n ≥ 2` pytest-sugar runs in workers whose stdout is not the terminal, so
   `--force-sugar` did nothing, silently. rstest now warns and points at
