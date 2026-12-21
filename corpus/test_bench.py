@@ -623,6 +623,36 @@ def test_each_runner_gets_a_private_tmpdir_wiped_after(tmp_path, monkeypatch):
         assert all(str(p).startswith("/tmp/") for p in seen)
 
 
+def test_parity_rstest_runs_on_a_fresh_cache_each_time(tmp_path, monkeypatch):
+    # A reused .rstest_cache carried flake history and auto-quarantine state
+    # from one parity run into the next, changing rstest's outcomes.
+    import types
+
+    import run
+
+    seen = []
+
+    def fake_sh(argv, cwd=None, env=None, timeout=None):
+        assert env is not None
+        cache = Path(env["RSTEST_CACHE"])
+        seen.append(cache.exists() and any(cache.iterdir()))
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / "flakes.json").write_text("{}")
+        Path(argv[argv.index("--report-json") + 1]).write_text(
+            '{"tests": {}, "collect_errors": []}'
+        )
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(run, "sh", fake_sh)
+    suite = Suite("x", {}, "w.whl", "rstest")
+    suite.dir = tmp_path
+    suite.run_rstest()
+    suite.run_rstest()
+    assert seen == [False, False]
+    # Wiped at the start, not the end: the last run stays for replay/explain.
+    assert (tmp_path / "rstest_cache" / "flakes.json").exists()
+
+
 def test_save_merges_rows_and_records_history(tmp_path, monkeypatch):
     # `--only flask` used to overwrite results.json with flask alone.
     import run
@@ -807,7 +837,9 @@ def _run_main(tmp_path, monkeypatch, argv, runtime=None):
             calls.append(("pytest", xdist_workers, tuple(xdist_args)))
             return snap, 1.0
 
-        def run_rstest(self, workers=None):
+        def run_rstest(self, workers=None, fresh_cache=True):
+            # bench's warm runs need the durations cache kept across repeats.
+            assert fresh_cache is False
             calls.append(("rstest", workers, ()))
             return snap, 0.5
 
