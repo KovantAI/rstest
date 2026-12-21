@@ -13,6 +13,11 @@ between 0.x releases and are listed here.
   `--output bar`, its parallel equivalent (the default on a live terminal).
   See [pytest-sugar](docs/guides/plugins.md).
 
+- **A failed subtest's traceback header names the subtest.** The failures
+  section printed the bare nodeid for both the subtest and its parent, so two
+  identical `--- FAILED t.py::test_x ---` headers appeared. The subtest's now
+  reads `--- FAILED t.py::test_x (i=1) ---`, as pytest's does.
+
 ## 0.15.0 (2026-12-21)
 
 ### Features

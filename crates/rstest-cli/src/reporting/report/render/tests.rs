@@ -245,6 +245,29 @@ fn print_failures_plain_prints_repr_and_sections() {
 }
 
 #[test]
+fn print_failures_header_names_a_failed_subtest_as_pytest_does() {
+    // pytest's SubtestReport.head_line: `test_sub (i=1)`, then the parent.
+    let mut run = Run::default();
+    run.record(Some(0), report("t.py::test_sub", "setup", "passed"));
+    let mut sub = report("t.py::test_sub", "call", "failed");
+    sub.subtest = true;
+    sub.subtest_desc = Some("(i=1)".into());
+    run.record(Some(0), sub);
+    run.record(Some(0), report("t.py::test_sub", "call", "failed"));
+    let (mut sink, cap) = Sink::captured();
+    run.print_failures(&mut sink, FailureWrap::Plain);
+    let out = cap.out();
+    assert!(
+        out.contains("--- FAILED [gw0] t.py::test_sub (i=1) ---"),
+        "subtest header:\n{out}"
+    );
+    assert!(
+        out.contains("--- FAILED [gw0] t.py::test_sub ---"),
+        "parent header:\n{out}"
+    );
+}
+
+#[test]
 fn print_failures_gitlab_folds_each_failure() {
     let mut run = Run::default();
     full(&mut run, "a.py::bad", "failed");
