@@ -7,6 +7,12 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **`shared-fixtures = ["@docker"]`: one Docker stack per run.** The `@docker`
+  set shares pytest-docker's `docker_services` and every session-scoped
+  pytest-docker-tools fixture, without listing names. pytest-docker-tools
+  values hold a Docker client, which does not pickle: each worker now gets the
+  value bound to its own client. See
+  [Share one session fixture](docs/guides/parallel-safety.md#share-one-session-fixture-across-workers).
 - **Single-process plugin flags run in one process automatically.**
   `--dead-fixtures`, `--find-dependencies`, `--snapshot-update`,
   `--force-regen`, `--mpl-generate-path` and `--mpl-generate-hash-library`
@@ -30,6 +36,12 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **A shared fixture's `request.addfinalizer` teardown waits for every
+  worker.** It ran when the worker that set the fixture up ended its session,
+  so a shared pytest-docker-tools container was removed while other workers
+  still used it. It now runs with the shared teardown. celery's
+  `celery_session_app` and `celery_session_worker` are refused in
+  `shared-fixtures`, since their worker thread runs only in one process.
 - **pytest-custom-exit-code's flags now set rstest's exit status.**
   `--suppress-tests-failed-exit-code` and `--suppress-no-test-exit-code`
   changed each worker's status but not the merged one rstest exits with, so

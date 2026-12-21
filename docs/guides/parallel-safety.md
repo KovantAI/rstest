@@ -140,6 +140,22 @@ Names work for fixtures from conftests and from plugins (pytest-docker's
 `docker_services`), so the fixture code does not change, and plain pytest
 ignores the setting.
 
+For Docker stacks, list `@docker` instead of names:
+
+```toml
+[tool.rstest]
+shared-fixtures = ["@docker"]
+```
+
+`@docker` shares pytest-docker's `docker_services` and every session-scoped
+pytest-docker-tools fixture: `image`, `build` and `fetch`, plus any
+`container`, `network` or `volume` made with `scope="session"`. Its other
+fixtures (a `container` is function-scoped by default) stay as they are. A
+pytest-docker-tools value carries its Docker client, which does not pickle;
+each worker gets the value with its own `docker_client` in its place. You can
+combine `@docker` with fixture names. Any other `@` name is warned about and
+ignored.
+
 - **The value must pickle.** Each worker gets its own copy of the value, not
   a live object: URLs, ports, credentials and paths work, an open client
   connection does not. Share the stack, then build each client in a narrower
@@ -153,9 +169,17 @@ ignores the setting.
   the worker that set it up. pytest-django's `django_db_setup` is refused for
   this reason: shared, every other worker would keep the real database `NAME`
   and run its tests against the real database. pytest-django already gives
-  each worker its own test database.
+  each worker its own test database. celery's `celery_session_app` and
+  `celery_session_worker` are refused too: the worker thread runs only in the
+  process that started it, so tasks sent from any other worker would never
+  run. To share a broker, list your own session fixture that starts it and
+  returns its URL.
 - **Setup errors are shared too.** If setup fails or skips, every worker's
   tests that need it fail or skip the same way, without retrying setup.
+- **`request.addfinalizer` counts as teardown.** Callbacks the fixture
+  registers this way run with its shared teardown, after every worker is done
+  with the value, not when the worker that set it up ends its session. If
+  setup fails, the ones registered so far run right away.
 - **Below `-n 2`** there is one session and the fixture runs as usual.
 - **An `@pytest.mark.isolated` test** that is the first to need a shared
   fixture sets up its own copy in its forked child, as for any session

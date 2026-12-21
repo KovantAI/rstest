@@ -784,7 +784,19 @@ pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
                 Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
                     items
                         .iter()
-                        .filter_map(|i| i.as_str().map(String::from))
+                        .filter_map(|i| i.as_str())
+                        .filter(|name| {
+                            // `@docker` names a set (`rstest_worker._internal.shared`).
+                            let known = !name.starts_with('@') || *name == "@docker";
+                            if !known {
+                                check.warn(format!(
+                                    "ignoring [tool.rstest] shared-fixtures entry \"{name}\" \
+                                     (the only fixture set is \"@docker\")"
+                                ));
+                            }
+                            known
+                        })
+                        .map(String::from)
                         .collect(),
                 ),
                 Some(v) => check.invalid("shared-fixtures", v, "a list of fixture names"),
