@@ -451,6 +451,7 @@ pub(super) fn base_env() -> WorkerEnv {
         network: None,
         shared_fixtures: Vec::new(),
         report_spool: None,
+        controller_input: None,
     }
 }
 
@@ -883,6 +884,7 @@ fn kill_then_wait_reaps_the_worker_child() {
             network: None,
             shared_fixtures: Vec::new(),
             report_spool: None,
+            controller_input: None,
         };
         // A freshly spawned worker blocks on its first command: alive, and never
         // sent anything — the decode-error/respawn precondition (child still
@@ -934,6 +936,7 @@ fn fork_prewarm_pool_spawns_distinct_live_workers_and_reaps_clean() {
             network: None,
             shared_fixtures: Vec::new(),
             report_spool: None,
+            controller_input: None,
         };
         let n = 3;
         let workers = Worker::spawn_pool(python, n, &env, true).expect("fork-prewarm pool");
@@ -993,6 +996,7 @@ fn reap_forgets_pid_of_exited_forked_worker() {
             network: None,
             shared_fixtures: Vec::new(),
             report_spool: None,
+            controller_input: None,
         };
         let mut workers = Worker::spawn_pool(python, 1, &env, true).expect("fork-prewarm pool");
         let mut worker = workers.pop().expect("one forked worker");

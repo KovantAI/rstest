@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from _harness import (
@@ -1140,6 +1141,99 @@ def gate_azurepipelines_pool(g, args, binary):
     # Off Azure Pipelines nothing is replayed (no second session, no ##vso).
     r = ga.run("az", "-n", "2", env_drop=("TF_BUILD",))
     check("azurepipelines: no replay without TF_BUILD", "##vso" not in r.stdout, r.stdout[-300:])
+
+
+# A ReportPortal API stand-in: answers every call and logs it, one JSON line each.
+_RP_STUB = """
+import json, sys, uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class H(BaseHTTPRequestHandler):
+    def _do(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n) if n else b""
+        try:
+            data = json.loads(body) if body.startswith(b"{") else None
+        except ValueError:
+            data = None
+        with open(sys.argv[2], "a") as f:
+            f.write(json.dumps({"m": self.command, "p": self.path, "b": data}) + "\\n")
+        raw = json.dumps({"id": str(uuid.uuid4()), "message": "ok", "responses": []}).encode()
+        self.send_response(201 if self.command == "POST" else 200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    do_GET = do_POST = do_PUT = _do
+
+    def log_message(self, *a):
+        pass
+
+
+srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1], "w").write(str(srv.server_address[1]))
+srv.serve_forever()
+"""
+
+
+def gate_pytest_reportportal_pool(g, args, binary):
+    print("== pytest-reportportal (one launch from a live controller) ==")
+    # The plugin starts its launch in the xdist controller and pickles its
+    # service into each worker's workerinput from pytest_configure_node.
+    # rstest starts a controller session before the pool for it (top-100 #74):
+    # one launch, every test reported into it, finished once.
+    gr = _plugin_gate(binary, args, "-reportportal", ["pytest-reportportal"])
+    for i in range(4):
+        gr.write(f"rp/test_rp{i}.py", "def test_a(): pass\ndef test_b(): pass\n")
+    gr.write("rp_stub.py", _RP_STUB)
+    port_file, log = gr.tmp / "rp_port", gr.tmp / "rp_log.jsonl"
+    for f in (port_file, log):
+        f.unlink(missing_ok=True)
+    stub = subprocess.Popen(
+        [str(venv_bin(gr.venv, "python")), str(gr.tmp / "rp_stub.py"), str(port_file), str(log)]
+    )
+    try:
+        for _ in range(100):
+            if port_file.exists() and port_file.read_text():
+                break
+            time.sleep(0.1)
+        r = gr.run(
+            "rp",
+            "-n",
+            "2",
+            "--",
+            "--reportportal",
+            f"--rp-endpoint=http://127.0.0.1:{port_file.read_text()}",
+            "--rp-project=p",
+            "--rp-api-key=k",
+            timeout=180,
+        )
+    finally:
+        stub.kill()
+        stub.wait()
+    events = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    starts = [e for e in events if e["m"] == "POST" and e["p"].rstrip("/").endswith("/launch")]
+    finishes = [
+        e for e in events if e["m"] == "PUT" and "/launch/" in e["p"] and e["p"].endswith("/finish")
+    ]
+    tests = [
+        e["b"]
+        for e in events
+        if e["m"] == "POST" and "/item" in e["p"] and (e["b"] or {}).get("type") == "STEP"
+    ]
+    check("reportportal: run passes at -n 2", "8 passed" in r.stdout, (r.stdout + r.stderr)[-500:])
+    check(
+        "reportportal: one launch started and finished",
+        len(starts) == 1 and len(finishes) == 1,
+        f"starts={len(starts)} finishes={len(finishes)}",
+    )
+    check(
+        "reportportal: every test in that one launch",
+        len(tests) == 8 and len({t.get("launchUuid") for t in tests}) == 1,
+        f"tests={len(tests)} launches={ {t.get('launchUuid') for t in tests} }",
+    )
 
 
 def gate_silent_master_warning(g, args, binary):

@@ -4,8 +4,13 @@
 //! spools its reports (`rstest_worker._internal.reportreplay`); once the
 //! workers are gone, one controller-side session replays them, so each plugin
 //! writes its whole-suite file as it does under xdist.
+//!
+//! pytest-reportportal needs the controller alive before the workers start
+//! ([`Controller`]): that session also does the replay.
 
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Stdio};
 
 use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
@@ -69,8 +74,20 @@ pub(super) fn replay(
     to_stderr: bool,
     sink: &mut Sink,
 ) {
-    if !has_worker_spool(spool) {
+    if !ready_to_replay(spool, run, sink) {
         return;
+    }
+    let mut command = crate::scheduling::worker::replay_command(python, spool, args);
+    if to_stderr {
+        command.stdout(std::io::stderr());
+    }
+    warn_on_exit(command.status(), sink);
+}
+
+/// The spool has reports to replay; crashed tests are added to it.
+fn ready_to_replay(spool: &Path, run: &Run, sink: &mut Sink) -> bool {
+    if !has_worker_spool(spool) {
+        return false;
     }
     if let Err(e) = write_crashes(spool, run) {
         sink.warn(&format!(
@@ -78,20 +95,153 @@ pub(super) fn replay(
         ));
     }
     let _ = sink.out().flush();
-    let mut command = crate::scheduling::worker::replay_command(python, spool, args);
-    if to_stderr {
-        command.stdout(std::io::stderr());
-    }
-    match command.status() {
+    true
+}
+
+fn warn_on_exit(status: std::io::Result<std::process::ExitStatus>, sink: &mut Sink) {
+    match status {
         // 1: the run had failures; 5: nothing ran.
         Ok(s) if matches!(s.code(), Some(0 | 1 | 5)) => {}
         Ok(s) => sink.warn(&format!(
-            "rstest: report plugins' session (pytest-html, --json-report, ...) exited \
-             {s}; their files may be missing or incomplete"
+            "rstest: report plugins' session (pytest-html, --json-report, \
+             --reportportal, ...) exited {s}; their files may be missing or incomplete"
         )),
         Err(e) => sink.warn(&format!(
             "rstest: could not start the report plugins' session: {e}"
         )),
+    }
+}
+
+/// The line the controller writes once the workers' input is ready
+/// (`reportreplay.READY`).
+const READY: &str = "rstest-controller-ready";
+
+/// pytest-reportportal's flag. Its controller starts the launch and pickles
+/// its service into each worker's `workerinput` (`pytest_configure_node`);
+/// without one every worker KeyErrors at configure.
+fn controller_wanted(effective_args: &[String]) -> bool {
+    super::session_flag_present(effective_args, "--reportportal")
+}
+
+/// A controller-side session alive for the whole pool run, as xdist's
+/// controller is: it runs `pytest_configure` and `pytest_sessionstart`
+/// without `workerinput` before any worker starts, then
+/// `pytest_configure_node` per worker (the keys go to the workers through
+/// [`Controller::input`]), and at [`Controller::finish`] replays the spool
+/// and runs `pytest_sessionfinish`. Dropped unfinished (an error return),
+/// it still ends its session, without the replay.
+pub(super) struct Controller {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    /// The controller's stdout after its ready line, printed at the end.
+    output: Option<std::thread::JoinHandle<Vec<u8>>>,
+    pub(super) input: PathBuf,
+}
+
+impl Controller {
+    /// Started and ready, when this pool run needs one. A controller that
+    /// fails before it is ready is warned about; the run goes on without it.
+    pub(super) fn start(
+        python: &Path,
+        pool: bool,
+        scope: &Path,
+        args: &[String],
+        workers: usize,
+        spool: Option<&Path>,
+        sink: &mut Sink,
+    ) -> Option<Self> {
+        if !pool || !controller_wanted(&crate::cov_scope::effective_pytest_args(scope, args)) {
+            return None;
+        }
+        let dir = crate::scratch::dir().join("controller");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).ok()?;
+        let input = dir.join("workerinput.json");
+        let mut command =
+            crate::scheduling::worker::controller_command(python, &input, workers, spool, args);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = match command.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                sink.warn(&format!(
+                    "rstest: could not start the --reportportal controller session: {e}"
+                ));
+                return None;
+            }
+        };
+        let stdin = child.stdin.take();
+        let mut stdout = BufReader::new(child.stdout.take()?);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match stdout.read_line(&mut line) {
+                Ok(0) | Err(_) => {
+                    drop(stdin);
+                    let status = child.wait();
+                    sink.warn(&format!(
+                        "rstest: the --reportportal controller session ended before the run \
+                         ({}); workers start without its launch",
+                        status.map_or_else(|e| e.to_string(), |s| s.to_string())
+                    ));
+                    return None;
+                }
+                Ok(_) if line.trim_end() == READY => break,
+                // Output before the ready line (pytest's own is off).
+                Ok(_) => sink.warn(line.trim_end()),
+            }
+        }
+        let output = std::thread::spawn(move || {
+            let mut rest = Vec::new();
+            let _ = stdout.read_to_end(&mut rest);
+            rest
+        });
+        Some(Self {
+            child,
+            stdin,
+            output: Some(output),
+            input,
+        })
+    }
+
+    /// The run is over: replay `spool` into the session (when it has
+    /// reports and `replay` holds), let it finish, and print its output after
+    /// rstest's (on stderr when stdout is machine-read).
+    pub(super) fn finish(
+        mut self,
+        spool: Option<&Path>,
+        replay: bool,
+        run: &Run,
+        to_stderr: bool,
+        sink: &mut Sink,
+    ) {
+        let replay = replay && spool.is_some_and(|s| ready_to_replay(s, run, sink));
+        if let Some(mut stdin) = self.stdin.take() {
+            if replay {
+                let _ = stdin.write_all(b"replay\n");
+            }
+        }
+        let status = self.child.wait();
+        let out = self
+            .output
+            .take()
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+        if to_stderr {
+            let _ = std::io::stderr().write_all(&out);
+        } else {
+            let _ = sink.out().write_all(&out);
+        }
+        warn_on_exit(status, sink);
+    }
+}
+
+impl Drop for Controller {
+    fn drop(&mut self) {
+        if self.output.is_some() {
+            drop(self.stdin.take());
+            let _ = self.child.wait();
+            let _ = self.output.take().map(std::thread::JoinHandle::join);
+        }
     }
 }
 
@@ -145,6 +295,13 @@ mod tests {
         assert!(wanted(&sv(&["tests"]), true));
         assert!(!wanted(&sv(&["tests", "-v"]), false));
         assert!(!wanted(&sv(&["--mdx"]), false));
+    }
+
+    #[test]
+    fn controller_wanted_for_reportportal_only() {
+        assert!(controller_wanted(&sv(&["--reportportal", "tests"])));
+        assert!(!controller_wanted(&sv(&["--ctrf=r.json", "tests"])));
+        assert!(!controller_wanted(&sv(&["--reportportalx"])));
     }
 
     #[test]

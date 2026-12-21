@@ -39,6 +39,13 @@ inside the worker, before other plugins' `pytest_configure` read
 runs measured (see
 [compatibility](compatibility.md#measured-at-scale)).
 
+One plugin needs a real controller: pytest-reportportal starts its launch on
+the controller and pickles its service into `workerinput` from
+`pytest_configure_node`. For `--reportportal` at `-n ≥ 2`, rstest starts a
+controller session before the pool and runs that plugin's
+`pytest_configure_node` there, once per worker; workers then skip it
+([details](../guides/plugins.md#live-controller-pytest-reportportal)).
+
 ## `numprocesses` visibility
 
 xdist's own distributed session is kept inert by forcing `dist = "no"` (its

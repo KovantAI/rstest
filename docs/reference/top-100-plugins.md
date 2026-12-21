@@ -100,7 +100,7 @@ plugin's category, not yet runtime-verified.
 | 71 | pytest-regressions | 1.0M | ✅ Works | i | Data-file regression asserts are parallel-safe; run `--force-regen` at `-n 0` to avoid same-file write races (snapshot class #49). |
 | 72 | pytest-deadfixtures | 1.0M | 🔶 `-n 0` | i | `--dead-fixtures` is a whole-suite static scan; single process. |
 | 73 | pytest-cases | 1.0M | ➖ N/A | i | Case collection/parametrization at collection time; no parallel hazard. |
-| 74 | pytest-reportportal | 1.0M | ⚠️ Caveat | i | Streams to a ReportPortal launch per worker; use one launch id (config) or `-n 0` to avoid N launches. |
+| 74 | pytest-reportportal | 1.0M | ✅ Works | V | One launch for the run: rstest starts a controller session before the pool for `--reportportal` ([live controller](../guides/plugins.md#live-controller-pytest-reportportal)). |
 | 75 | pytest-ansible | 983K | ✅ Works | i | Per-test ansible host/inventory fixtures. |
 | 76 | pytest-find-dependencies | 983K | 🔶 `-n 0` | i | `--find-dependencies` reorders the whole suite to detect inter-test coupling; single process. |
 | 77 | pytest-watch | 946K | 🟦 Native | i | External rerun wrapper (`ptw`); rstest has native watch. |
@@ -154,10 +154,10 @@ and owns the terminal and dispatch for the third.
 
 ## Summary by verdict (ranks 51–100)
 
-- **✅ Works, 29:** reportlog, md, nunit, azurepipelines, csv, vcr, flakefinder, datadir, testinfra, flask, freezegun, freezer, alembic, opentelemetry, qt, describe, sftpserver, regressions, ansible, anyio, race, doctestplus, mpl, variables, pylint, examples, mypy, subprocess, flake8.
+- **✅ Works, 30:** reportlog, md, nunit, azurepipelines, reportportal, csv, vcr, flakefinder, datadir, testinfra, flask, freezegun, freezer, alembic, opentelemetry, qt, describe, sftpserver, regressions, ansible, anyio, race, doctestplus, mpl, variables, pylint, examples, mypy, subprocess, flake8.
 - **🟦 Native, 4:** watcher, test-groups, watch, picked (rstest ships watch / sharding / changed-selection).
 - **🔶 `-n 0`, 5:** profiling, deadfixtures, find-dependencies, harvest, pretty.
-- **⚠️ Caveat, 5:** docker, celery, docker-tools, reportportal, pytestrail.
+- **⚠️ Caveat, 4:** docker, celery, docker-tools, pytestrail.
 - **➖ N/A, 7:** lazy-fixtures, cases, assume, cache, clarity, lazy-fixture, pylint-pytest.
 
 The fault line is the same as in the top 50: a plugin that reads

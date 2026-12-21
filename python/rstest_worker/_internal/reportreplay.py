@@ -10,13 +10,24 @@ forwards), and each recorded warning. After the run the orchestrator starts
 one plain session (`python -m rstest_worker --replay-reports <spool> <args>`)
 that collects nothing and feeds the spool to those hooks. It has no
 `workerinput`, so every plugin takes its controller branch.
+
+pytest-reportportal needs more: a controller alive before the workers start,
+which starts one launch and hands it to each worker through
+`pytest_configure_node` (`workerinput["py_test_service"]`), then finishes the
+launch at the end. For that the orchestrator starts this session before the
+pool (`--controller`): it runs those hooks, writes the keys they set per
+worker to a file the workers read at configure (`RSTEST_CONTROLLER_INPUT`),
+and waits. After the run it replays the spool, if any, and its
+sessionfinish finishes the launch.
 """
 
 from __future__ import annotations
 
+import base64
 import importlib
 import json
 import os
+import pickle
 import sys
 import warnings
 from typing import Any
@@ -24,6 +35,14 @@ from typing import Any
 import pytest
 
 ENV = "RSTEST_REPLAY_SPOOL"
+CONTROLLER_ENV = "RSTEST_CONTROLLER_INPUT"
+
+# Plugins whose `pytest_configure_node` the controller runs, by top module.
+# A worker leaves theirs alone when the controller is up.
+CONTROLLER_PLUGINS = ("pytest_reportportal",)
+
+# The controller's line on its saved stdout once the workers' input is written.
+READY = b"rstest-controller-ready\n"
 
 # The plugins the replay serves, by module. A worker spools only when one is
 # loaded: under Azure Pipelines the orchestrator asks every run, and
@@ -168,11 +187,97 @@ def _crash_reports(d: dict) -> list[Any]:
     ]
 
 
-class Replay:
-    """The replay session's plugin: no collection, the spool as the run."""
+def _top(plugin: Any) -> str:
+    return str(getattr(plugin, "__name__", None) or type(plugin).__module__).split(".", 1)[0]
 
-    def __init__(self, spool: str) -> None:
+
+def controller_owns(plugin: Any) -> bool:
+    """A worker must not run this plugin's `pytest_configure_node`: the
+    controller did, as xdist's does."""
+    return bool(os.environ.get(CONTROLLER_ENV)) and _top(plugin) in CONTROLLER_PLUGINS
+
+
+def load_controller_input(config: Any, worker_id: str) -> None:
+    """Add the keys the controller's `pytest_configure_node` hooks set for this
+    worker to its `workerinput`, before any plugin's own configure reads them."""
+    try:
+        with open(os.environ[CONTROLLER_ENV], encoding="utf-8") as f:
+            per_worker = json.load(f)
+    except (OSError, ValueError):
+        return
+    # One entry per gwN the run planned; a worker beyond them takes gw0's.
+    keys = per_worker.get(worker_id) or per_worker.get("gw0") or {}
+    for key, value in keys.items():
+        config.workerinput[key] = pickle.loads(base64.b64decode(value))
+
+
+class Controller:
+    """The pre-run half of the controller session: run each controller
+    plugin's `pytest_configure_node` once per planned worker, write what they
+    set, report ready, then wait for the orchestrator. `replay` on the command
+    fd means the run is over and the spool is to be replayed; EOF means over,
+    nothing to replay."""
+
+    def __init__(self, out_path: str, workers: int, ready_fd: int, command_fd: int) -> None:
+        self._out_path = out_path
+        self._workers = workers
+        self._ready_fd = ready_fd
+        self._command_fd = command_fd
+
+    def worker_input(self, config: Any) -> dict[str, dict[str, str]]:
+        from rstest_worker._internal.xdistnode import (
+            _call_node_impl,
+            _XdistGatewayShim,
+            _XdistNodeShim,
+        )
+
+        impls = [
+            impl
+            for plugin in config.pluginmanager.get_plugins()
+            if _top(plugin) in CONTROLLER_PLUGINS
+            if (impl := getattr(plugin, "pytest_configure_node", None)) is not None
+        ]
+        out: dict[str, dict[str, str]] = {}
+        for i in range(self._workers):
+            wid = f"gw{i}"
+            node = _XdistNodeShim.__new__(_XdistNodeShim)
+            node.config = config
+            node.workerinput = {"workerid": wid, "workercount": self._workers}
+            node.gateway = _XdistGatewayShim(wid)
+            for impl in impls:
+                _call_node_impl(impl, node)
+            out[wid] = {
+                k: base64.b64encode(pickle.dumps(v)).decode()
+                for k, v in node.workerinput.items()
+                if k not in ("workerid", "workercount")
+            }
+        return out
+
+    def serve(self, config: Any) -> bool:
+        """True when the orchestrator asks for the spool's replay."""
+        tmp = self._out_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.worker_input(config), f)
+        os.replace(tmp, self._out_path)
+        os.write(self._ready_fd, READY)
+        os.close(self._ready_fd)
+        command = b""
+        while not command.endswith(b"\n"):
+            chunk = os.read(self._command_fd, 64)
+            if not chunk:
+                break
+            command += chunk
+        return command.strip() == b"replay"
+
+
+class Replay:
+    """The replay session's plugin: no collection, the spool as the run.
+    With a `Controller`, first the controller's pre-run half; no spool means
+    only that."""
+
+    def __init__(self, spool: str | None, controller: Controller | None = None) -> None:
         self._spool = spool
+        self._controller = controller
         self._reporter: Any = None
 
     @pytest.hookimpl(wrapper=True)
@@ -208,6 +313,10 @@ class Replay:
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtestloop(self, session):
         config = session.config
+        if self._controller is not None and not self._controller.serve(config):
+            return True
+        if self._spool is None:
+            return True
         hook = config.hook
         collect, tests, crashes, recorded = load(self._spool)
         session.testscollected = len({d["nodeid"] for d in tests} | {d["nodeid"] for d in crashes})
@@ -249,3 +358,15 @@ def main(argv: list[str]) -> int:
     # rstest's to write, and stepwise state must not move.
     args = [*args, "-o", f"cache_dir={os.path.join(spool, 'cache')}"]
     return int(pytest.main(args, plugins=[Replay(spool)]))
+
+
+def controller_main(argv: list[str]) -> int:
+    """`--controller <input file> <workers> <spool or -> <pytest args...>`."""
+    out_path, workers, spool, args = argv[0], int(argv[1]), argv[2], argv[3:]
+    # pytest's capture takes fds 0 and 1 over for the session: keep the
+    # orchestrator's pipes on fds of our own first.
+    ready_fd, command_fd = os.dup(1), os.dup(0)
+    scratch = os.path.dirname(os.path.abspath(out_path))
+    args = [*args, "-o", f"cache_dir={os.path.join(scratch, 'cache')}"]
+    controller = Controller(out_path, workers, ready_fd, command_fd)
+    return int(pytest.main(args, plugins=[Replay(None if spool == "-" else spool, controller)]))
