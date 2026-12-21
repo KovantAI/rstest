@@ -21,6 +21,10 @@ use std::sync::{Arc, Mutex};
 use crate::reporting::color::Palette;
 use crate::reporting::report::TbStyle;
 
+/// How often streamed reports are flushed to `--stream-json` (see
+/// [`Sink::flush_stream_if_due`]); other events flush at once.
+const STREAM_FLUSH_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// Owns the two output streams and the output policy. Threaded as
 /// `&mut Sink` through the run pipeline.
 pub struct Sink {
@@ -39,6 +43,8 @@ pub struct Sink {
     /// object per test-phase report as the run progresses, independent of the
     /// human stdout/stderr. `None` unless `--stream-json` was given.
     stream: Option<Box<dyn Write + Send>>,
+    /// When the stream was last flushed (see [`STREAM_FLUSH_EVERY`]).
+    stream_flushed: std::time::Instant,
     /// The run's quarantine (`--quarantine` file plus the auto set), known
     /// before dispatch: a failed `testreport` it matches is streamed with
     /// `"quarantined": true`. Provisional: the auto set's cap is applied only
@@ -58,6 +64,7 @@ impl Sink {
             very_verbose: false,
             columns: super::status::terminal_width(),
             stream: None,
+            stream_flushed: std::time::Instant::now(),
             quarantine: None,
         }
     }
@@ -82,6 +89,7 @@ impl Sink {
             very_verbose: false,
             columns: 80,
             stream: None,
+            stream_flushed: std::time::Instant::now(),
             quarantine: None,
         };
         (sink, captured)
@@ -168,7 +176,7 @@ impl Sink {
     /// [`Sink::emit_event`] writes one NDJSON line here, flushed immediately so
     /// a fifo/tailing reader (a Test Explorer) sees each event live.
     pub fn attach_stream(&mut self, stream: Box<dyn Write + Send>) {
-        self.stream = Some(stream);
+        self.stream = Some(Box::new(io::BufWriter::new(stream)));
     }
 
     /// Emit one NDJSON `testreport` object to the stream sink (no-op unless
@@ -179,8 +187,24 @@ impl Sink {
     /// hung up must not abort the run.
     pub fn emit_report(&mut self, worker: Option<usize>, r: &crate::proto::Report) {
         if self.stream.is_some() {
-            let line = self.testreport(worker, r);
-            self.emit_event(line);
+            let line = self.testreport_line(worker, r);
+            if let Some(s) = self.stream.as_mut() {
+                let _ = writeln!(s, "{line}");
+            }
+            self.flush_stream_if_due();
+        }
+    }
+
+    /// Flush the `--stream-json` side channel if [`STREAM_FLUSH_EVERY`] has
+    /// passed. Reports are flushed this way, so a busy run costs a write
+    /// per interval rather than per report; the event loop's idle tick
+    /// calls it too, so a reader still sees the last reports of a burst.
+    pub fn flush_stream_if_due(&mut self) {
+        if let Some(s) = self.stream.as_mut() {
+            if self.stream_flushed.elapsed() >= STREAM_FLUSH_EVERY {
+                let _ = s.flush();
+                self.stream_flushed = std::time::Instant::now();
+            }
         }
     }
 
@@ -192,22 +216,19 @@ impl Sink {
         self.quarantine = matcher;
     }
 
-    /// The streaming-JSON `testreport` object for `r` (shared by
-    /// `--output json` and `--stream-json`): [`testreport_json`] plus
+    /// The streaming-JSON `testreport` line for `r` (shared by `--output
+    /// json` and `--stream-json`): [`TestReportJson`] plus
     /// `"quarantined": true` on a failure the run's quarantine matches.
     ///
-    /// [`testreport_json`]: crate::reporting::progress::testreport_json
-    pub fn testreport(&self, worker: Option<usize>, r: &crate::proto::Report) -> serde_json::Value {
-        let mut obj = crate::reporting::progress::testreport_json(worker, r);
-        if r.outcome == "failed"
+    /// [`TestReportJson`]: crate::reporting::progress::TestReportJson
+    pub fn testreport_line(&self, worker: Option<usize>, r: &crate::proto::Report) -> String {
+        let quarantined = r.outcome == "failed"
             && self
                 .quarantine
                 .as_ref()
-                .is_some_and(|q| q.is_match(&r.nodeid))
-        {
-            obj["quarantined"] = true.into();
-        }
-        obj
+                .is_some_and(|q| q.is_match(&r.nodeid));
+        let line = crate::reporting::progress::TestReportJson::new(worker, r, quarantined);
+        serde_json::to_string(&line).expect("plain data")
     }
 
     /// Emit one NDJSON `collecterror` object to the stream sink (no-op unless
@@ -227,6 +248,7 @@ impl Sink {
         if let Some(s) = self.stream.as_mut() {
             let _ = writeln!(s, "{value}");
             let _ = s.flush();
+            self.stream_flushed = std::time::Instant::now();
         }
     }
 
