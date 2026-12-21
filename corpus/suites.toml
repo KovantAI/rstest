@@ -148,6 +148,11 @@ noisy = [
     # Timing-sensitive dummyserver sockets and signal/EINTR tests.
     "test/with_dummyserver/test_socketlevel.py::TestProxyManager::test_connect_reconn",
     "test/test_connection.py::TestConnection::test_skip_header",
+    # macOS kernel race, not rstest: a SIGALRM from the test's interval timer
+    # can be posted after `setitimer(0)` returns, then lands once the test has
+    # restored SIG_DFL and kills the process (signal 14). The same
+    # cancel-then-restore loop in plain python3 dies the same way (2026-12-21).
+    "test/test_wait.py::test_eintr",
     # Order-dependent in the serial baseline: fails with pyOpenSSL deprecation
     # warnings (set_passwd_cb, X509.get_subject), as if pyOpenSSL were still
     # injected, only in a full run; passes alone, after test/contrib, and under
