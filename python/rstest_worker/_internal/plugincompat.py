@@ -393,15 +393,18 @@ def captured_stdout(send: Callable[[str], None]) -> Iterator[io.StringIO]:
             send(text)
 
 
-def forward_terminal_summaries(config: Any, send: Callable[[str], None]) -> None:
-    """Hand plugins' `pytest_terminal_summary` output to `send` when worker
-    stdout is /dev/null (it would be lost): memray's and benchmark's tables, a
-    conftest's own section. Each third-party impl writes through a buffered
-    TerminalWriter, with `sys.stdout` on the same buffer, and its text is sent
-    as one section. Skipped: pytest's own sections (rstest renders those),
-    rstest's, xdist / pytest-cov (controller-only), and the report plugins
-    the replay process calls once for the whole run. Call before the terminal
-    reporter fires the hook (sessionfinish); idempotent per impl."""
+def forward_terminal_summaries(
+    config: Any, send: Callable[[str], None], hook: str = "pytest_terminal_summary"
+) -> None:
+    """Hand plugins' `hook` output (default `pytest_terminal_summary`) to
+    `send` when worker stdout is /dev/null (it would be lost): memray's and
+    benchmark's tables, codspeed's sessionfinish table, a conftest's own
+    section. Each third-party impl writes through a buffered TerminalWriter,
+    with `sys.stdout` on the same buffer, and its text is sent as one section.
+    Skipped: pytest's own sections (rstest renders those), rstest's, xdist /
+    pytest-cov (controller-only), and the report plugins the replay process
+    calls once for the whole run (pytest-azurepipelines' per-worker ##vso
+    lines stay dark). Call before the hook fires; idempotent per impl."""
     if not stdout_is_null():
         return
     from _pytest.config import create_terminal_writer
@@ -409,7 +412,7 @@ def forward_terminal_summaries(config: Any, send: Callable[[str], None]) -> None
     from rstest_worker._internal.reportreplay import PLUGINS
 
     skip = {"_pytest", "pytest", "rstest_worker", "xdist", "pytest_cov", *PLUGINS}
-    for impl in config.hook.pytest_terminal_summary.get_hookimpls():
+    for impl in getattr(config.hook, hook).get_hookimpls():
         orig = impl.function
         if impl.hookwrapper or getattr(impl, "wrapper", False):
             continue

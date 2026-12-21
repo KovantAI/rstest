@@ -28,9 +28,7 @@ from rstest_worker._internal.plugincompat import (
     _seed_pytest_mypy,
     _seed_pytest_retry,
     _warn_pytest_pins,
-    captured_stdout,
     forward_terminal_summaries,
-    stdout_is_null,
 )
 from rstest_worker._internal.subtests import failed_subtests, is_subtest_report
 from rstest_worker._internal.wire import _wire_safe
@@ -1090,11 +1088,12 @@ class StreamPlugin:
     @pytest.hookimpl(specname="pytest_sessionfinish", wrapper=True, tryfirst=True)
     def pytest_sessionfinish_stdout(self, session):
         # What plugins print at sessionfinish (pytest-codspeed's results table)
-        # would go to /dev/null: send it as a summary section instead.
-        if not stdout_is_null():
-            return (yield)
-        with captured_stdout(self._send_terminal_summary):
-            return (yield)
+        # would go to /dev/null: send it as a summary section instead. Per
+        # impl, so replayed report plugins (azurepipelines' ##vso) stay dark.
+        forward_terminal_summaries(
+            session.config, self._send_terminal_summary, "pytest_sessionfinish"
+        )
+        return (yield)
 
     def pytest_sessionfinish(self, session, exitstatus):
         # xdist masters call testnodedown as each worker finishes (sqlalchemy

@@ -34,9 +34,18 @@ fn plugin_terminal_summary_is_forwarded_from_pool_workers() {
          def pytest_terminal_summary(self):\n        \
          print('same-on-every-worker')\n\n\
          def pytest_configure(config):\n    \
-         config.pluginmanager.register(Same())\n\n\
+         config.pluginmanager.register(Same())\n    \
+         import pytest_azurepipelines\n    \
+         config.pluginmanager.register(pytest_azurepipelines)\n\n\
          def pytest_sessionfinish(session):\n    \
          print('finish-print')\n",
+    )
+    .unwrap();
+    // Stands in for a report plugin the replay calls once for the whole run:
+    // its per-worker sessionfinish output (azurepipelines' ##vso) stays dark.
+    std::fs::write(
+        dir.join("pytest_azurepipelines.py"),
+        "def pytest_sessionfinish(session):\n    print('replayed-vso')\n",
     )
     .unwrap();
     std::fs::write(
@@ -80,6 +89,7 @@ fn plugin_terminal_summary_is_forwarded_from_pool_workers() {
         at("plugin section") < at("short test summary info"),
         "{stdout}"
     );
+    assert!(!stdout.contains("replayed-vso"), "{stdout}");
     // Workers sending the same section show it once, and pytest's own
     // sections (rstest renders those) are never forwarded.
     assert_eq!(
