@@ -20,6 +20,7 @@ from rstest_worker._internal import inputs
 from rstest_worker._internal.leakcheck import XLEAK_HELP, LeakTracker, _fixture_key
 from rstest_worker._internal.marks import closest_marker
 from rstest_worker._internal.plugincompat import (
+    _adopt_pytestrail_run,
     _is_dist_internal,
     _neutralize_rerunfailures,
     _patch_pytest_benchmark,
@@ -596,6 +597,11 @@ class StreamPlugin:
         # the impl list). This only catches a plugin registered after cmdline_main.
         _neutralize_rerunfailures(config)
         self._build_workerinput(config, worker_id)
+        if os.environ.get("RSTEST_CONTROLLER_INPUT"):
+            from rstest_worker._internal import reportreplay
+
+            reportreplay.load_controller_input(config, worker_id)
+            _adopt_pytestrail_run(config)
         # workerinput now exists; seed pytest-retry's server_port before its own
         # (non-tryfirst) pytest_configure reads it and KeyErrors.
         _seed_pytest_retry(config)
@@ -742,6 +748,11 @@ class StreamPlugin:
         """
         if self._xdist_node is None or _is_dist_internal(plugin):
             return
+        if os.environ.get("RSTEST_CONTROLLER_INPUT"):
+            from rstest_worker._internal.reportreplay import controller_owns
+
+            if controller_owns(plugin):
+                return
         impl = getattr(plugin, "pytest_configure_node", None)
         if impl is None or id(plugin) in self._node_configured:
             return

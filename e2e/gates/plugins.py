@@ -1,9 +1,11 @@
 """e2e gate sections: plugins."""
 
+import contextlib
 import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from _harness import (
@@ -1161,6 +1163,259 @@ def gate_azurepipelines_pool(g, args, binary):
     # Off Azure Pipelines nothing is replayed (no second session, no ##vso).
     r = ga.run("az", "-n", "2", env_drop=("TF_BUILD",))
     check("azurepipelines: no replay without TF_BUILD", "##vso" not in r.stdout, r.stdout[-300:])
+
+
+# A ReportPortal API stand-in: answers every call and logs it, one JSON line each.
+_RP_STUB = """
+import json, sys, uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class H(BaseHTTPRequestHandler):
+    def _do(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n) if n else b""
+        try:
+            data = json.loads(body) if body.startswith(b"{") else None
+        except ValueError:
+            data = None
+        with open(sys.argv[2], "a") as f:
+            f.write(json.dumps({"m": self.command, "p": self.path, "b": data}) + "\\n")
+        raw = json.dumps({"id": str(uuid.uuid4()), "message": "ok", "responses": []}).encode()
+        self.send_response(201 if self.command == "POST" else 200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    do_GET = do_POST = do_PUT = _do
+
+    def log_message(self, *a):
+        pass
+
+
+srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1], "w").write(str(srv.server_address[1]))
+srv.serve_forever()
+"""
+
+
+def _wait_for_port(port_file, proc, timeout=60.0):
+    """The port a stub wrote to `port_file`. A fresh venv's first Python start
+    on a macOS runner can take over 10s, so wait long, but stop at once if the
+    stub died."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if port_file.exists() and (port := port_file.read_text()):
+            return port
+        if proc.poll() is not None:
+            raise RuntimeError(f"API stub exited ({proc.returncode}) before writing its port")
+        time.sleep(0.1)
+    raise RuntimeError(f"API stub wrote no port to {port_file} within {timeout}s")
+
+
+@contextlib.contextmanager
+def _api_stub(gate, name, src):
+    """Serve the stub `src` from the gate's venv; yields (port, events), the
+    events list filled from the stub's JSON-lines log once the block exits."""
+    gate.write(f"{name}_stub.py", src)
+    port_file, log = gate.tmp / f"{name}_port", gate.tmp / f"{name}_log.jsonl"
+    for f in (port_file, log):
+        f.unlink(missing_ok=True)
+    stub = subprocess.Popen(
+        [
+            str(venv_bin(gate.venv, "python")),
+            str(gate.tmp / f"{name}_stub.py"),
+            str(port_file),
+            str(log),
+        ]
+    )
+    events: list = []
+    try:
+        yield _wait_for_port(port_file, stub), events
+    finally:
+        stub.kill()
+        stub.wait()
+        if log.exists():
+            events.extend(json.loads(line) for line in log.read_text().splitlines())
+
+
+def gate_pytest_reportportal_pool(g, args, binary):
+    print("== pytest-reportportal (one launch from a live controller) ==")
+    # The plugin starts its launch in the xdist controller and pickles its
+    # service into each worker's workerinput from pytest_configure_node.
+    # rstest starts a controller session before the pool for it (top-100 #74):
+    # one launch, every test reported into it, finished once.
+    gr = _plugin_gate(binary, args, "-reportportal", ["pytest-reportportal"])
+    for i in range(4):
+        gr.write(f"rp/test_rp{i}.py", "def test_a(): pass\ndef test_b(): pass\n")
+    with _api_stub(gr, "rp", _RP_STUB) as (port, events):
+        r = gr.run(
+            "rp",
+            "-n",
+            "2",
+            "--",
+            "--reportportal",
+            f"--rp-endpoint=http://127.0.0.1:{port}",
+            "--rp-project=p",
+            "--rp-api-key=k",
+            timeout=180,
+        )
+    starts = [e for e in events if e["m"] == "POST" and e["p"].rstrip("/").endswith("/launch")]
+    finishes = [
+        e for e in events if e["m"] == "PUT" and "/launch/" in e["p"] and e["p"].endswith("/finish")
+    ]
+    tests = [
+        e["b"]
+        for e in events
+        if e["m"] == "POST" and "/item" in e["p"] and (e["b"] or {}).get("type") == "STEP"
+    ]
+    check("reportportal: run passes at -n 2", "8 passed" in r.stdout, (r.stdout + r.stderr)[-500:])
+    check(
+        "reportportal: one launch started and finished",
+        len(starts) == 1 and len(finishes) == 1,
+        f"starts={len(starts)} finishes={len(finishes)}",
+    )
+    check(
+        "reportportal: every test in that one launch",
+        len(tests) == 8 and len({t.get("launchUuid") for t in tests}) == 1,
+        f"tests={len(tests)} launches={ {t.get('launchUuid') for t in tests} }",
+    )
+
+
+# A TestRail API stand-in (pre-6.7 list responses): runs 101+, cases 1-7.
+_TR_STUB = """
+import json, sys, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+state = {"next": 100, "closed": set()}
+lock = threading.Lock()
+
+
+class H(BaseHTTPRequestHandler):
+    def _do(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(n) or b"null") if n else None
+        ep = self.path.split("/api/v2/", 1)[-1].split("&", 1)[0]
+        parts = ep.split("/")
+        code, out = 200, {}
+        with lock:
+            if parts[0] == "add_run":
+                state["next"] += 1
+                out = {"id": state["next"]}
+            elif parts[0] == "get_tests":
+                out = [{"case_id": c} for c in range(1, 8)]
+            elif parts[0] == "add_result_for_case" and int(parts[1]) in state["closed"]:
+                code, out = 400, {"error": "run closed"}
+            elif parts[0] == "close_run":
+                state["closed"].add(int(parts[1]))
+            with open(sys.argv[2], "a") as f:
+                f.write(json.dumps({"ep": ep, "code": code, "b": body}) + "\\n")
+        raw = json.dumps(out).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    do_GET = do_POST = _do
+
+    def log_message(self, *a):
+        pass
+
+
+srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1], "w").write(str(srv.server_address[1]))
+srv.serve_forever()
+"""
+
+_TR_CASES = """
+from pytest_pytestrail import pytestrail
+
+@pytestrail.case("C1")
+def test_one(): pass
+
+@pytestrail.case("C2")
+def test_two(): pass
+
+@pytestrail.case("C3")
+def test_three(): assert False
+
+@pytestrail.case("C4")
+def test_four(): pass
+"""
+
+_TR_STEPS = """
+from pytest_pytestrail import pytestrail
+
+flow = pytestrail.steps_case("C7")
+
+@flow.step(1)
+def test_s1(): pass
+
+@flow.step(2)
+def test_s2(): pass
+
+@flow.step(3)
+def test_s3(): pass
+"""
+
+
+def gate_pytest_pytestrail_pool(g, args, binary):
+    print("== pytest-pytestrail (one TestRail run from the controller) ==")
+    # The plugin has no xdist support: each process that configures it creates
+    # a run (--tr-project-id) and closes its own (--tr-close-on-complete), and
+    # a steps case is sent from the process that ran its last step, with the
+    # steps it saw. Under the pool the controller session creates and closes
+    # the one run, and a case's steps run on one worker (top-100 #96).
+    gt = _plugin_gate(binary, args, "-pytestrail", ["pytest-pytestrail"])
+    gt.write("tr/test_cases.py", _TR_CASES)
+    gt.write("tr/test_steps.py", _TR_STEPS)
+    with _api_stub(gt, "tr", _TR_STUB) as (port, events):
+        # No -q: the plugin loads its case ids in pytest_report_header.
+        r = gt.run(
+            "tr",
+            "-n",
+            "3",
+            "--",
+            "--pytestrail",
+            "--tr-report",
+            f"--tr-url=http://127.0.0.1:{port}",
+            "--tr-email=e",
+            "--tr-password=p",
+            "--tr-project-id=9",
+            "--tr-close-on-complete",
+            timeout=180,
+        )
+    runs = [e for e in events if e["ep"].startswith("add_run/")]
+    closes = [e["ep"].split("/")[1] for e in events if e["ep"].startswith("close_run/")]
+    results = {
+        (e["ep"].split("/")[1], e["ep"].split("/")[2]): (
+            e["code"],
+            (e["b"] or {}).get("status_id"),
+            len((e["b"] or {}).get("custom_step_results") or []),
+        )
+        for e in events
+        if e["ep"].startswith("add_result_for_case/")
+    }
+    check("pytestrail: run completes at -n 3", "6 passed" in r.stdout, (r.stdout + r.stderr)[-500:])
+    check(
+        "pytestrail: one run created, closed once",
+        len(runs) == 1 and closes == ["101"],
+        f"runs={len(runs)} closes={closes}",
+    )
+    expected = {
+        ("101", "1"): (200, 1, 0),
+        ("101", "2"): (200, 1, 0),
+        ("101", "3"): (200, 5, 0),
+        ("101", "4"): (200, 1, 0),
+        ("101", "7"): (200, 1, 3),
+    }
+    check(
+        "pytestrail: every result in that run, all 3 steps",
+        results == expected,
+        f"results={results}",
+    )
 
 
 def gate_silent_master_warning(g, args, binary):

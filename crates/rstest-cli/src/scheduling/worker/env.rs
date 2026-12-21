@@ -59,6 +59,9 @@ pub struct WorkerEnv {
     /// (`rstest_worker._internal.reportreplay`): each pool worker spools its
     /// reports into this folder, replayed once after the run. None = off.
     pub report_spool: Option<PathBuf>,
+    /// The live controller's per-worker `workerinput` keys
+    /// (pytest-reportportal; `run::plugin_reports::Controller`). None = off.
+    pub controller_input: Option<PathBuf>,
 }
 
 /// [`WorkerEnv::quarantine`]: a session never counts a `--quarantine` file
@@ -90,13 +93,18 @@ pub(super) fn apply_network_env(command: &mut Command, env: &WorkerEnv) {
     }
 }
 
-/// `RSTEST_REPLAY_SPOOL`; removed when off (the fork-pool zygote does not
-/// clear [`INTERNAL_ENV`]).
+/// `RSTEST_REPLAY_SPOOL` and `RSTEST_CONTROLLER_INPUT`; removed when off (the
+/// fork-pool zygote does not clear [`INTERNAL_ENV`]).
 pub(super) fn apply_report_spool_env(command: &mut Command, env: &WorkerEnv) {
-    match &env.report_spool {
-        Some(dir) => command.env("RSTEST_REPLAY_SPOOL", dir),
-        None => command.env_remove("RSTEST_REPLAY_SPOOL"),
-    };
+    for (key, value) in [
+        ("RSTEST_REPLAY_SPOOL", &env.report_spool),
+        ("RSTEST_CONTROLLER_INPUT", &env.controller_input),
+    ] {
+        match value {
+            Some(path) => command.env(key, path),
+            None => command.env_remove(key),
+        };
+    }
 }
 
 /// `RSTEST_SHARED_FIXTURES`, one name per line; removed when there are none
@@ -139,6 +147,7 @@ pub(super) const INTERNAL_ENV: &[&str] = &[
     "RSTEST_NETWORK",
     "RSTEST_NETWORK_ALLOW",
     "RSTEST_REPLAY_SPOOL",
+    "RSTEST_CONTROLLER_INPUT",
 ];
 
 /// Credentials rstest itself consumes and test code never needs. Stripped from
@@ -338,11 +347,36 @@ pub(super) fn apply_shared_worker_env(command: &mut Command, n: usize, env: &Wor
 /// environment rules as a worker's: no internal variables, no xdist
 /// identity, no secrets (it loads the project's conftests).
 pub fn replay_command(python: &Path, spool: &Path, args: &[String]) -> Command {
+    let mut command = controller_session(python);
+    command.arg("--replay-reports").arg(spool).args(args);
+    command
+}
+
+/// The live controller (`python -m rstest_worker --controller`): started
+/// before the pool, it writes the workers' `workerinput` keys to `input`, and
+/// replays `spool` (if any) when told the run is over. Same environment as
+/// [`replay_command`].
+pub fn controller_command(
+    python: &Path,
+    input: &Path,
+    workers: usize,
+    spool: Option<&Path>,
+    args: &[String],
+) -> Command {
+    let mut command = controller_session(python);
+    command
+        .arg("--controller")
+        .arg(input)
+        .arg(workers.to_string())
+        .arg(spool.unwrap_or(Path::new("-")))
+        .args(args);
+    command
+}
+
+fn controller_session(python: &Path) -> Command {
     let mut command = Command::new(python);
     command
-        .args(["-m", "rstest_worker", "--replay-reports"])
-        .arg(spool)
-        .args(args)
+        .args(["-m", "rstest_worker"])
         .env("PYTHONPATH", worker_pythonpath())
         .env(ORCHESTRATOR_VERSION_ENV, env!("CARGO_PKG_VERSION"))
         .env_remove("PYTEST_XDIST_WORKER")

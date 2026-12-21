@@ -517,6 +517,7 @@ fn resolve_run_config(
         shared_fixtures: settings.shared_fixtures.clone().unwrap_or_default(),
         // Set in run_pipeline, once the selection settled the args.
         report_spool: None,
+        controller_input: None,
     };
 
     // Session args forward verbatim: the vendored core owns ini semantics
@@ -970,11 +971,18 @@ fn run_pipeline(
         })
         .flatten();
     cfg.worker_env.warm = warm_run.as_ref().map(|w| w.env.clone());
-    cfg.worker_env.report_spool = plugin_reports::spool_dir(
-        !passthrough && (n > 1 || single_worker_reruns),
+    let pool = !passthrough && (n > 1 || single_worker_reruns);
+    cfg.worker_env.report_spool = plugin_reports::spool_dir(pool, &scope, &args);
+    let controller = plugin_reports::Controller::start(
+        &python,
+        pool,
         &scope,
         &args,
+        n.max(1),
+        cfg.worker_env.report_spool.as_deref(),
+        sink,
     );
+    cfg.worker_env.controller_input = controller.as_ref().map(|c| c.input.clone());
     let selection = DispatchSelection {
         shuffle_seed: inc.shuffle_seed,
         shard: inc.shard,
@@ -1063,9 +1071,21 @@ fn run_pipeline(
     // Never return before the workers do: a caller (or the next --watch run)
     // may read what they write on exit.
     outcome.reap_workers();
-    if let (Ok(_), Some(spool)) = (&exitstatus, &cfg.worker_env.report_spool) {
-        let machine_stdout = matches!(mode, progress::Mode::Json | progress::Mode::Tap);
-        plugin_reports::replay(&python, spool, &outcome.run, &args, machine_stdout, sink);
+    let machine_stdout = matches!(mode, progress::Mode::Json | progress::Mode::Tap);
+    let spool = cfg.worker_env.report_spool.as_deref();
+    match controller {
+        Some(c) => c.finish(
+            spool,
+            exitstatus.is_ok(),
+            &outcome.run,
+            machine_stdout,
+            sink,
+        ),
+        None => {
+            if let (Ok(_), Some(spool)) = (&exitstatus, spool) {
+                plugin_reports::replay(&python, spool, &outcome.run, &args, machine_stdout, sink);
+            }
+        }
     }
     // A status an rstest gate raised (coverage, leaks, durations, doctor) is
     // rstest's own and stays; the plugin only rewrites the session's.

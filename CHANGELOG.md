@@ -33,6 +33,23 @@ between 0.x releases and are listed here.
   The warning that these flags produce no usable report under the pool is
   gone. See
   [Report plugins under the pool](docs/guides/plugins.md#report-plugins-under-the-pool).
+- **pytest-reportportal reports the pool run into one launch.** The plugin
+  starts its launch on the xdist controller and hands it to workers from
+  `pytest_configure_node`, so at `-n ≥ 2` every worker stopped with
+  `KeyError: 'py_test_service'`. With `--reportportal`, rstest now starts a
+  controller session before the pool: it starts the launch, gives each
+  worker the plugin's `workerinput` keys, and finishes the launch after the
+  run. See
+  [Live controller: pytest-reportportal](docs/guides/plugins.md#live-controller-pytest-reportportal).
+- **pytest-pytestrail reports the pool run into one TestRail run.** The
+  plugin has no xdist support, so at `-n ≥ 2` each worker created its own
+  run (`--tr-project-id`), closed its run while others still reported
+  (`--tr-close-on-complete`), and a steps case was sent with only the steps
+  its last worker ran. With `--pytestrail` (or ini `pytestrail = true`),
+  rstest's controller session now creates the run and closes it after the
+  run, workers report into it, and every step of a steps case runs on one
+  worker, in order. See
+  [pytest-pytestrail](docs/guides/plugins.md#pytest-pytestrail).
 
 ### Fixes
 

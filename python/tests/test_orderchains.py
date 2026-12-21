@@ -153,3 +153,23 @@ def test_e(): pass
         "test_order_m.py::test_b": "test_order_m.py::test_a",
         "test_order_m.py::test_e": "test_order_m.py::test_c",
     }
+
+
+def test_pytestrail_steps_of_one_case_form_one_chain(monkeypatch):
+    """pytest-pytestrail reports a steps case once its last step's report
+    arrives, from the reports it holds in memory: every step must run in the
+    one process, in the step order its modifyitems sorted."""
+    for name in ("pytest_order", "pytest_ordering", "pytest_dependency"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+
+    def item(case_id=None, step=None):
+        it = types.SimpleNamespace()
+        if case_id is not None:
+            it.pytestrail_case = types.SimpleNamespace(case_id=case_id, step=step)
+        return it
+
+    items = [item(7, 1), item(1), item(7, 2), item(), item(8, 1), item(7, 3), item(8, 2)]
+    monkeypatch.delitem(sys.modules, "pytest_pytestrail", raising=False)
+    assert depchains.chains(items, None) == {}
+    monkeypatch.setitem(sys.modules, "pytest_pytestrail", types.ModuleType("pytest_pytestrail"))
+    assert depchains.chains(items, None) == {"0": 0, "2": 0, "5": 0, "4": 4, "6": 4}

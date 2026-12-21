@@ -100,7 +100,7 @@ plugin's category, not yet runtime-verified.
 | 71 | pytest-regressions | 1.0M | ✅ Works | i | Data-file regression asserts are parallel-safe; `--force-regen` runs in one process automatically (no same-file write races, snapshot class #49). |
 | 72 | pytest-deadfixtures | 1.0M | ✅ Works | V | `--dead-fixtures` is a whole-suite static scan; rstest runs it in one process with pytest's own output automatically (e2e gate). |
 | 73 | pytest-cases | 1.0M | ➖ N/A | i | Case collection/parametrization at collection time; no parallel hazard. |
-| 74 | pytest-reportportal | 1.0M | ⚠️ Caveat | i | Streams to a ReportPortal launch per worker; use one launch id (config) or `-n 0` to avoid N launches. |
+| 74 | pytest-reportportal | 1.0M | ✅ Works | V | One launch for the run: rstest starts a controller session before the pool for `--reportportal` ([live controller](../guides/plugins.md#live-controller-pytest-reportportal)). |
 | 75 | pytest-ansible | 983K | ✅ Works | i | Per-test ansible host/inventory fixtures. |
 | 76 | pytest-find-dependencies | 983K | ✅ Works | i | `--find-dependencies` reorders the whole suite to detect inter-test coupling; rstest runs it in one process with pytest's own output automatically. |
 | 77 | pytest-watch | 946K | 🟦 Native | i | External rerun wrapper (`ptw`); rstest has native watch. |
@@ -122,7 +122,7 @@ plugin's category, not yet runtime-verified.
 | 93 | pytest-lazy-fixture | 608K | ➖ N/A | i | Legacy `lazy_fixture` (superseded by pytest-lazy-fixtures #53); value-level, no parallel hazard. |
 | 94 | pylint-pytest | 601K | ➖ N/A | i | A **pylint** plugin (lints pytest code), not a pytest runtime plugin, never loaded by the test session. |
 | 95 | pytest-examples | 595K | ✅ Works | i | Code-example / docstring testing. Corpus-loaded only at `-n 0` (pydantic), so no parallel evidence yet. |
-| 96 | pytest-pytestrail | 566K | ⚠️ Caveat | i | TestRail reporter; per-worker case results, or `-n 0` for one run submission. |
+| 96 | pytest-pytestrail | 566K | ✅ Works | V | One TestRail run for the pool run, created and closed by rstest's controller session; a steps case runs on one worker ([pytest-pytestrail](../guides/plugins.md#pytest-pytestrail)). |
 | 97 | pytest-mypy | 557K | ✅ Works | V | **Dead controller path closed.** Its worker branch reads `workerinput["mypy_config_stash_serialized"]`, a key only its xdist controller sets, so merely installing it `KeyError`'d every `-n ≥ 2` run. rstest now seeds a unique per-worker mypy results-cache path; mypy runs lazily per worker (`MypyResults.from_session`), so type errors surface identically at `-n auto` and `-n 0` (e2e gate). |
 | 98 | pytest-csv | 552K | ✅ Works | V | `--csv` at `-n ≥ 2`: one CSV with every test, written once after the workers exit (e2e gate). |
 | 99 | pytest-subprocess | 515K | ✅ Works | i | Per-test `fake_process` fixture; isolated per test. |
@@ -154,10 +154,10 @@ and owns the terminal and dispatch for the third.
 
 ## Summary by verdict (ranks 51–100)
 
-- **✅ Works, 31:** reportlog, md, nunit, azurepipelines, csv, vcr, flakefinder, datadir, testinfra, flask, deadfixtures, freezegun, freezer, find-dependencies, alembic, opentelemetry, qt, describe, sftpserver, regressions, ansible, anyio, race, doctestplus, mpl, variables, pylint, examples, mypy, subprocess, flake8.
+- **✅ Works, 33:** reportlog, md, nunit, azurepipelines, reportportal, pytestrail, csv, vcr, flakefinder, datadir, testinfra, flask, deadfixtures, freezegun, freezer, find-dependencies, alembic, opentelemetry, qt, describe, sftpserver, regressions, ansible, anyio, race, doctestplus, mpl, variables, pylint, examples, mypy, subprocess, flake8.
 - **🟦 Native, 4:** watcher, test-groups, watch, picked (rstest ships watch / sharding / changed-selection).
 - **🔶 `-n 0`, 3:** profiling, harvest, pretty.
-- **⚠️ Caveat, 5:** docker, celery, docker-tools, reportportal, pytestrail.
+- **⚠️ Caveat, 3:** docker, celery, docker-tools.
 - **➖ N/A, 7:** lazy-fixtures, cases, assume, cache, clarity, lazy-fixture, pylint-pytest.
 
 The fault line is the same as in the top 50: a plugin that reads

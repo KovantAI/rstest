@@ -3,10 +3,12 @@ receive; one replay session feeds it to report plugins after the run."""
 
 from __future__ import annotations
 
+import base64
 import json
 import sys
 import uuid
 import warnings
+from typing import ClassVar
 
 import pytest
 from rstest_worker._internal import reportreplay
@@ -187,3 +189,92 @@ def test_workers_spool_only_in_a_pool_with_a_report_plugin_loaded(monkeypatch, t
     registered.clear()
     reportreplay.maybe_register(Config)
     assert registered == []  # Azure Pipelines run without the plugin
+
+
+def _rp_plugin(started):
+    """Stands in for pytest-reportportal: its configure_node pickles the
+    controller's service into the node's workerinput."""
+    import pickle
+    import types
+
+    def pytest_configure_node(node):
+        started.append(node.gateway.id)
+        node.workerinput["py_test_service"] = pickle.dumps({"launch": "L1"})
+
+    mod = types.SimpleNamespace(
+        __name__="pytest_reportportal.plugin", pytest_configure_node=pytest_configure_node
+    )
+    other = types.SimpleNamespace(
+        __name__="pytest_randomly",
+        pytest_configure_node=lambda node: started.append("randomly"),
+    )
+
+    class Config:
+        class pluginmanager:
+            get_plugins = staticmethod(lambda: [mod, other])
+
+    return Config
+
+
+def test_controller_hands_each_worker_its_configure_node_keys(tmp_path, monkeypatch):
+    import os
+    import pickle
+
+    started: list[str] = []
+    config = _rp_plugin(started)
+    out = tmp_path / "workerinput.json"
+    ready_r, ready_w = os.pipe()
+    cmd_r, cmd_w = os.pipe()
+    os.write(cmd_w, b"replay\n")
+    controller = reportreplay.Controller(str(out), 2, ready_w, cmd_r)
+    assert controller.serve(config) is True
+    assert os.read(ready_r, 64) == reportreplay.READY
+    # Only the controller plugin's hook, once per planned worker.
+    assert started == ["gw0", "gw1"]
+
+    class Worker:
+        workerinput: ClassVar[dict] = {"workerid": "gw1"}
+
+    monkeypatch.setenv(reportreplay.CONTROLLER_ENV, str(out))
+    reportreplay.load_controller_input(Worker, "gw1")
+    assert pickle.loads(Worker.workerinput["py_test_service"]) == {"launch": "L1"}
+    # A worker past the planned count still gets the launch.
+    Worker.workerinput = {}
+    reportreplay.load_controller_input(Worker, "gw7")
+    assert "py_test_service" in Worker.workerinput
+
+    # EOF on the command fd: the run ended with nothing to replay.
+    _, ready_w = os.pipe()
+    cmd_r, cmd_w = os.pipe()
+    os.close(cmd_w)
+    assert reportreplay.Controller(str(out), 1, ready_w, cmd_r).serve(config) is False
+
+
+def test_workers_leave_controller_plugins_configure_node_alone(monkeypatch):
+    import types
+
+    rp = types.ModuleType("pytest_reportportal.plugin")
+    monkeypatch.delenv(reportreplay.CONTROLLER_ENV, raising=False)
+    assert not reportreplay.controller_owns(rp)
+    monkeypatch.setenv(reportreplay.CONTROLLER_ENV, "/x/workerinput.json")
+    assert reportreplay.controller_owns(rp)
+    assert not reportreplay.controller_owns(types.ModuleType("pytest_randomly"))
+
+
+def test_controller_hands_every_worker_the_pytestrail_run(tmp_path):
+    import os
+    import pickle
+    import types
+
+    config = _rp_plugin([])
+    config._pytestrail = types.SimpleNamespace(_config=types.SimpleNamespace(test_run=101))
+    out = tmp_path / "workerinput.json"
+    _, ready_w = os.pipe()
+    cmd_r, cmd_w = os.pipe()
+    os.close(cmd_w)
+    reportreplay.Controller(str(out), 2, ready_w, cmd_r).serve(config)
+    per_worker = json.loads(out.read_text())
+    runs = {
+        w: pickle.loads(base64.b64decode(k["pytestrail_test_run"])) for w, k in per_worker.items()
+    }
+    assert runs == {"gw0": 101, "gw1": 101}

@@ -70,6 +70,12 @@ def main() -> None:
         from rstest_worker._internal import reportreplay
 
         sys.exit(reportreplay.main(sys.argv[2:]))
+    # Around a pool run: the live controller (pytest-reportportal), which
+    # also replays the spool when there is one.
+    if len(sys.argv) > 1 and sys.argv[1] == "--controller":
+        from rstest_worker._internal import reportreplay
+
+        sys.exit(reportreplay.controller_main(sys.argv[2:]))
     cmd_arg, evt_arg = int(sys.argv[1]), int(sys.argv[2])
     if os.name == "nt":
         # The orchestrator passes HANDLE values on Windows; convert to
