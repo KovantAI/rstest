@@ -13,6 +13,13 @@ between 0.x releases and are listed here.
   `--output bar`, its parallel equivalent (the default on a live terminal).
   See [pytest-sugar](docs/guides/plugins.md).
 
+- **Auto-lazy judges the files this run selects, not the whole cache.** One
+  `-m` run of an expensive opt-in tier cached a long-pole file, and every
+  later default run kept full collection over a file it never ran. rstest
+  now records, per set of run args, which files reported tests
+  (`.rstest_cache/selected_files.json`) and the automatic collection choice
+  weighs only those. A selection seen for the first time is judged on the
+  whole cache, as before. See [Lazy collection](docs/concepts/lazy-collection.md).
 - **A failed subtest's traceback header names the subtest.** The failures
   section printed the bare nodeid for both the subtest and its parent, so two
   identical `--- FAILED t.py::test_x ---` headers appeared. The subtest's now

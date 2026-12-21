@@ -278,6 +278,7 @@ fn docs_name_every_persisted_cache_file() {
         crate::scheduling::durations::WALL_FILE,
         crate::scheduling::durations::COLLECT_FILE,
         crate::scheduling::durations::MODE_WALL_FILE,
+        crate::scheduling::durations::SELECTED_FILES_FILE,
         crate::reporting::flakes::FILE,
         crate::reporting::history::FILE,
         crate::reporting::fixture_uses::FILE,
