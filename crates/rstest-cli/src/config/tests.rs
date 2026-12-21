@@ -78,6 +78,20 @@ fn settings_shared_fixtures() {
     let s = rstest_settings(&d, &mut err);
     assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
     assert_eq!(s.shared_fixtures.unwrap(), ["docker_services", "broker"]);
+    // `@docker` is a set the worker expands; any other `@` name is a typo.
+    std::fs::write(
+        d.join("pyproject.toml"),
+        "[tool.rstest]\nshared-fixtures = [\"@docker\", \"@celery\", \"broker\"]\n",
+    )
+    .unwrap();
+    let mut err = Vec::new();
+    let s = rstest_settings(&d, &mut err);
+    assert_eq!(s.shared_fixtures.unwrap(), ["@docker", "broker"]);
+    let err = String::from_utf8_lossy(&err);
+    assert!(
+        err.contains("entry \"@celery\"") && !err.contains("entry \"@docker\""),
+        "{err}"
+    );
     std::fs::write(
         d.join("pyproject.toml"),
         "[tool.rstest]\nshared-fixtures = \"docker_services\"\n",

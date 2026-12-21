@@ -8,6 +8,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from rstest_worker._internal import shared
@@ -51,6 +52,20 @@ def stack():
 
 
 @pytest.fixture(scope="session")
+def containers(request):
+    # pytest-docker-tools' shape: no yield, teardown through addfinalizer.
+    request.addfinalizer(lambda: log("container removed"))
+    time.sleep(0.3)
+    return {"pid": os.getpid()}
+
+
+@pytest.fixture(scope="session")
+def half_built(request):
+    request.addfinalizer(lambda: log("half removed"))
+    raise RuntimeError("container never got ready")
+
+
+@pytest.fixture(scope="session")
 def broken():
     raise RuntimeError("compose up failed")
 
@@ -84,6 +99,16 @@ def test_uses_stack(stack):
     log("test done")
 
 
+def test_containers(containers):
+    log(f"test {containers['pid']}")
+    time.sleep(float(os.environ["HOLD"]))
+    log("test done")
+
+
+def test_half_built(half_built):
+    pass
+
+
 def test_broken(broken):
     pass
 
@@ -111,7 +136,7 @@ from rstest_worker._internal.shared import SharedFixtures
 
 root, worker, *args = sys.argv[1:]
 time.sleep(float(os.environ["DELAY"]))
-names = {"stack", "broken", "no_docker", "unpicklable", "narrow"}
+names = {"stack", "containers", "half_built", "broken", "no_docker", "unpicklable", "narrow"}
 plugin = SharedFixtures(names, Path(root), worker)
 sys.exit(runner_pytest._pytest_main([*args, "-p", "no:cacheprovider", "-rA"], plugins=[plugin]))
 """
@@ -161,6 +186,24 @@ def test_one_setup_one_teardown_after_every_worker(tmp_path):
     assert events.index(("gw0", "session over")) < events.index(("gw1", "test done")), events
     homes = list((tmp_path / "shared").glob("stack-*"))
     assert len(homes) == 1 and not (homes[0] / "value").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="fcntl locks; msvcrt path untested here")
+def test_owner_finalizers_wait_for_every_worker(tmp_path):
+    # pytest would run the owner's addfinalizer callbacks at its own session
+    # end, removing the container while gw1 still uses it.
+    outs, events = _run_workers(tmp_path, [0.0, 1.0], "test_containers", stagger=0.1)
+    assert all("1 passed" in out for out in outs), outs
+    assert [m for _, m in events].count("container removed") == 1, events
+    assert events[-1] == ("gw0", "container removed"), events
+    assert events.index(("gw1", "test done")) < events.index(("gw0", "container removed"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="fcntl locks; msvcrt path untested here")
+def test_failed_setup_runs_its_finalizers(tmp_path):
+    outs, events = _run_workers(tmp_path, [0.0], "test_half_built")
+    assert "1 error" in outs[0]
+    assert ("gw0", "half removed") in events
 
 
 @pytest.mark.skipif(os.name == "nt", reason="fcntl locks; msvcrt path untested here")
@@ -274,6 +317,14 @@ def test_unshareable_fixtures_fail(tmp_path, fixturedef, problem):
         plugin.pytest_fixture_setup(fixturedef, None)
 
 
+@pytest.mark.parametrize("name", ["celery_session_app", "celery_session_worker"])
+def test_celery_session_fixtures_cannot_be_shared(tmp_path, name):
+    # The worker thread consumes only in the process that started it.
+    plugin = shared.SharedFixtures({name}, tmp_path, "gw0")
+    with pytest.raises(pytest.fail.Exception, match="nobody consumes"):
+        plugin.pytest_fixture_setup(_Def(lambda: None, argname=name), None)
+
+
 def test_django_db_setup_cannot_be_shared(tmp_path):
     # Its effect is process-local: create_test_db points only the setting-up
     # worker's connection at the test DB. Shared, every other worker would get
@@ -298,3 +349,50 @@ def test_only_listed_fixtures_are_wrapped_and_only_once(tmp_path):
     assert wrapped._rstest_shared
     plugin.pytest_fixture_setup(listed, None)
     assert listed.func is wrapped
+
+
+def _docker_tools_def(argname, scope="session"):
+    # pytest-docker-tools 3.1's builder: an exec'd `container` that calls the
+    # factory as `_container`, with `__module__` "builtins".
+    def factory(request):
+        return 1
+
+    factory.__module__ = "pytest_docker_tools.factories.container"
+    namespace = {"_container": factory}
+    exec("def container(request, docker_client):\n    return _container(request)", namespace)
+    namespace["container"].__module__ = "builtins"
+    fixturedef = _Def(namespace["container"], argname=argname)
+    fixturedef.scope = scope
+    return fixturedef
+
+
+def test_docker_set_wraps_session_docker_fixtures_only(tmp_path):
+    plugin = shared.SharedFixtures({"@docker"}, tmp_path, "gw0")
+    stack = _Def(lambda: 1, argname="docker_services")
+    redis = _docker_tools_def("redis")
+    per_test = _docker_tools_def("per_test", scope="function")
+    other = _Def(lambda: 1, argname="other")
+    funcs = [d.func for d in (per_test, other)]
+    for d in (stack, redis, per_test, other):
+        plugin.pytest_fixture_setup(d, None)
+    assert stack.func._rstest_shared and redis.func._rstest_shared
+    # A function-scoped container stays per test, without failing it.
+    assert [per_test.func, other.func] == funcs
+
+
+class _DockerClient:
+    def __init__(self):
+        self.session = lambda: None  # a live HTTP session: never pickles
+
+
+class _Container:
+    def __init__(self, client):
+        self.client, self.name = client, "redis"
+
+
+def test_docker_client_crosses_as_the_loading_workers_own(monkeypatch):
+    # Only `docker.DockerClient` is read: a namespace stands in for the module.
+    monkeypatch.setitem(sys.modules, "docker", SimpleNamespace(DockerClient=_DockerClient))
+    mine = _DockerClient()
+    value = shared._loads(shared._dumps(_Container(_DockerClient())), {"docker_client": mine})
+    assert value.name == "redis" and value.client is mine

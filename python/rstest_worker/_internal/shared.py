@@ -20,6 +20,12 @@ Per fixture, in `<scratch>/shared-<run uid>/<name>-<hash of its baseid>/`:
 An `@pytest.mark.isolated` test runs in a forked child; a shared fixture it is
 the first to need is set up there as a plain session fixture, like any other
 session fixture first used by an isolated test.
+
+`@docker` in the list names a set: pytest-docker's `docker_services` and every
+session-scoped pytest-docker-tools fixture (`image`, `build`, `fetch`, and
+`container`/`network`/`volume` made with `scope="session"`). Their values hold
+a `DockerClient`, which does not pickle: it goes over as a reference, and each
+worker loads it as its own `docker_client`.
 """
 
 from __future__ import annotations
@@ -28,8 +34,10 @@ import atexit
 import contextlib
 import hashlib
 import inspect
+import io
 import os
 import pickle
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -38,6 +46,7 @@ import pytest
 
 ENV = "RSTEST_SHARED_FIXTURES"
 _POLL = 0.1
+DOCKER = "@docker"
 
 # Known fixtures whose work is a side effect in the process that runs them, so
 # the shared value carries nothing the other workers need.
@@ -48,7 +57,71 @@ _PROCESS_LOCAL = {
         "run its tests against the real database. Remove it from shared-fixtures; "
         "pytest-django already gives each worker its own test database"
     ),
+    **dict.fromkeys(
+        ("celery_session_app", "celery_session_worker"),
+        (
+            "can't be shared: celery's test app and its worker thread live in the "
+            "worker that sets them up, so every other worker would send tasks nobody "
+            "consumes. Leave them per worker; to share a broker, list a session "
+            "fixture that starts it and returns its URL"
+        ),
+    ),
 }
+
+
+def _docker_fixture(fixturedef: Any) -> bool:
+    """Whether `@docker` names this fixture: pytest-docker's stack, or one made
+    by a pytest-docker-tools factory. A factory's generated function calls the
+    factory as `_<its name>` (its `__module__` reads `builtins`: the template
+    assigns the builtin `callable`'s)."""
+    if fixturedef.argname == "docker_services":
+        return True
+    func = fixturedef.func
+    factory = getattr(func, "__globals__", {}).get(f"_{getattr(func, '__name__', '')}", func)
+    return getattr(factory, "__module__", "").startswith("pytest_docker_tools.factories.")
+
+
+def _dumps(value: Any) -> bytes:
+    """`pickle.dumps`, with any `DockerClient` (a live HTTP session) sent as a
+    reference for the loading worker to fill with its own."""
+    docker = sys.modules.get("docker")
+    buf = io.BytesIO()
+    pickler = pickle.Pickler(buf)
+    if docker is not None:
+        client = docker.DockerClient
+        pickler.persistent_id = lambda obj: "docker_client" if isinstance(obj, client) else None  # ty: ignore[invalid-assignment]
+    pickler.dump(value)
+    return buf.getvalue()
+
+
+def _loads(blob: bytes, kwargs: dict[str, Any]) -> Any:
+    def local(pid: str) -> Any:
+        if pid != "docker_client":
+            raise pickle.UnpicklingError(f"unknown shared reference {pid!r}")
+        if "docker_client" not in kwargs:  # the plugins loaded docker in the owner
+            kwargs["docker_client"] = sys.modules["docker"].from_env()
+        return kwargs["docker_client"]
+
+    unpickler = pickle.Unpickler(io.BytesIO(blob))
+    unpickler.persistent_load = local  # ty: ignore[invalid-assignment]
+    return unpickler.load()
+
+
+class _Request:
+    """The owner's `request`, keeping `addfinalizer` callbacks for the shared
+    teardown: pytest would run them at the owner's session end, while other
+    workers may still use the value (pytest-docker-tools removes its
+    containers this way)."""
+
+    def __init__(self, request: Any, finalizers: list[Any]) -> None:
+        self._request = request
+        self._finalizers = finalizers
+
+    def addfinalizer(self, finalizer: Any) -> None:
+        self._finalizers.append(finalizer)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._request, name)
 
 
 def _lock(fd: int, block: bool = True) -> bool:
@@ -134,32 +207,37 @@ def _outcome(exc: BaseException) -> str | None:
     return None
 
 
-def _teardown(func: Any, it: Any) -> None:
-    if it is not None:
-        from _pytest.fixtures import _teardown_yield_fixture
+def _teardown(func: Any, it: Any, finalizers: tuple[Any, ...] = ()) -> None:
+    """The generator's teardown, then `finalizers` last-in first-out, as pytest
+    runs them; every one runs even if an earlier one raises."""
+    with contextlib.ExitStack() as stack:
+        for finalizer in finalizers:
+            stack.callback(finalizer)
+        if it is not None:
+            from _pytest.fixtures import _teardown_yield_fixture
 
-        _teardown_yield_fixture(func, it)
+            stack.callback(_teardown_yield_fixture, func, it)
 
 
-def _retire(home: Path, func: Any, it: Any) -> bool:
+def _retire(home: Path, func: Any, it: Any, finalizers: tuple[Any, ...] = ()) -> bool:
     """Tear the fixture down unless a worker still uses it; False if one
     does. Under the mutex, so a late worker either joins before this or sets
     up afresh after it."""
     if not home.is_dir():  # the run's scratch directory is already gone
-        _teardown(func, it)
+        _teardown(func, it, finalizers)
         return True
     with _mutex(home / "lock"):
         if _live_users(home / "users"):
             return False
         (home / "value").unlink(missing_ok=True)
-        _teardown(func, it)
+        _teardown(func, it, finalizers)
         return True
 
 
-def _retire_when_free(home: Path, func: Any, it: Any) -> None:
+def _retire_when_free(home: Path, func: Any, it: Any, finalizers: tuple[Any, ...]) -> None:
     """At worker exit: by then the orchestrator has ended every session, so
     the users are letting go (a dead one's lock is already released)."""
-    while not _retire(home, func, it):
+    while not _retire(home, func, it, finalizers):
         time.sleep(_POLL)
 
 
@@ -182,15 +260,18 @@ def shared_fixture(func: Any, name: str, home: Path, worker: str, pid: int) -> A
         lock, value_file, users = home / "lock", home / "value", home / "users"
         it = None
         user_fd = None
+        finalizers: list[Any] = []
         with _mutex(lock):
             if value_file.exists():
-                ok, value, owner = pickle.loads(value_file.read_bytes())
+                ok, value, owner = _loads(value_file.read_bytes(), kwargs)
                 if ok:
                     users.mkdir(exist_ok=True)
                     user_path = users / f"{worker}-{os.getpid()}"
                     user_fd = _open_locked(user_path)
             else:
                 owner = worker
+                if "request" in kwargs:
+                    kwargs = {**kwargs, "request": _Request(kwargs["request"], finalizers)}
                 try:
                     if is_gen:
                         it = func(**kwargs)
@@ -203,16 +284,19 @@ def shared_fixture(func: Any, name: str, home: Path, worker: str, pid: int) -> A
                 except BaseException as exc:
                     error = (_outcome(exc), f"{type(exc).__name__}: {exc}")
                     _publish(value_file, pickle.dumps((False, error, worker)))
+                    # What setup made before failing (a created container).
+                    with contextlib.suppress(Exception):
+                        _teardown(func, None, tuple(finalizers))
                     raise
                 try:
-                    blob = pickle.dumps((True, value, worker))
+                    blob = _dumps((True, value, worker))
                 except Exception as exc:
                     msg = (
                         f"shared fixture {name!r} returned a value pickle cannot "
                         f"serialize, so it cannot be shared across workers: {exc}"
                     )
                     _publish(value_file, pickle.dumps((False, (None, msg), worker)))
-                    _teardown(func, it)
+                    _teardown(func, it, tuple(finalizers))
                     pytest.fail(msg, pytrace=False)
                 _publish(value_file, blob)
                 ok = True
@@ -240,8 +324,8 @@ def shared_fixture(func: Any, name: str, home: Path, worker: str, pid: int) -> A
             # waiting here would keep this session from ending, and the serial
             # phase waits for every other session to end first, while its
             # worker may be one of the users.
-            if not _retire(home, func, it):
-                atexit.register(_retire_when_free, home, func, it)
+            if not _retire(home, func, it, tuple(finalizers)):
+                atexit.register(_retire_when_free, home, func, it, tuple(finalizers))
 
     shared._rstest_shared = True  # ty: ignore[unresolved-attribute]
     return shared
@@ -253,6 +337,7 @@ class SharedFixtures:
 
     def __init__(self, names: set[str], root: Path, worker: str) -> None:
         self._names = names
+        self._docker = DOCKER in names
         self._root = root
         self._worker = worker
         self._pid = os.getpid()
@@ -269,7 +354,17 @@ class SharedFixtures:
     @pytest.hookimpl(tryfirst=True)
     def pytest_fixture_setup(self, fixturedef, request):
         name = fixturedef.argname
-        if name not in self._names or getattr(fixturedef.func, "_rstest_shared", False):
+        if getattr(fixturedef.func, "_rstest_shared", False):
+            return None
+        # A set member that can't be shared stays per worker, silently: the
+        # set names it by kind, not because this suite asked for it.
+        in_set = (
+            self._docker
+            and _docker_fixture(fixturedef)
+            and fixturedef.scope == "session"
+            and fixturedef.params is None
+        )
+        if name not in self._names and not in_set:
             return None
         problem = None
         if name in _PROCESS_LOCAL:

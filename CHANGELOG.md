@@ -5,7 +5,23 @@ between 0.x releases and are listed here.
 
 ## Unreleased
 
+### Features
+
+- **`shared-fixtures = ["@docker"]`: one Docker stack per run.** The `@docker`
+  set shares pytest-docker's `docker_services` and every session-scoped
+  pytest-docker-tools fixture, without listing names. pytest-docker-tools
+  values hold a Docker client, which does not pickle: each worker now gets the
+  value bound to its own client. See
+  [Share one session fixture](docs/guides/parallel-safety.md#share-one-session-fixture-across-workers).
+
 ### Fixes
+
+- **A shared fixture's `request.addfinalizer` teardown waits for every
+  worker.** It ran when the worker that set the fixture up ended its session,
+  so a shared pytest-docker-tools container was removed while other workers
+  still used it. It now runs with the shared teardown. celery's
+  `celery_session_app` and `celery_session_worker` are refused in
+  `shared-fixtures`, since their worker thread runs only in one process.
 
 - **`--force-sugar` under the pool now says why nothing paints.** At
   `-n ≥ 2` pytest-sugar runs in workers whose stdout is not the terminal, so

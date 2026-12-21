@@ -1415,6 +1415,124 @@ def gate_pytest_durations(g, args, binary):
     check("durations: coexists under the pool", "2 passed" in r.stdout, r.stdout[-300:])
 
 
+_DOCKER_CONFTEST = """
+import os
+from pytest_docker_tools import container
+
+web = container(image="nginx:alpine", scope="session", ports={"80/tcp": None})
+
+
+def record(kind, ident):
+    with open(os.environ["DOCKER_GATE_LOG"], "a") as f:
+        f.write(f"{os.environ['PYTEST_XDIST_WORKER']} {kind} {ident}\\n")
+"""
+
+_DOCKER_TESTS = """
+import time
+import urllib.request
+
+import pytest
+from conftest import record
+
+HOLDS = [0.2, 0.5, 1.0, 2.5]
+
+
+@pytest.mark.parametrize("hold", HOLDS)
+def test_tools(web, hold):
+    time.sleep(hold)
+    web.reload()  # through this worker's own client; NotFound if removed early
+    assert web.status == "running"
+    port = web.ports["80/tcp"][0]
+    assert urllib.request.urlopen(f"http://127.0.0.1:{port}").status == 200
+    record("tools", web.id)
+
+
+@pytest.mark.parametrize("hold", HOLDS)
+def test_compose(docker_services, hold):
+    time.sleep(hold)
+    port = docker_services.port_for("web", 80)
+    assert urllib.request.urlopen(f"http://127.0.0.1:{port}").status == 200
+    record("compose", docker_services._docker_compose._compose_project_name)
+"""
+
+
+def _docker_running():
+    if WINDOWS or shutil.which("docker") is None:
+        return False
+    r = subprocess.run(["docker", "info"], capture_output=True)
+    return r.returncode == 0
+
+
+def gate_shared_fixtures_docker(g, args, binary):
+    print("== shared-fixtures @docker (pytest-docker, pytest-docker-tools) ==")
+    # `shared-fixtures = ["@docker"]` sets one stack up for the whole run: one
+    # docker-tools container and one compose project seen by both workers, and
+    # none left after. Before: docker-tools values did not pickle (the Docker
+    # client), and its addfinalizer teardown ran when the owner's session
+    # ended, under the other worker.
+    if not _services_enabled():
+        print("  skip: set RSTEST_GATE_SERVICES=1 to run (needs a Docker daemon)")
+        return
+    # Asked for (the plugin-services CI job): no daemon is a failure, not a
+    # skip, so the gate cannot go green without running.
+    running = _docker_running()
+    check("docker: daemon available (Linux containers)", running)
+    if not running:
+        return
+    gd = _plugin_gate(binary, args, "-docker", ["pytest-docker", "pytest-docker-tools"])
+    gd.write("dk/pyproject.toml", '[tool.rstest]\nshared-fixtures = ["@docker"]\n')
+    gd.write(
+        "dk/tests/docker-compose.yml",
+        'services:\n  web:\n    image: nginx:alpine\n    ports: ["80"]\n',
+    )
+    gd.write("dk/tests/conftest.py", _DOCKER_CONFTEST)
+    gd.write("dk/tests/test_stack.py", _DOCKER_TESTS)
+    log = gd.tmp / "dk" / "log"
+
+    def run():
+        log.unlink(missing_ok=True)
+        r = gd.run(
+            "tests",
+            "-n",
+            "2",
+            cwd=gd.tmp / "dk",
+            env_extra={"DOCKER_GATE_LOG": str(log)},
+            timeout=300,
+        )
+        rows = [line.split() for line in log.read_text().splitlines()] if log.exists() else []
+        seen = {kind: {v for _, k, v in rows if k == kind} for kind in ("tools", "compose")}
+        workers = {kind: {w for w, k, _ in rows if k == kind} for kind in ("tools", "compose")}
+        return r, seen, workers
+
+    r, seen, workers = run()
+    check(
+        "docker: 8 passed at -n 2 with @docker",
+        "8 passed" in r.stdout,
+        r.stdout[-600:] + r.stderr[-600:],
+    )
+    for kind in ("tools", "compose"):
+        check(
+            f"docker: one {kind} stack shared by both workers",
+            len(seen[kind]) == 1 and len(workers[kind]) == 2,
+            f"{seen[kind]} on {workers[kind]}",
+        )
+    left = subprocess.run(
+        ["docker", "ps", "-aq", "--no-trunc", "--filter", "ancestor=nginx:alpine"],
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    check("docker: shared container removed after the run", not (seen["tools"] & set(left)), left)
+
+    # Control: without the set each worker starts its own.
+    gd.write("dk/pyproject.toml", "[tool.rstest]\n")
+    r, seen, workers = run()
+    check(
+        "docker: without @docker, one stack per worker",
+        "8 passed" in r.stdout and len(seen["tools"]) == 2 and len(seen["compose"]) == 2,
+        f"{seen} {r.stdout[-300:]}",
+    )
+
+
 def gate_pytest_custom_exit_code(g, args, binary):
     print("== pytest-custom-exit-code (rstest owns the exit status) ==")
     # rstest computes the process exit status from merged results, so the plugin's
