@@ -217,7 +217,11 @@ if not _dst.exists():
 """
 # pytest 9.1 non-Collection-parametrize deprecation vs `filterwarnings = error`
 # (see click); ignore that one warning on both runs to keep parity.
-args = ["-W", "ignore::pytest.PytestRemovedIn10Warning"]
+# --hypothesis-seed: test_tz_prop's test_gettz_returns_local fails on some
+# random draws under either runner (~1 in 4 runs): 1901-12-13 past its
+# NEGATIVE_EPOCHALYPSE bound ('LMT' vs 'EST', upstream GH #590 TODO), or the
+# 2008-11-02 DST fold. A fixed seed makes both runs draw the same examples.
+args = ["-W", "ignore::pytest.PytestRemovedIn10Warning", "--hypothesis-seed=0"]
 # The shallow, tagless clone makes setuptools_scm version the checkout 0.1.devN,
 # so a later step's `python-dateutil>=2.7` (freezegun) swaps the editable install
 # for PyPI's newest (3.0.0 warns on `dateutil.zoneinfo` import -> collection

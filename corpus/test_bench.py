@@ -604,6 +604,9 @@ def test_each_runner_gets_a_private_tmpdir_wiped_after(tmp_path, monkeypatch):
         assert env is not None
         tmp = Path(env["TMPDIR"])
         seen.append(tmp)
+        # A Hypothesis failure saved in the checkout's .hypothesis replayed in
+        # every later run (dateutil): the database is per-invocation too.
+        assert Path(env["HYPOTHESIS_STORAGE_DIRECTORY"]).parent == tmp
         (tmp / "pytest-of-u" / "my_dir").mkdir(parents=True)
         os.chmod(tmp / "pytest-of-u" / "my_dir", 0)
         snap = env.get("RSTEST_RECORD") or argv[argv.index("--report-json") + 1]

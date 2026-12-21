@@ -91,9 +91,15 @@ def _private_tmp(env):
     pytest and rstest alike (2026-11-02: flask, click, jinja2). Made under
     /tmp, shorter than macOS's /var/folders/.../T: AF_UNIX socket paths cap at
     104 bytes, and anyio's socket tests broke under the longer root.
+
+    Hypothesis's example database goes here too. In the checkout's .hypothesis
+    a failure one run happened to find (dateutil's 1901 tzname edge) replayed
+    in every later run, and rstest's finds leaked into the next pytest
+    baseline (2026-12-21).
     """
     path = tempfile.mkdtemp(prefix="rsc-", dir="/tmp" if os.path.isdir("/tmp") else None)
     env["TMPDIR"] = path
+    env["HYPOTHESIS_STORAGE_DIRECTORY"] = os.path.join(path, "hypothesis")
     try:
         yield
     finally:
