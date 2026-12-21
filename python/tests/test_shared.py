@@ -31,10 +31,21 @@ def pytest_unconfigure(config):
     log("session over")
 
 
+def pytest_collection_finish(session):
+    open(f"{LOG}-arrived-{os.environ['WORKER']}", "w").close()
+
+
 @pytest.fixture(scope="session")
 def stack():
     log("setup")
-    time.sleep(0.3)  # the other worker arrives while this one sets up
+    # The other workers arrive while this one sets up: wait until they have
+    # collected (their next step is to request this fixture), however slow
+    # their interpreter start is.
+    deadline = time.monotonic() + 30
+    for w in os.environ["OTHERS"].split():
+        while not os.path.exists(f"{LOG}-arrived-{w}") and time.monotonic() < deadline:
+            time.sleep(0.01)
+    time.sleep(0.3)
     yield {"url": "http://127.0.0.1:1234", "pid": os.getpid()}
     log("teardown")
 
@@ -121,6 +132,7 @@ def _run_workers(tmp_path: Path, holds: list[float], select: str, stagger: float
             "WORKER": f"gw{i}",
             "HOLD": str(hold),
             "DELAY": str(i * stagger),
+            "OTHERS": " ".join(f"gw{j}" for j in range(len(holds)) if j != i),
         }
         cmd = [sys.executable, str(script), str(tmp_path / "shared"), f"gw{i}"]
         cmd += [str(tmp_path / "test_suite.py"), "-k", select]
