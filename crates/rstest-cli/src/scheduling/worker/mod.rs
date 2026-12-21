@@ -252,6 +252,24 @@ impl EventReader {
             Err(e) => Err(anyhow::Error::new(e).context("reading worker event")),
         }
     }
+
+    /// Block for the next event, then also decode every event whose bytes
+    /// already sit in the read buffer, so a reader thread hands the event
+    /// loop one batch per wakeup (a test's reports and `item_done` arrive in
+    /// one worker write). Never waits for more than the first event: the
+    /// batch ends where the buffer does, or at `Done` or an error, which end
+    /// the stream.
+    pub fn recv_batch(&mut self) -> Vec<Result<proto::Event>> {
+        let mut batch = Vec::new();
+        loop {
+            let event = self.recv();
+            let last = matches!(event, Ok(proto::Event::Done { .. }) | Err(_));
+            batch.push(event);
+            if last || self.events.get_ref().buffer().is_empty() {
+                return batch;
+            }
+        }
+    }
 }
 
 /// How long [`Worker::death_detail`] waits for a dying worker to exit, and

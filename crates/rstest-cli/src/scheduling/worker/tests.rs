@@ -288,6 +288,47 @@ fn a_nonblocking_reader_waits_for_data_and_splits_batched_frames() {
     assert!(reader.recv().is_err());
 }
 
+/// `recv_batch` returns every frame of one worker write together, does not
+/// wait for frames not yet written (the pipe stays open), and stops at
+/// `Done` even with bytes behind it.
+#[cfg(unix)]
+#[test]
+fn recv_batch_takes_what_one_write_sent_and_stops_at_done() {
+    use std::io::Write;
+    let pipe = transport::pipe().expect("pipe");
+    let mut reader = EventReader::new(
+        transport::into_file(pipe.read.into_raw()),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let mut w = transport::into_file(pipe.write.into_raw());
+    let frame = |v: serde_json::Value| rmp_serde::to_vec_named(&v).unwrap();
+    let done = |i: u64| frame(serde_json::json!({"kind": "item_done", "payload": {"index": i}}));
+    let indices = |batch: Vec<anyhow::Result<proto::Event>>| -> Vec<u64> {
+        batch
+            .into_iter()
+            .map(|e| match e.expect("event") {
+                proto::Event::ItemDone { index } => index,
+                other => panic!("unexpected {other:?}"),
+            })
+            .collect()
+    };
+
+    w.write_all(&[done(1), done(2), done(3)].concat()).unwrap();
+    assert_eq!(indices(reader.recv_batch()), [1, 2, 3]);
+    w.write_all(&done(4)).unwrap();
+    assert_eq!(indices(reader.recv_batch()), [4]);
+
+    let session_done = frame(serde_json::json!({"kind": "done", "payload": {"exitstatus": 0}}));
+    w.write_all(&[done(5), session_done, done(6)].concat())
+        .unwrap();
+    let batch = reader.recv_batch();
+    assert_eq!(batch.len(), 2);
+    assert!(matches!(
+        batch[1],
+        Ok(proto::Event::Done { exitstatus: 0, .. })
+    ));
+}
+
 /// A worker that dies at startup (here: a fake interpreter that prints an
 /// error and exits 3) is reported with its exit code and its stderr.
 #[cfg(unix)]

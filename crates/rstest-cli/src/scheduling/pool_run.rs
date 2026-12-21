@@ -16,10 +16,24 @@ use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
 use crate::scheduling::orchestrator::{self, PoolCtl, Slot};
 use crate::scheduling::pool::{PoolConfig, PoolOutcome};
-use crate::scheduling::worker::Worker;
+use crate::scheduling::worker::{EventReader, Worker};
 
-/// One worker's event, tagged with its slot.
-pub(crate) type Tagged = (usize, Result<Event>);
+/// One worker's events from one reader wakeup, tagged with its slot.
+pub(crate) type Tagged = (usize, Vec<Result<Event>>);
+
+/// Start slot `idx`'s reader thread: one channel send per wakeup, carrying
+/// every event already read off the pipe (see [`EventReader::recv_batch`]).
+/// Ends after `Done` or an error, or once the loop is gone.
+pub(crate) fn spawn_reader(mut reader: EventReader, idx: usize, tx: &mpsc::Sender<Tagged>) {
+    let tx = tx.clone();
+    std::thread::spawn(move || loop {
+        let batch = reader.recv_batch();
+        let done = matches!(batch.last(), Some(Ok(Event::Done { .. }) | Err(_)));
+        if tx.send((idx, batch)).is_err() || done {
+            break;
+        }
+    });
+}
 
 /// What [`PoolRun::next`] got. Lives one loop turn; boxing the event would
 /// cost an allocation per report on the hot path.
@@ -38,6 +52,8 @@ pub(crate) struct PoolRun {
     /// channel disconnect.
     pub(crate) tx: mpsc::Sender<Tagged>,
     rx: mpsc::Receiver<Tagged>,
+    /// The rest of the last batch received, handed out one per [`next`].
+    pending: (usize, std::vec::IntoIter<Result<Event>>),
     pub(crate) run: Run,
     pub(crate) prog: Progress,
     pub(crate) fixtures: Vec<proto::FixtureStat>,
@@ -96,6 +112,7 @@ impl PoolRun {
         let pr = Self {
             tx,
             rx,
+            pending: (0, Vec::new().into_iter()),
             run,
             prog,
             fixtures: Vec::new(),
@@ -130,14 +147,9 @@ impl PoolRun {
         states: &mut [S],
         running: impl Fn(usize, &S) -> Option<String>,
     ) -> Next {
-        let received = self.rx.recv_timeout(wait);
-        if let Some(sig) = crate::scheduling::interrupt::requested() {
-            orchestrator::interrupt_all(sink, &mut self.run, &mut self.prog, states, running, sig);
-            self.statuses.push(2);
-            return Next::Stop;
-        }
-        match received {
-            Ok((idx, event)) => {
+        let received = match self.pending.1.next() {
+            Some(event) => Ok(event),
+            None => self.rx.recv_timeout(wait).map(|(idx, batch)| {
                 // First response from an initial worker (an event or a startup
                 // crash): once all n have responded the pool is warm.
                 if self.ready_workers.len() < self.n
@@ -146,8 +158,18 @@ impl PoolRun {
                 {
                     self.startup_seconds = self.spawn_start.elapsed().as_secs_f64();
                 }
-                Next::Event(idx, event)
-            }
+                self.pending = (idx, batch.into_iter());
+                // A reader never sends an empty batch.
+                self.pending.1.next().expect("non-empty event batch")
+            }),
+        };
+        if let Some(sig) = crate::scheduling::interrupt::requested() {
+            orchestrator::interrupt_all(sink, &mut self.run, &mut self.prog, states, running, sig);
+            self.statuses.push(2);
+            return Next::Stop;
+        }
+        match received {
+            Ok(event) => Next::Event(self.pending.0, event),
             Err(mpsc::RecvTimeoutError::Timeout) => Next::Timeout,
             Err(mpsc::RecvTimeoutError::Disconnected) => Next::Stop,
         }

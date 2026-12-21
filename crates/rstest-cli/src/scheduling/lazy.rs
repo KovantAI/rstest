@@ -28,7 +28,7 @@ use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
 use crate::scheduling::orchestrator::{self, Dedup, PoolCtl};
 use crate::scheduling::pool::PoolOutcome;
-use crate::scheduling::pool_run::{Next, PoolRun};
+use crate::scheduling::pool_run::{spawn_reader, Next, PoolRun, Tagged};
 use crate::scheduling::reruns::Reruns;
 use crate::scheduling::worker::Worker;
 
@@ -979,7 +979,7 @@ fn spawn_into(
     idx: usize,
     n: usize,
     args: &[String],
-    tx: &mpsc::Sender<(usize, Result<Event>)>,
+    tx: &mpsc::Sender<Tagged>,
     env: &crate::scheduling::worker::WorkerEnv,
 ) -> Result<Worker> {
     let worker = Worker::spawn(python, Some((idx, n)), env)?;
@@ -992,20 +992,12 @@ fn start_into(
     mut worker: Worker,
     idx: usize,
     args: &[String],
-    tx: &mpsc::Sender<(usize, Result<Event>)>,
+    tx: &mpsc::Sender<Tagged>,
 ) -> Result<Worker> {
     worker.send(&proto::Command::RunLazySession {
         args: args.to_vec(),
     })?;
-    let tx = tx.clone();
-    let mut reader = worker.take_reader()?;
-    std::thread::spawn(move || loop {
-        let event = reader.recv();
-        let done = matches!(event, Ok(Event::Done { .. }) | Err(_));
-        if tx.send((idx, event)).is_err() || done {
-            break;
-        }
-    });
+    spawn_reader(worker.take_reader()?, idx, tx);
     Ok(worker)
 }
 
