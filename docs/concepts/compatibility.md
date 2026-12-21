@@ -48,6 +48,10 @@ mode automatically, whatever `-n` says (rstest calls this **passthrough**):
 - `--sw` / `--stepwise`, `--sw-skip` / `--stepwise-skip`,
   `--sw-reset` / `--stepwise-reset`
 - rstest's own `--debug`
+- plugin flags whose feature needs one process: `--dead-fixtures`,
+  `--find-dependencies`, and the baseline write modes `--snapshot-update`,
+  `--force-regen`, `--mpl-generate-path`, `--mpl-generate-hash-library`
+  (workers would race on the same files)
 
 There is no worker identity below `-n 2`, unlike pytest-xdist, whose `-n 1`
 spawns a `gw0` worker (see [xdist migration](../guides/migrate-from-xdist.md)).

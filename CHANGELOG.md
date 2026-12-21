@@ -7,6 +7,14 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **Single-process plugin flags run in one process automatically.**
+  `--dead-fixtures`, `--find-dependencies`, `--snapshot-update`,
+  `--force-regen`, `--mpl-generate-path` and `--mpl-generate-hash-library`
+  now switch the run to one process with pytest's own output, like `--pdb`.
+  Under the pool the deadfixtures and find-dependencies reports went to a
+  worker's `/dev/null`, and baseline writes from several workers raced on
+  the same files. An explicit `-n N` with one of these flags warns that it
+  is ignored.
 - **Report plugins write whole-suite files under the pool.** pytest-html,
   pytest-json-report, pytest-json-ctrf, pytest-reportlog, pytest-md,
   pytest-nunit, pytest-csv and pytest-azurepipelines write from the xdist
