@@ -1,0 +1,1200 @@
+{
+ "runs": [
+  {
+   "label": "rstest -n 8",
+   "cmd": [
+    "/Users/drorasaf/code/rstest/target/release/rstest",
+    "--report-json",
+    "/Users/drorasaf/code/rstest/corpus/work/pandas/cpu-r.json",
+    "--worker-timeout",
+    "120",
+    "-n",
+    "8",
+    "--pyargs",
+    "pandas",
+    "-m",
+    "not slow and not network and not db"
+   ],
+   "rc": 1,
+   "wall": 33.1,
+   "summary": {
+    "samples": 62,
+    "root_pct_median": 14.9,
+    "root_share_at_or_above_90pct": 0.065,
+    "workers_mean_pct_median": 99.8,
+    "root_cpu_s": 6.8,
+    "workers_cpu_s": 215.7,
+    "workers": 8.0,
+    "workers_busy_share": 0.81
+   },
+   "series": [
+    {
+     "t": 1.03,
+     "root_pct": 18.2,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 1.55,
+     "root_pct": 1.5,
+     "workers": 8,
+     "workers_mean_pct": 98.8
+    },
+    {
+     "t": 2.06,
+     "root_pct": 11.2,
+     "workers": 8,
+     "workers_mean_pct": 99.6
+    },
+    {
+     "t": 2.58,
+     "root_pct": 14.9,
+     "workers": 8,
+     "workers_mean_pct": 100.3
+    },
+    {
+     "t": 3.1,
+     "root_pct": 11.1,
+     "workers": 8,
+     "workers_mean_pct": 99.4
+    },
+    {
+     "t": 3.62,
+     "root_pct": 12.6,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 4.14,
+     "root_pct": 12.9,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 4.65,
+     "root_pct": 14.7,
+     "workers": 8,
+     "workers_mean_pct": 99.2
+    },
+    {
+     "t": 5.17,
+     "root_pct": 13.4,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 5.69,
+     "root_pct": 13.5,
+     "workers": 8,
+     "workers_mean_pct": 99.7
+    },
+    {
+     "t": 6.21,
+     "root_pct": 11.7,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 6.73,
+     "root_pct": 13.5,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 7.24,
+     "root_pct": 12.2,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 7.76,
+     "root_pct": 16.7,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 8.28,
+     "root_pct": 14.4,
+     "workers": 8,
+     "workers_mean_pct": 99.7
+    },
+    {
+     "t": 8.8,
+     "root_pct": 12.0,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 9.32,
+     "root_pct": 8.4,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 9.83,
+     "root_pct": 14.6,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 10.35,
+     "root_pct": 12.8,
+     "workers": 8,
+     "workers_mean_pct": 98.0
+    },
+    {
+     "t": 10.87,
+     "root_pct": 13.1,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 11.39,
+     "root_pct": 17.1,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 11.9,
+     "root_pct": 15.0,
+     "workers": 8,
+     "workers_mean_pct": 99.3
+    },
+    {
+     "t": 12.42,
+     "root_pct": 15.1,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 12.94,
+     "root_pct": 18.3,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 13.46,
+     "root_pct": 16.1,
+     "workers": 8,
+     "workers_mean_pct": 99.6
+    },
+    {
+     "t": 13.98,
+     "root_pct": 16.3,
+     "workers": 8,
+     "workers_mean_pct": 100.2
+    },
+    {
+     "t": 14.49,
+     "root_pct": 16.9,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 15.01,
+     "root_pct": 15.5,
+     "workers": 8,
+     "workers_mean_pct": 99.5
+    },
+    {
+     "t": 15.53,
+     "root_pct": 15.6,
+     "workers": 8,
+     "workers_mean_pct": 100.2
+    },
+    {
+     "t": 16.05,
+     "root_pct": 16.2,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 16.55,
+     "root_pct": 21.6,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 17.07,
+     "root_pct": 18.9,
+     "workers": 8,
+     "workers_mean_pct": 99.6
+    },
+    {
+     "t": 17.59,
+     "root_pct": 16.0,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 18.11,
+     "root_pct": 11.1,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 18.62,
+     "root_pct": 14.2,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 19.14,
+     "root_pct": 17.7,
+     "workers": 8,
+     "workers_mean_pct": 99.6
+    },
+    {
+     "t": 19.66,
+     "root_pct": 15.4,
+     "workers": 8,
+     "workers_mean_pct": 99.5
+    },
+    {
+     "t": 20.18,
+     "root_pct": 14.4,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 20.7,
+     "root_pct": 18.6,
+     "workers": 8,
+     "workers_mean_pct": 99.7
+    },
+    {
+     "t": 21.21,
+     "root_pct": 19.8,
+     "workers": 8,
+     "workers_mean_pct": 96.4
+    },
+    {
+     "t": 21.73,
+     "root_pct": 11.7,
+     "workers": 8,
+     "workers_mean_pct": 99.6
+    },
+    {
+     "t": 22.25,
+     "root_pct": 11.3,
+     "workers": 8,
+     "workers_mean_pct": 99.6
+    },
+    {
+     "t": 22.77,
+     "root_pct": 8.1,
+     "workers": 8,
+     "workers_mean_pct": 99.4
+    },
+    {
+     "t": 23.29,
+     "root_pct": 8.7,
+     "workers": 8,
+     "workers_mean_pct": 91.2
+    },
+    {
+     "t": 23.8,
+     "root_pct": 16.8,
+     "workers": 8,
+     "workers_mean_pct": 99.6
+    },
+    {
+     "t": 24.32,
+     "root_pct": 14.3,
+     "workers": 8,
+     "workers_mean_pct": 99.5
+    },
+    {
+     "t": 24.83,
+     "root_pct": 16.8,
+     "workers": 8,
+     "workers_mean_pct": 100.2
+    },
+    {
+     "t": 25.35,
+     "root_pct": 20.5,
+     "workers": 8,
+     "workers_mean_pct": 90.0
+    },
+    {
+     "t": 25.87,
+     "root_pct": 14.4,
+     "workers": 8,
+     "workers_mean_pct": 94.0
+    },
+    {
+     "t": 26.37,
+     "root_pct": 15.1,
+     "workers": 8,
+     "workers_mean_pct": 96.8
+    },
+    {
+     "t": 26.89,
+     "root_pct": 14.8,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 27.41,
+     "root_pct": 9.1,
+     "workers": 8,
+     "workers_mean_pct": 49.5
+    },
+    {
+     "t": 27.93,
+     "root_pct": 2.5,
+     "workers": 8,
+     "workers_mean_pct": 30.2
+    },
+    {
+     "t": 28.44,
+     "root_pct": 0.1,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 28.95,
+     "root_pct": 0.1,
+     "workers": 8,
+     "workers_mean_pct": 79.7
+    },
+    {
+     "t": 29.47,
+     "root_pct": 46.8,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 29.99,
+     "root_pct": 98.7,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 30.51,
+     "root_pct": 100.1,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 31.02,
+     "root_pct": 99.4,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 31.54,
+     "root_pct": 90.7,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 32.06,
+     "root_pct": 57.0,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 32.57,
+     "root_pct": 89.2,
+     "workers": 0,
+     "workers_mean_pct": null
+    }
+   ]
+  },
+  {
+   "label": "rstest -n 8",
+   "cmd": [
+    "/Users/drorasaf/code/rstest/target/release/rstest",
+    "--report-json",
+    "/Users/drorasaf/code/rstest/corpus/work/pandas/cpu-r.json",
+    "--worker-timeout",
+    "120",
+    "-n",
+    "8",
+    "--pyargs",
+    "pandas",
+    "-m",
+    "not slow and not network and not db"
+   ],
+   "rc": 1,
+   "wall": 32.5,
+   "summary": {
+    "samples": 61,
+    "root_pct_median": 14.5,
+    "root_share_at_or_above_90pct": 0.098,
+    "workers_mean_pct_median": 99.9,
+    "root_cpu_s": 7.0,
+    "workers_cpu_s": 213.4,
+    "workers": 8,
+    "workers_busy_share": 0.82
+   },
+   "series": [
+    {
+     "t": 1.02,
+     "root_pct": 0.1,
+     "workers": 8,
+     "workers_mean_pct": 99.5
+    },
+    {
+     "t": 1.54,
+     "root_pct": 4.2,
+     "workers": 8,
+     "workers_mean_pct": 99.7
+    },
+    {
+     "t": 2.06,
+     "root_pct": 15.0,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 2.58,
+     "root_pct": 12.2,
+     "workers": 8,
+     "workers_mean_pct": 99.7
+    },
+    {
+     "t": 3.09,
+     "root_pct": 9.7,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 3.61,
+     "root_pct": 10.6,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 4.13,
+     "root_pct": 17.1,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 4.65,
+     "root_pct": 15.2,
+     "workers": 8,
+     "workers_mean_pct": 99.6
+    },
+    {
+     "t": 5.16,
+     "root_pct": 14.5,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 5.67,
+     "root_pct": 15.5,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 6.19,
+     "root_pct": 9.8,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 6.71,
+     "root_pct": 10.3,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 7.23,
+     "root_pct": 10.4,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 7.74,
+     "root_pct": 13.3,
+     "workers": 8,
+     "workers_mean_pct": 99.7
+    },
+    {
+     "t": 8.26,
+     "root_pct": 12.9,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 8.78,
+     "root_pct": 14.2,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 9.29,
+     "root_pct": 14.9,
+     "workers": 8,
+     "workers_mean_pct": 100.2
+    },
+    {
+     "t": 9.81,
+     "root_pct": 21.0,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 10.32,
+     "root_pct": 16.7,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 10.84,
+     "root_pct": 14.5,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 11.36,
+     "root_pct": 13.2,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 11.87,
+     "root_pct": 15.9,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 12.39,
+     "root_pct": 15.0,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 12.91,
+     "root_pct": 14.9,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 13.43,
+     "root_pct": 9.7,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 13.94,
+     "root_pct": 11.6,
+     "workers": 8,
+     "workers_mean_pct": 100.2
+    },
+    {
+     "t": 14.46,
+     "root_pct": 18.8,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 14.98,
+     "root_pct": 17.9,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 15.5,
+     "root_pct": 19.5,
+     "workers": 8,
+     "workers_mean_pct": 100.2
+    },
+    {
+     "t": 16.01,
+     "root_pct": 21.9,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 16.53,
+     "root_pct": 21.2,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 17.05,
+     "root_pct": 14.7,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 17.57,
+     "root_pct": 12.9,
+     "workers": 8,
+     "workers_mean_pct": 99.6
+    },
+    {
+     "t": 18.08,
+     "root_pct": 14.0,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 18.6,
+     "root_pct": 19.2,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 19.12,
+     "root_pct": 18.5,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 19.64,
+     "root_pct": 13.4,
+     "workers": 8,
+     "workers_mean_pct": 98.0
+    },
+    {
+     "t": 20.15,
+     "root_pct": 12.2,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 20.67,
+     "root_pct": 15.3,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 21.19,
+     "root_pct": 9.8,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 21.7,
+     "root_pct": 8.1,
+     "workers": 8,
+     "workers_mean_pct": 91.2
+    },
+    {
+     "t": 22.22,
+     "root_pct": 10.7,
+     "workers": 8,
+     "workers_mean_pct": 99.5
+    },
+    {
+     "t": 22.73,
+     "root_pct": 11.5,
+     "workers": 8,
+     "workers_mean_pct": 100.2
+    },
+    {
+     "t": 23.24,
+     "root_pct": 13.3,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 23.76,
+     "root_pct": 12.2,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 24.27,
+     "root_pct": 12.4,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 24.78,
+     "root_pct": 15.0,
+     "workers": 8,
+     "workers_mean_pct": 88.0
+    },
+    {
+     "t": 25.3,
+     "root_pct": 21.9,
+     "workers": 8,
+     "workers_mean_pct": 97.3
+    },
+    {
+     "t": 25.82,
+     "root_pct": 16.4,
+     "workers": 8,
+     "workers_mean_pct": 95.6
+    },
+    {
+     "t": 26.33,
+     "root_pct": 14.8,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 26.85,
+     "root_pct": 14.5,
+     "workers": 8,
+     "workers_mean_pct": 87.5
+    },
+    {
+     "t": 27.37,
+     "root_pct": 2.7,
+     "workers": 8,
+     "workers_mean_pct": 35.8
+    },
+    {
+     "t": 27.89,
+     "root_pct": 0.1,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 28.4,
+     "root_pct": 0.1,
+     "workers": 8,
+     "workers_mean_pct": 73.3
+    },
+    {
+     "t": 28.92,
+     "root_pct": 39.2,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 29.44,
+     "root_pct": 100.0,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 29.96,
+     "root_pct": 98.5,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 30.48,
+     "root_pct": 101.5,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 30.99,
+     "root_pct": 99.5,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 31.5,
+     "root_pct": 98.6,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 32.02,
+     "root_pct": 98.0,
+     "workers": 0,
+     "workers_mean_pct": null
+    }
+   ]
+  },
+  {
+   "label": "rstest -n 8",
+   "cmd": [
+    "/Users/drorasaf/code/rstest/target/release/rstest",
+    "--report-json",
+    "/Users/drorasaf/code/rstest/corpus/work/pandas/cpu-r.json",
+    "--worker-timeout",
+    "120",
+    "-n",
+    "8",
+    "--pyargs",
+    "pandas",
+    "-m",
+    "not slow and not network and not db"
+   ],
+   "rc": 1,
+   "wall": 32.5,
+   "summary": {
+    "samples": 61,
+    "root_pct_median": 14.4,
+    "root_share_at_or_above_90pct": 0.098,
+    "workers_mean_pct_median": 99.9,
+    "root_cpu_s": 7.0,
+    "workers_cpu_s": 212.5,
+    "workers": 8,
+    "workers_busy_share": 0.82
+   },
+   "series": [
+    {
+     "t": 1.03,
+     "root_pct": 0.1,
+     "workers": 8,
+     "workers_mean_pct": 99.3
+    },
+    {
+     "t": 1.55,
+     "root_pct": 3.1,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 2.06,
+     "root_pct": 14.4,
+     "workers": 8,
+     "workers_mean_pct": 99.6
+    },
+    {
+     "t": 2.58,
+     "root_pct": 16.1,
+     "workers": 8,
+     "workers_mean_pct": 99.7
+    },
+    {
+     "t": 3.09,
+     "root_pct": 10.3,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 3.6,
+     "root_pct": 13.7,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 4.12,
+     "root_pct": 13.8,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 4.64,
+     "root_pct": 14.8,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 5.15,
+     "root_pct": 13.5,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 5.66,
+     "root_pct": 13.1,
+     "workers": 8,
+     "workers_mean_pct": 99.3
+    },
+    {
+     "t": 6.18,
+     "root_pct": 13.0,
+     "workers": 8,
+     "workers_mean_pct": 100.6
+    },
+    {
+     "t": 6.7,
+     "root_pct": 10.4,
+     "workers": 8,
+     "workers_mean_pct": 99.7
+    },
+    {
+     "t": 7.22,
+     "root_pct": 10.3,
+     "workers": 8,
+     "workers_mean_pct": 100.3
+    },
+    {
+     "t": 7.73,
+     "root_pct": 15.2,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 8.25,
+     "root_pct": 12.7,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 8.77,
+     "root_pct": 8.4,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 9.29,
+     "root_pct": 14.6,
+     "workers": 8,
+     "workers_mean_pct": 100.2
+    },
+    {
+     "t": 9.8,
+     "root_pct": 12.5,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 10.32,
+     "root_pct": 12.2,
+     "workers": 8,
+     "workers_mean_pct": 99.4
+    },
+    {
+     "t": 10.84,
+     "root_pct": 14.8,
+     "workers": 8,
+     "workers_mean_pct": 99.7
+    },
+    {
+     "t": 11.35,
+     "root_pct": 15.7,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 11.87,
+     "root_pct": 22.7,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 12.39,
+     "root_pct": 25.8,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 12.91,
+     "root_pct": 22.1,
+     "workers": 8,
+     "workers_mean_pct": 99.7
+    },
+    {
+     "t": 13.43,
+     "root_pct": 11.6,
+     "workers": 8,
+     "workers_mean_pct": 100.3
+    },
+    {
+     "t": 13.94,
+     "root_pct": 21.2,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 14.46,
+     "root_pct": 18.6,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 14.97,
+     "root_pct": 20.1,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 15.49,
+     "root_pct": 13.1,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 16.01,
+     "root_pct": 11.6,
+     "workers": 8,
+     "workers_mean_pct": 99.7
+    },
+    {
+     "t": 16.53,
+     "root_pct": 9.3,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 17.04,
+     "root_pct": 16.5,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 17.55,
+     "root_pct": 15.9,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 18.07,
+     "root_pct": 17.9,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 18.58,
+     "root_pct": 17.5,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 19.1,
+     "root_pct": 23.5,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 19.62,
+     "root_pct": 21.3,
+     "workers": 8,
+     "workers_mean_pct": 100.1
+    },
+    {
+     "t": 20.13,
+     "root_pct": 12.1,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 20.65,
+     "root_pct": 13.6,
+     "workers": 8,
+     "workers_mean_pct": 94.9
+    },
+    {
+     "t": 21.17,
+     "root_pct": 9.4,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 21.68,
+     "root_pct": 7.1,
+     "workers": 8,
+     "workers_mean_pct": 100.0
+    },
+    {
+     "t": 22.2,
+     "root_pct": 6.6,
+     "workers": 8,
+     "workers_mean_pct": 99.8
+    },
+    {
+     "t": 22.72,
+     "root_pct": 11.4,
+     "workers": 8,
+     "workers_mean_pct": 94.2
+    },
+    {
+     "t": 23.23,
+     "root_pct": 12.8,
+     "workers": 8,
+     "workers_mean_pct": 96.4
+    },
+    {
+     "t": 23.75,
+     "root_pct": 12.1,
+     "workers": 8,
+     "workers_mean_pct": 100.3
+    },
+    {
+     "t": 24.26,
+     "root_pct": 14.9,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 24.78,
+     "root_pct": 19.4,
+     "workers": 8,
+     "workers_mean_pct": 99.5
+    },
+    {
+     "t": 25.29,
+     "root_pct": 19.0,
+     "workers": 8,
+     "workers_mean_pct": 88.4
+    },
+    {
+     "t": 25.81,
+     "root_pct": 17.5,
+     "workers": 8,
+     "workers_mean_pct": 95.8
+    },
+    {
+     "t": 26.33,
+     "root_pct": 18.4,
+     "workers": 8,
+     "workers_mean_pct": 99.9
+    },
+    {
+     "t": 26.85,
+     "root_pct": 10.8,
+     "workers": 8,
+     "workers_mean_pct": 71.7
+    },
+    {
+     "t": 27.36,
+     "root_pct": 4.1,
+     "workers": 8,
+     "workers_mean_pct": 24.4
+    },
+    {
+     "t": 27.88,
+     "root_pct": 0.9,
+     "workers": 8,
+     "workers_mean_pct": 82.2
+    },
+    {
+     "t": 28.4,
+     "root_pct": 0.1,
+     "workers": 8,
+     "workers_mean_pct": 97.8
+    },
+    {
+     "t": 28.92,
+     "root_pct": 20.3,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 29.43,
+     "root_pct": 100.0,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 29.95,
+     "root_pct": 98.1,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 30.47,
+     "root_pct": 101.9,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 30.99,
+     "root_pct": 98.3,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 31.5,
+     "root_pct": 99.3,
+     "workers": 0,
+     "workers_mean_pct": null
+    },
+    {
+     "t": 32.02,
+     "root_pct": 99.4,
+     "workers": 0,
+     "workers_mean_pct": null
+    }
+   ]
+  }
+ ],
+ "platform": "macOS-26.6.1-arm64-arm-64bit-Mach-O",
+ "interval_s": 0.5
+}
