@@ -15,6 +15,12 @@ between 0.x releases and are listed here.
   summary where pytest does: one section per worker, a section every worker
   sent alike once. pytest-benchmark's table moves there from stderr. See
   [Hook coverage](docs/guides/plugins.md#hook-coverage).
+- **`shared-fixtures = ["@docker"]`: one Docker stack per run.** The `@docker`
+  set shares pytest-docker's `docker_services` and every session-scoped
+  pytest-docker-tools fixture, without listing names. pytest-docker-tools
+  values hold a Docker client, which does not pickle: each worker now gets the
+  value bound to its own client. See
+  [Share one session fixture](docs/guides/parallel-safety.md#share-one-session-fixture-across-workers).
 - **Single-process plugin flags run in one process automatically.**
   `--dead-fixtures`, `--find-dependencies`, `--snapshot-update`,
   `--force-regen`, `--mpl-generate-path` and `--mpl-generate-hash-library`
@@ -35,9 +41,32 @@ between 0.x releases and are listed here.
   The warning that these flags produce no usable report under the pool is
   gone. See
   [Report plugins under the pool](docs/guides/plugins.md#report-plugins-under-the-pool).
+- **pytest-reportportal reports the pool run into one launch.** The plugin
+  starts its launch on the xdist controller and hands it to workers from
+  `pytest_configure_node`, so at `-n ≥ 2` every worker stopped with
+  `KeyError: 'py_test_service'`. With `--reportportal`, rstest now starts a
+  controller session before the pool: it starts the launch, gives each
+  worker the plugin's `workerinput` keys, and finishes the launch after the
+  run. See
+  [Live controller: pytest-reportportal](docs/guides/plugins.md#live-controller-pytest-reportportal).
+- **pytest-pytestrail reports the pool run into one TestRail run.** The
+  plugin has no xdist support, so at `-n ≥ 2` each worker created its own
+  run (`--tr-project-id`), closed its run while others still reported
+  (`--tr-close-on-complete`), and a steps case was sent with only the steps
+  its last worker ran. With `--pytestrail` (or ini `pytestrail = true`),
+  rstest's controller session now creates the run and closes it after the
+  run, workers report into it, and every step of a steps case runs on one
+  worker, in order. See
+  [pytest-pytestrail](docs/guides/plugins.md#pytest-pytestrail).
 
 ### Fixes
 
+- **A shared fixture's `request.addfinalizer` teardown waits for every
+  worker.** It ran when the worker that set the fixture up ended its session,
+  so a shared pytest-docker-tools container was removed while other workers
+  still used it. It now runs with the shared teardown. celery's
+  `celery_session_app` and `celery_session_worker` are refused in
+  `shared-fixtures`, since their worker thread runs only in one process.
 - **pytest-custom-exit-code's flags now set rstest's exit status.**
   `--suppress-tests-failed-exit-code` and `--suppress-no-test-exit-code`
   changed each worker's status but not the merged one rstest exits with, so

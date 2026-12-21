@@ -503,3 +503,43 @@ def test_patch_pytest_benchmark_quiet_save(monkeypatch):
     bs.benchmarks = ["x"]
     bs.handle_saving()
     assert bs.saved is True
+
+
+def test_pytestrail_workers_use_the_controllers_run(monkeypatch):
+    """pytest-pytestrail creates a TestRail run in every process that
+    configures it and closes it at sessionfinish. The controller creates the
+    one run; a worker adopts it and never closes it."""
+    import sys
+    import types
+
+    calls: list[str] = []
+
+    class Config:
+        def __init__(self) -> None:
+            self.test_run = None
+            self.work()
+
+        def work(self) -> None:
+            calls.append("add_run")
+            self.test_run = 101
+
+        def close(self) -> None:
+            calls.append("close_run")
+
+    mod = types.ModuleType("pytest_pytestrail._config")
+    vars(mod)["Config"] = Config
+    monkeypatch.setitem(sys.modules, "pytest_pytestrail", types.ModuleType("pytest_pytestrail"))
+    monkeypatch.setitem(sys.modules, "pytest_pytestrail._config", mod)
+    monkeypatch.setattr(Config, "work", Config.work)  # restored after the test
+    monkeypatch.setattr(Config, "close", Config.close)
+
+    controller = types.SimpleNamespace(_pytestrail=types.SimpleNamespace(_config=Config()))
+    assert plugincompat.controller_keys(controller) == {"pytestrail_test_run": 101}
+    assert plugincompat.controller_keys(types.SimpleNamespace()) == {}
+
+    worker = types.SimpleNamespace(workerinput={"pytestrail_test_run": 101})
+    plugincompat._adopt_pytestrail_run(worker)
+    calls.clear()
+    cfg = Config()
+    cfg.close()
+    assert (cfg.test_run, calls) == (101, [])

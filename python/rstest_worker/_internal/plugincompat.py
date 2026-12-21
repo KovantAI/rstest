@@ -443,3 +443,37 @@ def benchmark_pinned(config: Any) -> bool:
     False for pytest-codspeed's `benchmark` fixture (no `_benchmarksession`)."""
     bs = getattr(config, "_benchmarksession", None)
     return bs is not None and not bs.disabled and not bs.skip
+
+
+def controller_keys(config: Any) -> dict[str, Any]:
+    """`workerinput` keys the controller session hands every worker beyond
+    what `pytest_configure_node` hooks set.
+
+    pytest-pytestrail has no xdist support: each process that configures it
+    creates its own TestRail run (`--tr-project-id`) and closes its run at
+    sessionfinish (`--tr-close-on-complete`). The controller creates the one
+    run; workers report into it (`_adopt_pytestrail_run`)."""
+    tr = getattr(config, "_pytestrail", None)
+    run = getattr(getattr(tr, "_config", None), "test_run", None)
+    return {"pytestrail_test_run": run} if run is not None else {}
+
+
+def _adopt_pytestrail_run(config: Any) -> None:
+    """Before pytest-pytestrail's own configure: report into the controller's
+    run instead of creating one, and leave closing it to the controller (a
+    worker that finished first would close the run on its siblings, whose
+    results TestRail then refuses). No-op without the controller's key."""
+    workerinput = getattr(config, "workerinput", None)
+    run = workerinput.get("pytestrail_test_run") if isinstance(workerinput, dict) else None
+    if run is None or "pytest_pytestrail" not in sys.modules:
+        return
+    from pytest_pytestrail._config import Config  # ty: ignore[unresolved-import]
+
+    def work(self: Any) -> None:
+        self.test_run = run
+
+    def close(self: Any) -> None:
+        pass
+
+    Config.work = work
+    Config.close = close

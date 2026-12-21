@@ -289,9 +289,10 @@ jobs:
         if: matrix.shard == 'a'
         run: python -m pytest python/tests
 
-  # Service-backed plugin gates: the three top-50 plugins that need an external
-  # resource (postgres, a playwright browser, the Home Assistant stack) and so
-  # self-skip in the plain `python e2e/gate.py` run above. Provisioned and run
+  # Service-backed plugin gates: the plugins that need an external resource
+  # (postgres, a playwright browser, the Home Assistant stack, the runner's
+  # Docker daemon for shared-fixtures @docker) and so self-skip in the plain
+  # `python e2e/gate.py` run above. Provisioned and run
   # here, gated on RSTEST_GATE_SERVICES=1. Kept off the python-compat matrix so
   # the heavy setup runs once, not per interpreter.
   plugin-services:
@@ -325,11 +326,12 @@ jobs:
       # (pytest-postgresql + psycopg, pytest-playwright + `playwright install
       # chromium`, the Home Assistant test stack) and self-skips if provisioning
       # fails, so a red here is a real regression, not a flaky download.
-      - name: postgresql / playwright / homeassistant gates
+      - name: postgresql / playwright / homeassistant / docker gates
         run: |
           python e2e/gate.py --binary target/release/rstest --only pytest_postgresql
           python e2e/gate.py --binary target/release/rstest --only pytest_playwright
           python e2e/gate.py --binary target/release/rstest --only pytest_homeassistant
+          python e2e/gate.py --binary target/release/rstest --only shared_fixtures_docker
 
   wheel:
     name: wheel builds (${{ matrix.os }})

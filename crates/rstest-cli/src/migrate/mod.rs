@@ -318,6 +318,7 @@ pub(super) fn collect_session(python: &Path, args: &[String]) -> Result<Collecte
         network: None,
         shared_fixtures: Vec::new(),
         report_spool: None,
+        controller_input: None,
     };
     let mut collect_args = args.to_vec();
     if !collect_args

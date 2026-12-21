@@ -77,15 +77,15 @@ plugin's category, not yet runtime-verified.
 | 48 | pytest-ordering | 2.8M | ✅ Works | V | Same as pytest-order: the `@mark.run(order=N)` tests run as one chain on one worker, in order (e2e gate). |
 | 49 | pytest-snapshot | 2.6M | ✅ Works | V | Asserts parallel-safe; `--snapshot-update` runs in one process automatically, asserts under the pool (e2e gate). |
 | 50 | pytest-retry | 2.6M | ✅ Works | V | [Each worker runs its own report server](../concepts/xdist-hooks.md#numprocesses-visibility), with or without pytest-xdist (e2e gate, langgraph corpus). Native reruns also available. |
-| 51 | pytest-docker | 2.4M | ⚠️ Caveat | i | Session docker-compose fixture → one stack **per worker**. Fine if the service is per-worker; for one stack per run list it in [`shared-fixtures`](../guides/parallel-safety.md#share-one-session-fixture-across-workers) (its value must pickle). |
+| 51 | pytest-docker | 2.4M | ⚠️ Caveat | V | Session docker-compose fixture → one stack **per worker**. Fine if the service is per-worker; for one stack per run set [`shared-fixtures = ["@docker"]`](../guides/parallel-safety.md#share-one-session-fixture-across-workers) (e2e gate, Linux). |
 | 52 | pytest-vcr | 2.3M | ✅ Works | i | Per-test VCR cassette files; record/replay parallel-safe (same class as pytest-recording #32). |
 | 53 | pytest-lazy-fixtures | 2.2M | ➖ N/A | i | Resolves fixture *values* inside `parametrize`; no parallel interaction. |
 | 54 | pytest-flakefinder | 2.1M | ✅ Works | i | Multiplies each item N× at collection; the copies distribute across workers like any parametrization. |
 | 55 | pytest-profiling | 1.9M | 🔶 `-n 0` | i | Per-test `.prof` files written per worker; the combined svg/call graph + summary are terminal/aggregate: read at `-n 0`. |
-| 56 | pytest-celery | 1.9M | ⚠️ Caveat | i | Broker/worker fixtures (often Docker-backed); one broker per worker, or a session broker fixture in [`shared-fixtures`](../guides/parallel-safety.md#share-one-session-fixture-across-workers) (its value must pickle). |
+| 56 | pytest-celery | 1.9M | ⚠️ Caveat | i | Its broker, backend and worker containers are per test (function-scoped, parametrized), so there is nothing to share. celery's own `celery_session_app` / `celery_session_worker` run per worker and are refused in [`shared-fixtures`](../guides/parallel-safety.md#share-one-session-fixture-across-workers); for one broker per run, list your own session fixture that returns its URL. |
 | 57 | pytest-watcher | 1.8M | 🟦 Native | i | External file-watch rerun wrapper around the pytest process; rstest has native watch (`rstest --watch`). |
 | 58 | pytest-datadir | 1.8M | ✅ Works | i | Per-test copied data-dir fixture; isolated per test/worker. |
-| 59 | pytest-docker-tools | 1.7M | ⚠️ Caveat | i | Container fixtures; same per-worker-stack caveat and `shared-fixtures` option as pytest-docker (#51). |
+| 59 | pytest-docker-tools | 1.7M | ⚠️ Caveat | V | Session-scoped fixtures (images, `scope="session"` containers) run **per worker**; [`shared-fixtures = ["@docker"]`](../guides/parallel-safety.md#share-one-session-fixture-across-workers) shares them all, Docker client included (e2e gate, Linux). |
 | 60 | pytest-test-groups | 1.6M | 🟦 Native | i | `--test-group`/`--test-group-count` selection is deselection (honored under the pool); rstest sharding is native `--shard K/N`. |
 | 61 | pytest-testinfra | 1.5M | ✅ Works | i | Per-test host/connection fixtures (ssh/docker/local); isolated per test. |
 | 62 | pytest-flask | 1.5M | ✅ Works | i | `live_server` binds an ephemeral port per worker; app/client fixtures are per-test. |
@@ -100,7 +100,7 @@ plugin's category, not yet runtime-verified.
 | 71 | pytest-regressions | 1.0M | ✅ Works | i | Data-file regression asserts are parallel-safe; `--force-regen` runs in one process automatically (no same-file write races, snapshot class #49). |
 | 72 | pytest-deadfixtures | 1.0M | ✅ Works | V | `--dead-fixtures` is a whole-suite static scan; rstest runs it in one process with pytest's own output automatically (e2e gate). |
 | 73 | pytest-cases | 1.0M | ➖ N/A | i | Case collection/parametrization at collection time; no parallel hazard. |
-| 74 | pytest-reportportal | 1.0M | ⚠️ Caveat | i | Streams to a ReportPortal launch per worker; use one launch id (config) or `-n 0` to avoid N launches. |
+| 74 | pytest-reportportal | 1.0M | ✅ Works | V | One launch for the run: rstest starts a controller session before the pool for `--reportportal` ([live controller](../guides/plugins.md#live-controller-pytest-reportportal)). |
 | 75 | pytest-ansible | 983K | ✅ Works | i | Per-test ansible host/inventory fixtures. |
 | 76 | pytest-find-dependencies | 983K | ✅ Works | i | `--find-dependencies` reorders the whole suite to detect inter-test coupling; rstest runs it in one process with pytest's own output automatically. |
 | 77 | pytest-watch | 946K | 🟦 Native | i | External rerun wrapper (`ptw`); rstest has native watch. |
@@ -122,7 +122,7 @@ plugin's category, not yet runtime-verified.
 | 93 | pytest-lazy-fixture | 608K | ➖ N/A | i | Legacy `lazy_fixture` (superseded by pytest-lazy-fixtures #53); value-level, no parallel hazard. |
 | 94 | pylint-pytest | 601K | ➖ N/A | i | A **pylint** plugin (lints pytest code), not a pytest runtime plugin, never loaded by the test session. |
 | 95 | pytest-examples | 595K | ✅ Works | i | Code-example / docstring testing. Corpus-loaded only at `-n 0` (pydantic), so no parallel evidence yet. |
-| 96 | pytest-pytestrail | 566K | ⚠️ Caveat | i | TestRail reporter; per-worker case results, or `-n 0` for one run submission. |
+| 96 | pytest-pytestrail | 566K | ✅ Works | V | One TestRail run for the pool run, created and closed by rstest's controller session; a steps case runs on one worker ([pytest-pytestrail](../guides/plugins.md#pytest-pytestrail)). |
 | 97 | pytest-mypy | 557K | ✅ Works | V | **Dead controller path closed.** Its worker branch reads `workerinput["mypy_config_stash_serialized"]`, a key only its xdist controller sets, so merely installing it `KeyError`'d every `-n ≥ 2` run. rstest now seeds a unique per-worker mypy results-cache path; mypy runs lazily per worker (`MypyResults.from_session`), so type errors surface identically at `-n auto` and `-n 0` (e2e gate). |
 | 98 | pytest-csv | 552K | ✅ Works | V | `--csv` at `-n ≥ 2`: one CSV with every test, written once after the workers exit (e2e gate). |
 | 99 | pytest-subprocess | 515K | ✅ Works | i | Per-test `fake_process` fixture; isolated per test. |
@@ -153,10 +153,10 @@ and owns the terminal and dispatch for the third.
 
 ## Summary by verdict (ranks 51–100)
 
-- **✅ Works, 31:** reportlog, md, nunit, azurepipelines, csv, vcr, flakefinder, datadir, testinfra, flask, deadfixtures, freezegun, freezer, find-dependencies, alembic, opentelemetry, qt, describe, sftpserver, regressions, ansible, anyio, race, doctestplus, mpl, variables, pylint, examples, mypy, subprocess, flake8.
+- **✅ Works, 33:** reportlog, md, nunit, azurepipelines, reportportal, pytestrail, csv, vcr, flakefinder, datadir, testinfra, flask, deadfixtures, freezegun, freezer, find-dependencies, alembic, opentelemetry, qt, describe, sftpserver, regressions, ansible, anyio, race, doctestplus, mpl, variables, pylint, examples, mypy, subprocess, flake8.
 - **🟦 Native, 4:** watcher, test-groups, watch, picked (rstest ships watch / sharding / changed-selection).
 - **🔶 `-n 0`, 3:** profiling, harvest, pretty.
-- **⚠️ Caveat, 5:** docker, celery, docker-tools, reportportal, pytestrail.
+- **⚠️ Caveat, 3:** docker, celery, docker-tools.
 - **➖ N/A, 7:** lazy-fixtures, cases, assume, cache, clarity, lazy-fixture, pylint-pytest.
 
 The fault line is the same as in the top 50: a plugin that reads

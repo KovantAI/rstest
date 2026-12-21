@@ -24,7 +24,8 @@ pub use template::{drop_if_stale as drop_stale_template, enable as enable_templa
 use env::apply_shared_worker_env;
 use env::build_worker_command;
 pub use env::{
-    replay_command, scrub_secrets, worker_pythonpath, NetworkGuard, WorkerEnv, WorkerQuarantine,
+    controller_command, replay_command, scrub_secrets, worker_pythonpath, NetworkGuard, WorkerEnv,
+    WorkerQuarantine,
 };
 use proc::Proc;
 #[cfg(unix)]
