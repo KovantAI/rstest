@@ -46,7 +46,8 @@ Type `q` (or `quit`) and Enter between runs, or press Ctrl+C, to end the
 session. The `q` option is left out, and the prompt says only `Ctrl+C`, when
 the run hands pytest the terminal (`-s`, `--capture=...`, `--pdb`, `--trace`,
 `--co`/`--collect-only`, `--sw`/`--stepwise`, `--sw-skip`/`--stepwise-skip`,
-`--sw-reset`/`--stepwise-reset`, rstest's `--debug`): stdin belongs to the
+`--sw-reset`/`--stepwise-reset`, rstest's `--debug`, and the single-process
+plugin flags such as `--snapshot-update`): stdin belongs to the
 test process there, so rstest does not read it.
 
 Closing stdin (`nohup`, `< /dev/null`) does not end the session. Started as a

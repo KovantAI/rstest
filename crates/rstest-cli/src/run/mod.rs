@@ -1066,6 +1066,7 @@ fn run_pipeline(
         baseline: &inc.baseline,
         replay: pinned.is_some(),
     };
+    let session_status = outcome.exitstatus;
     let exitstatus = gates::run_post_gates(&cfg, &mut outcome, &args, &post, history, sink);
     // Never return before the workers do: a caller (or the next --watch run)
     // may read what they write on exit.
@@ -1086,7 +1087,32 @@ fn run_pipeline(
             }
         }
     }
-    exitstatus
+    // A status an rstest gate raised (coverage, leaks, durations, doctor) is
+    // rstest's own and stays; the plugin only rewrites the session's.
+    exitstatus.map(|s| {
+        if s == session_status {
+            custom_exit_status(s, &crate::cov_scope::effective_pytest_args(&scope, &args))
+        } else {
+            s
+        }
+    })
+}
+
+/// pytest-custom-exit-code: its `pytest_sessionfinish` rewrites each worker's
+/// status, never the merged one rstest exits with, so apply its two flags
+/// here (tests failed 1 -> 0, no tests collected 5 -> 0). The flags parse
+/// only with the plugin loaded, so their presence means it is.
+fn custom_exit_status(status: i32, args: &[String]) -> i32 {
+    let suppressed = match status {
+        1 => "--suppress-tests-failed-exit-code",
+        5 => "--suppress-no-test-exit-code",
+        _ => return status,
+    };
+    if args.iter().any(|a| a == suppressed) {
+        0
+    } else {
+        status
+    }
 }
 
 /// Dispatch a subcommand (`rstest verify-vendor` / `try` / `migrate-check` /

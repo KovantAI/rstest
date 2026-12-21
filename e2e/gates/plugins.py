@@ -912,18 +912,39 @@ def gate_pytest_icdiff(g, args, binary):
 
 
 def gate_pytest_snapshot(g, args, binary):
-    print("== pytest-snapshot (update at -n 0, assert under pool) ==")
-    # Write snapshots single-worker (avoid same-file write races), then assert
-    # them under the pool — the parallel-safe half of the workflow.
+    print("== pytest-snapshot (--snapshot-update forces one process, assert under pool) ==")
+    # --snapshot-update writes baselines; rstest runs it in one process even
+    # under an explicit -n 4 (no same-file write races) and says so. Then the
+    # snapshots assert under the pool: the parallel-safe half of the workflow.
     gs = _plugin_gate(binary, args, "-snapshot", ["pytest-snapshot"])
     gs.write(
         "sn/test_sn.py",
         "def test_snap(snapshot):\n    snapshot.assert_match('hello world\\n', 'greeting.txt')\n",
     )
-    r = gs.run(".", "-n", "0", "--snapshot-update", cwd=gs.tmp / "sn")
-    check("snapshot: created at -n 0", "napshot" in r.stdout, r.stdout[-300:])
+    r = gs.run(".", "-n", "4", "--snapshot-update", cwd=gs.tmp / "sn")
+    check(
+        "snapshot: --snapshot-update at -n 4 runs in one process, with a note",
+        "napshot" in r.stdout
+        and "--snapshot-update runs the session in a single process" in r.stderr,
+        r.stdout[-300:] + r.stderr[-300:],
+    )
     r = gs.run(".", "-n", "2", cwd=gs.tmp / "sn")
     check("snapshot: asserts under pool", "1 passed" in r.stdout, r.stdout[-300:])
+
+
+def gate_pytest_deadfixtures(g, args, binary):
+    print("== pytest-deadfixtures (--dead-fixtures forces one process) ==")
+    # A whole-suite scan that prints its own report: under the pool the worker's
+    # stdout went to /dev/null and the report was lost.
+    gd = _plugin_gate(binary, args, "-deadfixtures", ["pytest-deadfixtures"])
+    gd.write(
+        "df/test_df.py",
+        "import pytest\n"
+        "@pytest.fixture\ndef never_used_fx():\n    return 1\n"
+        "def test_a():\n    pass\n",
+    )
+    r = gd.run("df", "-n", "2", "--dead-fixtures")
+    check("deadfixtures: report printed at -n 2", "never_used_fx" in r.stdout, r.stdout[-400:])
 
 
 def gate_pytest_factoryboy(g, args, binary):
@@ -1713,16 +1734,21 @@ def gate_pytest_durations(g, args, binary):
 
 
 def gate_pytest_custom_exit_code(g, args, binary):
-    print("== pytest-custom-exit-code (rstest owns the exit status) ==")
-    # rstest computes the process exit status from merged results, so the plugin's
-    # per-worker exit hook is overridden: --suppress-tests-failed-exit-code cannot
-    # turn a failing run green (the ⚠️ #29 caveat).
+    print("== pytest-custom-exit-code (flags apply to rstest's merged exit status) ==")
+    # The plugin rewrites each worker's session status, never the merged one
+    # rstest exits with; rstest applies --suppress-tests-failed-exit-code itself.
     gc = _plugin_gate(binary, args, "-customexit", ["pytest-custom-exit-code"])
     gc.write("ce/test_ce.py", _OK_BAD)
     r = gc.run("ce", "-n", "2", "--suppress-tests-failed-exit-code")
     check(
-        "custom-exit-code: rstest exit status wins over the plugin",
-        "1 failed, 1 passed" in r.stdout and r.returncode == 1,
+        "custom-exit-code: --suppress-tests-failed-exit-code greens a failing pool run",
+        "1 failed, 1 passed" in r.stdout and r.returncode == 0,
+        f"rc={r.returncode} " + r.stdout[-300:],
+    )
+    r = gc.run("ce", "-n", "2")
+    check(
+        "custom-exit-code: without the flag a failing pool run still exits 1",
+        r.returncode == 1,
         f"rc={r.returncode} " + r.stdout[-300:],
     )
 
