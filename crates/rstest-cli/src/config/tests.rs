@@ -472,6 +472,33 @@ fn shell_split_follows_shlex() {
 }
 
 #[test]
+fn shell_split_spans_cover_each_word_with_its_quotes() {
+    let s = r#"-n4 --dist=loadfile -k 'x or y' --m="a \"b\"" a\ b -- é '' -p xdist"#;
+    let spans = shell_split_spans(s);
+    // Same words as `shell_split`, and each range is the word's raw text.
+    let words: Vec<String> = spans.iter().map(|(w, _)| w.clone()).collect();
+    assert_eq!(words, shell_split(s));
+    let raw: Vec<&str> = spans.iter().map(|(_, r)| &s[r.clone()]).collect();
+    assert_eq!(
+        raw,
+        [
+            "-n4",
+            "--dist=loadfile",
+            "-k",
+            "'x or y'",
+            r#"--m="a \"b\"""#,
+            r"a\ b",
+            "--",
+            "é",
+            "''",
+            "-p",
+            "xdist",
+        ]
+    );
+    assert!(shell_split_spans(" \t ").is_empty());
+}
+
+#[test]
 fn ini_blank_lines_do_not_truncate_multiline_value() {
     // Regression: configparser keeps blank lines inside a value
     // (empty_lines_in_values=True). A blank line right after `key =`

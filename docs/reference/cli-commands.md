@@ -309,6 +309,45 @@ $ rstest xdist-removal-check --xdist-trial tests/
 Session args (paths, `-k`, `-m`, `-p`) are forwarded to the trial runs only.
 The static scan always covers the whole project.
 
+#### `--fix`
+
+Rewrite the pytest config file in place to fix the config findings, then
+report what is left. Review the edit with `git diff`. With `--xdist-trial`,
+the trial runs against the fixed config.
+
+| Finding | Edit |
+|---|---|
+| `-n V` / `--numprocesses V` in `addopts` | dropped; `[tool.rstest] numprocesses = V` (`logical` becomes `"auto"`) |
+| `--dist V` in `addopts`, V one of `loadfile`, `loadscope`, `loadgroup`, `each` | dropped; `[tool.rstest] dist = "V"` |
+| `--dist load` / `--dist worksteal` | dropped (rstest's default) |
+| `--dist no` | dropped; `[tool.rstest] numprocesses = 0` when the same `addopts` has no `-n` |
+| `-p xdist` and the other xdist-only flags | dropped |
+| `pytest-xdist` in `required_plugins` | removed (the key too, once empty) |
+| `rsyncdirs` / `rsyncignore` / `looponfailroots` | key removed |
+
+The rest of the file stays as it was: comments, quoting, other keys, line
+endings and permissions. `[tool.rstest]` keys go to the `pyproject.toml`
+rstest reads them from. With no `pyproject.toml` anywhere up the tree,
+`--fix` creates one in the rootdir holding only `[tool.rstest]`, which
+doesn't move pytest's rootdir or config file. Next to a `setup.py`, pip then
+builds the project through PEP 517, and the report says so.
+
+Left as reported, with the reason:
+
+- a `-n` or `--dist` whose `[tool.rstest]` key is already set to another
+  value: your value stays, and so does the flag;
+- a `-n` or `--dist` when the only `pyproject.toml` is above the rootdir (a
+  monorepo root): a new one would shadow it, so the report prints the key to
+  add there by hand;
+- `PYTEST_ADDOPTS`, which lives in CI files and shells;
+- every source and plugin finding, and every finding on the
+  [`--migrate-allow`](#-migrate-allow-substring) list.
+
+After writing, the config is scanned again. If a fixed finding is still
+there, or pytest would now pick a different config file, the original files
+are restored and the command exits `2`. A second `--fix` changes nothing.
+`rstest migrate-check --fix` is an error: its findings are code changes.
+
 #### `--xdist-trial`
 
 Also run the suite with pytest-xdist hidden from the plugin manager
@@ -328,8 +367,9 @@ full runs, plus the re-runs; without this flag the command runs nothing.
 
 Write the findings as a versioned JSON document (schema `1`) for CI gating:
 `{meta, ready, xdist_version, findings[], trial}`, each finding carrying its
-`kind`, `location`, `text`, `why`, `fix`, `blocking` and `allowed`. Only read
-by `xdist-removal-check`. Missing parent directories are created. A run that
+`kind`, `location`, `text`, `why`, `fix`, `blocking`, `allowed` and `fixed`
+(rewritten by [`--fix`](#-fix); a fixed finding no longer counts against
+`ready`). Only read by `xdist-removal-check`. Missing parent directories are created. A run that
 errors (exit `2`) deletes a report left at this path by an earlier run, so a
 stale `"ready": true` is never read as current. Field reference:
 [Xdist-removal-check](output-schemas.md#xdist-removal-check).
