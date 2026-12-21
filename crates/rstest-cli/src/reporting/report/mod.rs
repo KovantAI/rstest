@@ -551,8 +551,10 @@ pub struct Run {
     pub fixture_times: BTreeMap<(String, String), FixtureTotals>,
     /// Each test's declared fixtures (`baseid::argname`), from the setup
     /// report its worker sent (empty: it declares none): kept in
-    /// `fixture_uses.json` for `rstest explain`.
-    pub fixture_uses: BTreeMap<String, Vec<String>>,
+    /// `fixture_uses.json` for `rstest explain`. Unordered: its writer merges
+    /// it into the file's own map, and a sorted insert per test showed up in
+    /// the driver's profile on fixture-heavy suites.
+    pub fixture_uses: std::collections::HashMap<String, Vec<String>>,
 }
 
 /// [`proto::Inputs`] folded over every report of a run.
@@ -652,7 +654,7 @@ impl Run {
         }
     }
 
-    pub fn record(&mut self, worker: Option<usize>, r: proto::Report) {
+    pub fn record(&mut self, worker: Option<usize>, mut r: proto::Report) {
         if let Some(seen) = &r.inputs {
             let into = &mut self.inputs;
             into.reads.extend(seen.reads.iter().cloned());
@@ -665,8 +667,9 @@ impl Run {
                 None => {}
             }
         }
-        if let Some(fx) = &r.fixtures {
-            self.fixture_uses.insert(r.nodeid.clone(), fx.clone());
+        // Taken, not cloned: nothing below reads the report's fixture list.
+        if let Some(fx) = r.fixtures.take() {
+            self.fixture_uses.insert(r.nodeid.clone(), fx);
         }
         if !r.network.is_empty() {
             // Each attempt (rerun) ships its own list: keep each host once.

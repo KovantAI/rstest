@@ -6,7 +6,8 @@ use std::sync::mpsc;
 
 use anyhow::Result;
 
-use crate::proto::{self, Event};
+use crate::proto;
+use crate::scheduling::pool_run::{spawn_reader, Tagged};
 use crate::scheduling::worker::Worker;
 
 use super::dispatch::{Dispatch, Take};
@@ -20,7 +21,7 @@ pub(super) fn spawn_into(
     idx: usize,
     n: usize,
     args: &[String],
-    tx: &mpsc::Sender<(usize, Result<Event>)>,
+    tx: &mpsc::Sender<Tagged>,
     env: &crate::scheduling::worker::WorkerEnv,
 ) -> Result<Worker> {
     let worker = Worker::spawn(python, Some((idx, n)), env)?;
@@ -34,20 +35,12 @@ pub(super) fn start_into(
     mut worker: Worker,
     idx: usize,
     args: &[String],
-    tx: &mpsc::Sender<(usize, Result<Event>)>,
+    tx: &mpsc::Sender<Tagged>,
 ) -> Result<Worker> {
     worker.send(&proto::Command::RunItemsSession {
         args: args.to_vec(),
     })?;
-    let tx = tx.clone();
-    let mut reader = worker.take_reader()?;
-    std::thread::spawn(move || loop {
-        let event = reader.recv();
-        let done = matches!(event, Ok(Event::Done { .. }) | Err(_));
-        if tx.send((idx, event)).is_err() || done {
-            break;
-        }
-    });
+    spawn_reader(worker.take_reader()?, idx, tx);
     Ok(worker)
 }
 
