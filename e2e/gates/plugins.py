@@ -1468,16 +1468,21 @@ def gate_pytest_durations(g, args, binary):
 
 
 def gate_pytest_custom_exit_code(g, args, binary):
-    print("== pytest-custom-exit-code (rstest owns the exit status) ==")
-    # rstest computes the process exit status from merged results, so the plugin's
-    # per-worker exit hook is overridden: --suppress-tests-failed-exit-code cannot
-    # turn a failing run green (the ⚠️ #29 caveat).
+    print("== pytest-custom-exit-code (flags apply to rstest's merged exit status) ==")
+    # The plugin rewrites each worker's session status, never the merged one
+    # rstest exits with; rstest applies --suppress-tests-failed-exit-code itself.
     gc = _plugin_gate(binary, args, "-customexit", ["pytest-custom-exit-code"])
     gc.write("ce/test_ce.py", _OK_BAD)
     r = gc.run("ce", "-n", "2", "--suppress-tests-failed-exit-code")
     check(
-        "custom-exit-code: rstest exit status wins over the plugin",
-        "1 failed, 1 passed" in r.stdout and r.returncode == 1,
+        "custom-exit-code: --suppress-tests-failed-exit-code greens a failing pool run",
+        "1 failed, 1 passed" in r.stdout and r.returncode == 0,
+        f"rc={r.returncode} " + r.stdout[-300:],
+    )
+    r = gc.run("ce", "-n", "2")
+    check(
+        "custom-exit-code: without the flag a failing pool run still exits 1",
+        r.returncode == 1,
         f"rc={r.returncode} " + r.stdout[-300:],
     )
 

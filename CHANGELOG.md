@@ -22,6 +22,13 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **pytest-custom-exit-code's flags now set rstest's exit status.**
+  `--suppress-tests-failed-exit-code` and `--suppress-no-test-exit-code`
+  changed each worker's status but not the merged one rstest exits with, so
+  a failing run under the pool (or with `--reruns`) still exited 1. rstest
+  now applies them itself, from the command line or `addopts`. A failure
+  from an rstest gate (`--durations-regress`, `--fail-on-leak`,
+  `--doctor-fail-on`, diff coverage) still fails the run.
 - **`--force-sugar` under the pool now says why nothing paints.** At
   `-n ≥ 2` pytest-sugar runs in workers whose stdout is not the terminal, so
   `--force-sugar` did nothing, silently. rstest now warns and points at

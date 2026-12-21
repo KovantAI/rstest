@@ -14,8 +14,8 @@ use super::workers::{
     cap_workers_by_files, cap_workers_by_time, names_existing_path, parse_numprocesses,
 };
 use super::{
-    attach_stream_json, check_require_baseline, dispatch_command, emit_rundone, head_to_none,
-    names_a_selection, pool_plugin_warnings, print_run_banner, reject_looponfail,
+    attach_stream_json, check_require_baseline, custom_exit_status, dispatch_command, emit_rundone,
+    head_to_none, names_a_selection, pool_plugin_warnings, print_run_banner, reject_looponfail,
     resolve_changed_base, warn_windows_timeout,
 };
 use crate::cli::Cli;
@@ -203,6 +203,31 @@ fn pool_plugin_warnings_cover_benchmark_compare_fail_and_force_sugar() {
     assert_eq!(s.len(), 1);
     assert!(s[0].contains("--output bar"));
     assert!(pool_plugin_warnings(1, &sv(&["--force-sugar"])).is_empty());
+}
+
+#[test]
+fn custom_exit_status_applies_pytest_custom_exit_code_flags() {
+    let failed = sv(&["--suppress-tests-failed-exit-code"]);
+    let none = sv(&["--suppress-no-test-exit-code"]);
+    assert_eq!(custom_exit_status(1, &failed), 0);
+    assert_eq!(custom_exit_status(5, &none), 0);
+    // Each flag rewrites only its own status.
+    assert_eq!(custom_exit_status(5, &failed), 5);
+    assert_eq!(custom_exit_status(1, &none), 1);
+    // Usage, internal and interrupt statuses are never touched.
+    for code in [2, 3, 4] {
+        assert_eq!(
+            custom_exit_status(
+                code,
+                &sv(&[
+                    "--suppress-tests-failed-exit-code",
+                    "--suppress-no-test-exit-code",
+                ])
+            ),
+            code
+        );
+    }
+    assert_eq!(custom_exit_status(1, &sv(&["-v"])), 1);
 }
 
 #[test]
