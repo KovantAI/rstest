@@ -1,0 +1,4306 @@
+[
+ {
+  "suite": "attrs",
+  "tests": 1391,
+  "always_run": 8,
+  "probes": [
+   {
+    "kind": "body",
+    "where": "src/attr/validators.py::__repr__",
+    "total": 1391,
+    "needed": 4,
+    "ran": 4,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1379 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/attr/validators.py::__repr__",
+    "total": 1391,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1383 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/attr/validators.py::__repr__",
+    "total": 1391,
+    "needed": 4,
+    "ran": 1383,
+    "excess": 1379,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/attr/validators.py::__repr__",
+    "total": 1391,
+    "needed": 0,
+    "ran": 1383,
+    "excess": 1383,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/attr/validators.py::__repr__",
+    "total": 1391,
+    "needed": 4,
+    "ran": 1383,
+    "excess": 1379,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/attr/_make.py::_setattr_with_converter",
+    "total": 1391,
+    "needed": 115,
+    "ran": 115,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1268 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/attr/_make.py::_setattr_with_converter",
+    "total": 1391,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1383 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/attr/_make.py::_setattr_with_converter",
+    "total": 0,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/attr/_make.py::_setattr_with_converter",
+    "total": 1391,
+    "needed": 0,
+    "ran": 1383,
+    "excess": 1383,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/attr/_make.py::_setattr_with_converter",
+    "total": 0,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/attr/exceptions.py::__init__",
+    "total": 1391,
+    "needed": 200,
+    "ran": 200,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1183 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/attr/exceptions.py::__init__",
+    "total": 1391,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1383 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/attr/exceptions.py::__init__",
+    "total": 1391,
+    "needed": 2,
+    "ran": 1383,
+    "excess": 1381,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/attr/exceptions.py::__init__",
+    "total": 1391,
+    "needed": 0,
+    "ran": 1383,
+    "excess": 1383,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/attr/exceptions.py::__init__",
+    "total": 1391,
+    "needed": 2,
+    "ran": 1383,
+    "excess": 1381,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/attr/_compat.py::_get_annotations",
+    "total": 1391,
+    "needed": 820,
+    "ran": 1383,
+    "excess": 563,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "comment",
+    "where": "src/attr/_compat.py::_get_annotations",
+    "total": 1391,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1383 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "rename",
+    "where": "src/attr/_compat.py::_get_annotations",
+    "total": 0,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "move",
+    "where": "src/attr/_compat.py::_get_annotations",
+    "total": 1391,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1383 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "delete",
+    "where": "src/attr/_compat.py::_get_annotations",
+    "total": 0,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "body",
+    "where": "src/attr/validators.py::__repr__",
+    "total": 1391,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1382 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/attr/validators.py::__repr__",
+    "total": 1391,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1383 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/attr/validators.py::__repr__",
+    "total": 1391,
+    "needed": 1,
+    "ran": 1383,
+    "excess": 1382,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/attr/validators.py::__repr__",
+    "total": 1391,
+    "needed": 0,
+    "ran": 1383,
+    "excess": 1383,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/attr/validators.py::__repr__",
+    "total": 1391,
+    "needed": 1,
+    "ran": 1383,
+    "excess": 1382,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "tests/strategies.py::maybe_underscore_prefix",
+    "total": 1391,
+    "needed": 18,
+    "ran": 18,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1365 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "tests/strategies.py::maybe_underscore_prefix",
+    "total": 1391,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1383 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "tests/strategies.py::maybe_underscore_prefix",
+    "total": 1391,
+    "needed": 18,
+    "ran": 334,
+    "excess": 316,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1049 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "tests/strategies.py::maybe_underscore_prefix",
+    "total": 1391,
+    "needed": 0,
+    "ran": 334,
+    "excess": 334,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1049 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "tests/strategies.py::maybe_underscore_prefix",
+    "total": 1391,
+    "needed": 18,
+    "ran": 334,
+    "excess": 316,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1049 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/attr/_make.py::_frozen_setattrs",
+    "total": 1391,
+    "needed": 199,
+    "ran": 199,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1184 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/attr/_make.py::_frozen_setattrs",
+    "total": 1391,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1383 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/attr/_make.py::_frozen_setattrs",
+    "total": 0,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/attr/_make.py::_frozen_setattrs",
+    "total": 0,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/attr/_make.py::_frozen_setattrs",
+    "total": 0,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/attr/_compat.py::get_return_type",
+    "total": 1391,
+    "needed": 261,
+    "ran": 1383,
+    "excess": 1122,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "comment",
+    "where": "src/attr/_compat.py::get_return_type",
+    "total": 1391,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1383 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "rename",
+    "where": "src/attr/_compat.py::get_return_type",
+    "total": 0,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "move",
+    "where": "src/attr/_compat.py::get_return_type",
+    "total": 1391,
+    "needed": 0,
+    "ran": 1383,
+    "excess": 1383,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "delete",
+    "where": "src/attr/_compat.py::get_return_type",
+    "total": 0,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "body",
+    "where": "src/attr/validators.py::__call__",
+    "total": 1391,
+    "needed": 6,
+    "ran": 6,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1377 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/attr/validators.py::__call__",
+    "total": 1391,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1383 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/attr/validators.py::__call__",
+    "total": 1391,
+    "needed": 6,
+    "ran": 1383,
+    "excess": 1377,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/attr/validators.py::__call__",
+    "total": 1391,
+    "needed": 0,
+    "ran": 1383,
+    "excess": 1383,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/attr/validators.py::__call__",
+    "total": 1391,
+    "needed": 6,
+    "ran": 1383,
+    "excess": 1377,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/attr/_make.py::__call__",
+    "total": 1391,
+    "needed": 16,
+    "ran": 16,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1367 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/attr/_make.py::__call__",
+    "total": 1391,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1383 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/attr/_make.py::__call__",
+    "total": 1391,
+    "needed": 26,
+    "ran": 1383,
+    "excess": 1357,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/attr/_make.py::__call__",
+    "total": 1391,
+    "needed": 0,
+    "ran": 1383,
+    "excess": 1383,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/attr/_make.py::__call__",
+    "total": 1391,
+    "needed": 26,
+    "ran": 1383,
+    "excess": 1357,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_validators.py::test_fail_invalid_member_and_iterable",
+    "total": 1391,
+    "needed": 3,
+    "ran": 3,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1380 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_slots.py::test_slots_with_multiple_cached_property_subclasses_works",
+    "total": 1391,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1382 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_make.py::test_pre_init_kwargs",
+    "total": 1391,
+    "needed": 2,
+    "ran": 2,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1381 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_make.py::test_handler_non_attrs_class",
+    "total": 1391,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1382 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_make.py::test_evolve",
+    "total": 1391,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1382 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_functional.py::test_replaces",
+    "total": 1391,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1382 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_dunders.py::test_validator_slots",
+    "total": 1391,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1382 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_validators.py::test_repr",
+    "total": 1391,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1382 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_annotations.py::test_converter_attrib_annotations",
+    "total": 1391,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1382 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_pattern_matching.py::test_simple_match_case",
+    "total": 1391,
+    "needed": 3,
+    "ran": 3,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1380 of 1391 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   }
+  ],
+  "invalid": {},
+  "stratified": true
+ },
+ {
+  "suite": "click",
+  "tests": 1697,
+  "always_run": 26,
+  "probes": [
+   {
+    "kind": "body",
+    "where": "src/click/testing.py::fileno",
+    "total": 1697,
+    "needed": 3,
+    "ran": 3,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1668 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/click/testing.py::fileno",
+    "total": 1697,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1671 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/click/testing.py::fileno",
+    "total": 1697,
+    "needed": 1,
+    "ran": 1671,
+    "excess": 1670,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/click/testing.py::fileno",
+    "total": 1697,
+    "needed": 0,
+    "ran": 1671,
+    "excess": 1671,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/click/testing.py::fileno",
+    "total": 1697,
+    "needed": 1,
+    "ran": 1671,
+    "excess": 1670,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/click/core.py::resolve_command",
+    "total": 1697,
+    "needed": 59,
+    "ran": 59,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1612 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/click/core.py::resolve_command",
+    "total": 1697,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1671 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/click/core.py::resolve_command",
+    "total": 1697,
+    "needed": 59,
+    "ran": 1671,
+    "excess": 1612,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/click/core.py::resolve_command",
+    "total": 1697,
+    "needed": 0,
+    "ran": 1671,
+    "excess": 1671,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/click/core.py::resolve_command",
+    "total": 1697,
+    "needed": 59,
+    "ran": 1671,
+    "excess": 1612,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/click/core.py::invoke",
+    "total": 1697,
+    "needed": 888,
+    "ran": 888,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 783 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/click/core.py::invoke",
+    "total": 1697,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1671 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/click/core.py::invoke",
+    "total": 1697,
+    "needed": 861,
+    "ran": 1671,
+    "excess": 810,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/click/core.py::invoke",
+    "total": 1697,
+    "needed": 0,
+    "ran": 1671,
+    "excess": 1671,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/click/core.py::invoke",
+    "total": 1697,
+    "needed": 861,
+    "ran": 1671,
+    "excess": 810,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/click/types.py::__init__",
+    "total": 1697,
+    "needed": 2,
+    "ran": 1671,
+    "excess": 1669,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "comment",
+    "where": "src/click/types.py::__init__",
+    "total": 1697,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1671 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "move",
+    "where": "src/click/types.py::__init__",
+    "total": 1697,
+    "needed": 0,
+    "ran": 1671,
+    "excess": 1671,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "body",
+    "where": "src/click/types.py::get_missing_message",
+    "total": 1697,
+    "needed": 2,
+    "ran": 2,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1669 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/click/types.py::get_missing_message",
+    "total": 1697,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1671 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/click/types.py::get_missing_message",
+    "total": 1697,
+    "needed": 2,
+    "ran": 1671,
+    "excess": 1669,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/click/types.py::get_missing_message",
+    "total": 1697,
+    "needed": 0,
+    "ran": 1671,
+    "excess": 1671,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/click/types.py::get_missing_message",
+    "total": 1697,
+    "needed": 2,
+    "ran": 1671,
+    "excess": 1669,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/click/termui.py::unstyle",
+    "total": 1697,
+    "needed": 36,
+    "ran": 36,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1635 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/click/termui.py::unstyle",
+    "total": 1697,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1671 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/click/termui.py::unstyle",
+    "total": 0,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/click/termui.py::unstyle",
+    "total": 1697,
+    "needed": 0,
+    "ran": 1671,
+    "excess": 1671,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/click/termui.py::unstyle",
+    "total": 0,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/click/parser.py::takes_value",
+    "total": 1697,
+    "needed": 409,
+    "ran": 409,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1262 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/click/parser.py::takes_value",
+    "total": 1697,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1671 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/click/parser.py::takes_value",
+    "total": 1697,
+    "needed": 407,
+    "ran": 1671,
+    "excess": 1264,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/click/parser.py::takes_value",
+    "total": 1697,
+    "needed": 0,
+    "ran": 1671,
+    "excess": 1671,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/click/parser.py::takes_value",
+    "total": 1697,
+    "needed": 407,
+    "ran": 1671,
+    "excess": 1264,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/click/decorators.py::new_func",
+    "total": 1697,
+    "needed": 5,
+    "ran": 5,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1666 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "comment",
+    "where": "src/click/decorators.py::new_func",
+    "total": 1697,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1671 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "rename",
+    "where": "src/click/decorators.py::new_func",
+    "total": 1697,
+    "needed": 5,
+    "ran": 5,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1666 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "delete",
+    "where": "src/click/decorators.py::new_func",
+    "total": 1697,
+    "needed": 5,
+    "ran": 5,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1666 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "body",
+    "where": "src/click/_compat.py::__getattr__",
+    "total": 1697,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1670 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/click/_compat.py::__getattr__",
+    "total": 1697,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1671 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/click/_compat.py::__getattr__",
+    "total": 1697,
+    "needed": 1,
+    "ran": 1671,
+    "excess": 1670,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/click/_compat.py::__getattr__",
+    "total": 1697,
+    "needed": 0,
+    "ran": 1671,
+    "excess": 1671,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/click/_compat.py::__getattr__",
+    "total": 1697,
+    "needed": 1,
+    "ran": 1671,
+    "excess": 1670,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/click/_termui_impl.py::__exit__",
+    "total": 1697,
+    "needed": 34,
+    "ran": 34,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1637 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/click/_termui_impl.py::__exit__",
+    "total": 1697,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1671 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/click/_termui_impl.py::__exit__",
+    "total": 1697,
+    "needed": 32,
+    "ran": 1671,
+    "excess": 1639,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/click/_termui_impl.py::__exit__",
+    "total": 1697,
+    "needed": 0,
+    "ran": 1671,
+    "excess": 1671,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/click/_termui_impl.py::__exit__",
+    "total": 1697,
+    "needed": 32,
+    "ran": 1671,
+    "excess": 1639,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_types.py::test_cast_multi_default",
+    "total": 1697,
+    "needed": 7,
+    "ran": 7,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1664 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_options.py::test_type_from_flag_value",
+    "total": 1697,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1670 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_options.py::test_count_default_type_help",
+    "total": 1697,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1670 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_termui.py::test_progressbar_update_with_item_show_func",
+    "total": 1697,
+    "needed": 1,
+    "ran": 217,
+    "excess": 216,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1454 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_stream_lifecycle.py::test_no_streammixer_del",
+    "total": 1697,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1670 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_commands.py::test_command_parse_args_collects_option_prefixes",
+    "total": 1697,
+    "needed": 1,
+    "ran": 90,
+    "excess": 89,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1581 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_basic.py::test_datetime_option_default",
+    "total": 1697,
+    "needed": 1,
+    "ran": 88,
+    "excess": 87,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1583 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_options.py::test_bool_flag_with_type",
+    "total": 1697,
+    "needed": 1,
+    "ran": 644,
+    "excess": 643,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1027 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_options.py::test_prefixes",
+    "total": 1697,
+    "needed": 1,
+    "ran": 644,
+    "excess": 643,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1027 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_context.py::test_with_resource_exception",
+    "total": 1697,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 1670 of 1697 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   }
+  ],
+  "invalid": {
+   "rename/module": 1,
+   "delete/module": 1
+  },
+  "stratified": true
+ },
+ {
+  "suite": "itsdangerous",
+  "tests": 297,
+  "always_run": 0,
+  "probes": [
+   {
+    "kind": "body",
+    "where": "src/itsdangerous/signer.py::get_signature",
+    "total": 297,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 296 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/itsdangerous/signer.py::get_signature",
+    "total": 297,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 297 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/itsdangerous/signer.py::get_signature",
+    "total": 297,
+    "needed": 1,
+    "ran": 297,
+    "excess": 296,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/itsdangerous/signer.py::get_signature",
+    "total": 297,
+    "needed": 0,
+    "ran": 297,
+    "excess": 297,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/itsdangerous/signer.py::get_signature",
+    "total": 297,
+    "needed": 1,
+    "ran": 297,
+    "excess": 296,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/itsdangerous/signer.py::get_signature",
+    "total": 297,
+    "needed": 3,
+    "ran": 3,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 294 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/itsdangerous/signer.py::get_signature",
+    "total": 297,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 297 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/itsdangerous/signer.py::get_signature",
+    "total": 297,
+    "needed": 3,
+    "ran": 297,
+    "excess": 294,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/itsdangerous/signer.py::get_signature",
+    "total": 297,
+    "needed": 0,
+    "ran": 297,
+    "excess": 297,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/itsdangerous/signer.py::get_signature",
+    "total": 297,
+    "needed": 3,
+    "ran": 297,
+    "excess": 294,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/itsdangerous/serializer.py::make_signer",
+    "total": 297,
+    "needed": 230,
+    "ran": 230,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 67 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/itsdangerous/serializer.py::make_signer",
+    "total": 297,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 297 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/itsdangerous/serializer.py::make_signer",
+    "total": 297,
+    "needed": 230,
+    "ran": 297,
+    "excess": 67,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/itsdangerous/serializer.py::make_signer",
+    "total": 297,
+    "needed": 0,
+    "ran": 297,
+    "excess": 297,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/itsdangerous/serializer.py::make_signer",
+    "total": 297,
+    "needed": 230,
+    "ran": 297,
+    "excess": 67,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/itsdangerous/serializer.py::__init__",
+    "total": 297,
+    "needed": 233,
+    "ran": 297,
+    "excess": 64,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "comment",
+    "where": "src/itsdangerous/serializer.py::__init__",
+    "total": 297,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 297 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "rename",
+    "where": "src/itsdangerous/serializer.py::__init__",
+    "total": 297,
+    "needed": 233,
+    "ran": 297,
+    "excess": 64,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "move",
+    "where": "src/itsdangerous/serializer.py::__init__",
+    "total": 297,
+    "needed": 0,
+    "ran": 297,
+    "excess": 297,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "delete",
+    "where": "src/itsdangerous/serializer.py::__init__",
+    "total": 297,
+    "needed": 233,
+    "ran": 297,
+    "excess": 64,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "body",
+    "where": "src/itsdangerous/timed.py::loads_unsafe",
+    "total": 297,
+    "needed": 8,
+    "ran": 8,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 289 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/itsdangerous/timed.py::loads_unsafe",
+    "total": 297,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 297 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/itsdangerous/timed.py::loads_unsafe",
+    "total": 297,
+    "needed": 0,
+    "ran": 297,
+    "excess": 297,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/itsdangerous/timed.py::loads_unsafe",
+    "total": 297,
+    "needed": 0,
+    "ran": 297,
+    "excess": 297,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/itsdangerous/timed.py::loads_unsafe",
+    "total": 297,
+    "needed": 0,
+    "ran": 297,
+    "excess": 297,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/itsdangerous/signer.py::derive_key",
+    "total": 297,
+    "needed": 272,
+    "ran": 272,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 25 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/itsdangerous/signer.py::derive_key",
+    "total": 297,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 297 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/itsdangerous/signer.py::derive_key",
+    "total": 297,
+    "needed": 272,
+    "ran": 297,
+    "excess": 25,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/itsdangerous/signer.py::derive_key",
+    "total": 297,
+    "needed": 0,
+    "ran": 297,
+    "excess": 297,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/itsdangerous/signer.py::derive_key",
+    "total": 297,
+    "needed": 272,
+    "ran": 297,
+    "excess": 25,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/itsdangerous/signer.py::_make_keys_list",
+    "total": 297,
+    "needed": 288,
+    "ran": 297,
+    "excess": 9,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "comment",
+    "where": "src/itsdangerous/signer.py::_make_keys_list",
+    "total": 297,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 297 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "move",
+    "where": "src/itsdangerous/signer.py::_make_keys_list",
+    "total": 297,
+    "needed": 0,
+    "ran": 297,
+    "excess": 297,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "body",
+    "where": "src/itsdangerous/exc.py::__init__",
+    "total": 297,
+    "needed": 24,
+    "ran": 24,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 273 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/itsdangerous/exc.py::__init__",
+    "total": 297,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 297 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/itsdangerous/exc.py::__init__",
+    "total": 297,
+    "needed": 24,
+    "ran": 297,
+    "excess": 273,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/itsdangerous/exc.py::__init__",
+    "total": 297,
+    "needed": 0,
+    "ran": 297,
+    "excess": 297,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/itsdangerous/exc.py::__init__",
+    "total": 297,
+    "needed": 24,
+    "ran": 297,
+    "excess": 273,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/itsdangerous/timed.py::loads",
+    "total": 297,
+    "needed": 77,
+    "ran": 77,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 220 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/itsdangerous/timed.py::loads",
+    "total": 297,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 297 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/itsdangerous/timed.py::loads",
+    "total": 297,
+    "needed": 8,
+    "ran": 297,
+    "excess": 289,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/itsdangerous/timed.py::loads",
+    "total": 297,
+    "needed": 0,
+    "ran": 297,
+    "excess": 297,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/itsdangerous/timed.py::loads",
+    "total": 297,
+    "needed": 8,
+    "ran": 297,
+    "excess": 289,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/itsdangerous/serializer.py::is_text_serializer",
+    "total": 297,
+    "needed": 233,
+    "ran": 297,
+    "excess": 64,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "comment",
+    "where": "src/itsdangerous/serializer.py::is_text_serializer",
+    "total": 297,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 297 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "rename",
+    "where": "src/itsdangerous/serializer.py::is_text_serializer",
+    "total": 297,
+    "needed": 233,
+    "ran": 297,
+    "excess": 64,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "move",
+    "where": "src/itsdangerous/serializer.py::is_text_serializer",
+    "total": 297,
+    "needed": 0,
+    "ran": 297,
+    "excess": 297,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "delete",
+    "where": "src/itsdangerous/serializer.py::is_text_serializer",
+    "total": 297,
+    "needed": 233,
+    "ran": 297,
+    "excess": 64,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_itsdangerous/test_serializer.py::test_serializer",
+    "total": 297,
+    "needed": 60,
+    "ran": 60,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 237 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_itsdangerous/test_signer.py::test_digest_method",
+    "total": 297,
+    "needed": 3,
+    "ran": 3,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 294 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_itsdangerous/test_encoding.py::test_want_bytes",
+    "total": 297,
+    "needed": 2,
+    "ran": 2,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 295 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_itsdangerous/test_timed.py::test_malformed_timestamp",
+    "total": 297,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 296 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_itsdangerous/test_signer.py::test_changed_value",
+    "total": 297,
+    "needed": 3,
+    "ran": 3,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 294 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_itsdangerous/test_serializer.py::test_fallback_signers",
+    "total": 297,
+    "needed": 12,
+    "ran": 12,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 285 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_itsdangerous/test_signer.py::test_key_derivation",
+    "total": 297,
+    "needed": 12,
+    "ran": 12,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 285 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_itsdangerous/test_serializer.py::test_file",
+    "total": 297,
+    "needed": 12,
+    "ran": 12,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 285 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_itsdangerous/test_signer.py::test_invalid_separator",
+    "total": 297,
+    "needed": 3,
+    "ran": 3,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 294 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_itsdangerous/test_signer.py::test_secret_keys",
+    "total": 297,
+    "needed": 3,
+    "ran": 3,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 294 of 297 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   }
+  ],
+  "invalid": {
+   "rename/module": 1,
+   "delete/module": 1
+  },
+  "stratified": true
+ },
+ {
+  "suite": "jinja2",
+  "tests": 911,
+  "always_run": 0,
+  "probes": [
+   {
+    "kind": "body",
+    "where": "src/jinja2/runtime.py::__call__",
+    "total": 911,
+    "needed": 7,
+    "ran": 7,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 904 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/jinja2/runtime.py::__call__",
+    "total": 911,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 911 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/jinja2/runtime.py::__call__",
+    "total": 911,
+    "needed": 7,
+    "ran": 911,
+    "excess": 904,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/jinja2/runtime.py::__call__",
+    "total": 911,
+    "needed": 0,
+    "ran": 911,
+    "excess": 911,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/jinja2/runtime.py::__call__",
+    "total": 911,
+    "needed": 7,
+    "ran": 911,
+    "excess": 904,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/jinja2/runtime.py::__init__",
+    "total": 911,
+    "needed": 58,
+    "ran": 58,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 853 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/jinja2/runtime.py::__init__",
+    "total": 911,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 911 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/jinja2/runtime.py::__init__",
+    "total": 911,
+    "needed": 58,
+    "ran": 911,
+    "excess": 853,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/jinja2/runtime.py::__init__",
+    "total": 911,
+    "needed": 0,
+    "ran": 911,
+    "excess": 911,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/jinja2/runtime.py::__init__",
+    "total": 911,
+    "needed": 58,
+    "ran": 911,
+    "excess": 853,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/jinja2/idtracking.py::find_ref",
+    "total": 911,
+    "needed": 504,
+    "ran": 504,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 407 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/jinja2/idtracking.py::find_ref",
+    "total": 911,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 911 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/jinja2/idtracking.py::find_ref",
+    "total": 911,
+    "needed": 504,
+    "ran": 911,
+    "excess": 407,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/jinja2/idtracking.py::find_ref",
+    "total": 911,
+    "needed": 0,
+    "ran": 911,
+    "excess": 911,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/jinja2/idtracking.py::find_ref",
+    "total": 911,
+    "needed": 504,
+    "ran": 911,
+    "excess": 407,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/jinja2/ext.py::ngettext",
+    "total": 911,
+    "needed": 4,
+    "ran": 911,
+    "excess": 907,
+    "missed": [],
+    "notes": [],
+    "stratum": "module"
+   },
+   {
+    "kind": "comment",
+    "where": "src/jinja2/ext.py::ngettext",
+    "total": 911,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 911 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "body",
+    "where": "src/jinja2/runtime.py::__ne__",
+    "total": 911,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 910 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/jinja2/runtime.py::__ne__",
+    "total": 911,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 911 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/jinja2/runtime.py::__ne__",
+    "total": 911,
+    "needed": 0,
+    "ran": 911,
+    "excess": 911,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/jinja2/runtime.py::__ne__",
+    "total": 911,
+    "needed": 0,
+    "ran": 911,
+    "excess": 911,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/jinja2/runtime.py::__ne__",
+    "total": 911,
+    "needed": 0,
+    "ran": 911,
+    "excess": 911,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/jinja2/sandbox.py::getattr",
+    "total": 911,
+    "needed": 14,
+    "ran": 14,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 897 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/jinja2/sandbox.py::getattr",
+    "total": 911,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 911 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/jinja2/sandbox.py::getattr",
+    "total": 911,
+    "needed": 12,
+    "ran": 911,
+    "excess": 899,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/jinja2/sandbox.py::getattr",
+    "total": 911,
+    "needed": 0,
+    "ran": 911,
+    "excess": 911,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/jinja2/sandbox.py::getattr",
+    "total": 911,
+    "needed": 12,
+    "ran": 911,
+    "excess": 899,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/jinja2/environment.py::get_template",
+    "total": 911,
+    "needed": 109,
+    "ran": 109,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 802 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/jinja2/environment.py::get_template",
+    "total": 911,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 911 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/jinja2/environment.py::get_template",
+    "total": 911,
+    "needed": 109,
+    "ran": 911,
+    "excess": 802,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/jinja2/environment.py::get_template",
+    "total": 911,
+    "needed": 0,
+    "ran": 911,
+    "excess": 911,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/jinja2/environment.py::get_template",
+    "total": 911,
+    "needed": 109,
+    "ran": 911,
+    "excess": 802,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/jinja2/compiler.py::loop_body",
+    "total": 911,
+    "needed": 19,
+    "ran": 19,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 892 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "comment",
+    "where": "src/jinja2/compiler.py::loop_body",
+    "total": 911,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 911 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "rename",
+    "where": "src/jinja2/compiler.py::loop_body",
+    "total": 911,
+    "needed": 19,
+    "ran": 19,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 892 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "delete",
+    "where": "src/jinja2/compiler.py::loop_body",
+    "total": 911,
+    "needed": 19,
+    "ran": 19,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 892 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "body",
+    "where": "src/jinja2/compiler.py::visit_CallBlock",
+    "total": 911,
+    "needed": 8,
+    "ran": 8,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 903 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/jinja2/compiler.py::visit_CallBlock",
+    "total": 911,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 911 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/jinja2/compiler.py::visit_CallBlock",
+    "total": 911,
+    "needed": 8,
+    "ran": 911,
+    "excess": 903,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/jinja2/compiler.py::visit_CallBlock",
+    "total": 911,
+    "needed": 0,
+    "ran": 911,
+    "excess": 911,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/jinja2/compiler.py::visit_CallBlock",
+    "total": 911,
+    "needed": 8,
+    "ran": 911,
+    "excess": 903,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/jinja2/compiler.py::derive_context",
+    "total": 911,
+    "needed": 10,
+    "ran": 10,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 901 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/jinja2/compiler.py::derive_context",
+    "total": 911,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 911 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/jinja2/compiler.py::derive_context",
+    "total": 911,
+    "needed": 10,
+    "ran": 911,
+    "excess": 901,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/jinja2/compiler.py::derive_context",
+    "total": 911,
+    "needed": 0,
+    "ran": 911,
+    "excess": 911,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/jinja2/compiler.py::derive_context",
+    "total": 911,
+    "needed": 10,
+    "ran": 911,
+    "excess": 901,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_imports.py::test_choice_includes",
+    "total": 911,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 910 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_filters.py::test_simple_reject_attr",
+    "total": 911,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 910 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_lexnparse.py::test_php_syntax",
+    "total": 911,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 910 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_filters.py::test_block",
+    "total": 911,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 910 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_filters.py::test_sum_attributes_nested",
+    "total": 911,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 910 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_pickle.py::test_environment",
+    "total": 911,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 910 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_tests.py::test_name_undefined_in_if",
+    "total": 911,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 910 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_filters.py::test_map_sum",
+    "total": 911,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 910 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_core_tags.py::test_namespace_macro",
+    "total": 911,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 910 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_regression.py::test_grouper_repr",
+    "total": 911,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 910 of 911 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   }
+  ],
+  "invalid": {
+   "rename/module": 1,
+   "delete/module": 1
+  },
+  "stratified": true
+ },
+ {
+  "suite": "markupsafe",
+  "tests": 80,
+  "always_run": 1,
+  "probes": [
+   {
+    "kind": "body",
+    "where": "src/markupsafe/__init__.py::rstrip",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/markupsafe/__init__.py::rstrip",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/markupsafe/__init__.py::rstrip",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/markupsafe/__init__.py::rstrip",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/markupsafe/__init__.py::rstrip",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/markupsafe/__init__.py::__html_format__",
+    "total": 80,
+    "needed": 4,
+    "ran": 4,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 75 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/markupsafe/__init__.py::__html_format__",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/markupsafe/__init__.py::__html_format__",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/markupsafe/__init__.py::__html_format__",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/markupsafe/__init__.py::__html_format__",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/markupsafe/__init__.py::format_field",
+    "total": 80,
+    "needed": 12,
+    "ran": 12,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 67 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/markupsafe/__init__.py::format_field",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/markupsafe/__init__.py::format_field",
+    "total": 80,
+    "needed": 8,
+    "ran": 79,
+    "excess": 71,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/markupsafe/__init__.py::format_field",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/markupsafe/__init__.py::format_field",
+    "total": 80,
+    "needed": 8,
+    "ran": 79,
+    "excess": 71,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/markupsafe/__init__.py::center",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/markupsafe/__init__.py::center",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/markupsafe/__init__.py::center",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/markupsafe/__init__.py::center",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/markupsafe/__init__.py::center",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/markupsafe/__init__.py::soft_str",
+    "total": 80,
+    "needed": 2,
+    "ran": 2,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 77 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/markupsafe/__init__.py::soft_str",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/markupsafe/__init__.py::soft_str",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/markupsafe/__init__.py::__init__",
+    "total": 80,
+    "needed": 20,
+    "ran": 20,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 59 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/markupsafe/__init__.py::__init__",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/markupsafe/__init__.py::__init__",
+    "total": 80,
+    "needed": 14,
+    "ran": 79,
+    "excess": 65,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/markupsafe/__init__.py::__init__",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/markupsafe/__init__.py::__init__",
+    "total": 80,
+    "needed": 14,
+    "ran": 79,
+    "excess": 65,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/markupsafe/__init__.py::__repr__",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/markupsafe/__init__.py::__repr__",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/markupsafe/__init__.py::__repr__",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/markupsafe/__init__.py::__repr__",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/markupsafe/__init__.py::__repr__",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/markupsafe/__init__.py::format_map",
+    "total": 80,
+    "needed": 2,
+    "ran": 2,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 77 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/markupsafe/__init__.py::format_map",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/markupsafe/__init__.py::format_map",
+    "total": 80,
+    "needed": 2,
+    "ran": 79,
+    "excess": 77,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/markupsafe/__init__.py::format_map",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/markupsafe/__init__.py::format_map",
+    "total": 80,
+    "needed": 2,
+    "ran": 79,
+    "excess": 77,
+    "missed": [],
+    "notes": [],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/markupsafe/__init__.py::escape",
+    "total": 80,
+    "needed": 26,
+    "ran": 26,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 53 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/markupsafe/__init__.py::escape",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/markupsafe/__init__.py::escape",
+    "total": 80,
+    "needed": 36,
+    "ran": 79,
+    "excess": 43,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/markupsafe/__init__.py::escape",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/markupsafe/__init__.py::escape",
+    "total": 80,
+    "needed": 36,
+    "ran": 79,
+    "excess": 43,
+    "missed": [],
+    "notes": [],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/markupsafe/__init__.py::replace",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/markupsafe/__init__.py::replace",
+    "total": 80,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 79 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/markupsafe/__init__.py::replace",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/markupsafe/__init__.py::replace",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/markupsafe/__init__.py::replace",
+    "total": 80,
+    "needed": 0,
+    "ran": 79,
+    "excess": 79,
+    "missed": [],
+    "notes": [],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_markupsafe.py::test_splitting",
+    "total": 80,
+    "needed": 2,
+    "ran": 2,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 77 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_markupsafe.py::test_escape_silent",
+    "total": 80,
+    "needed": 2,
+    "ran": 2,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 77 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_markupsafe.py::test_formatting_with_objects",
+    "total": 80,
+    "needed": 2,
+    "ran": 2,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 77 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_escape.py::test_escape",
+    "total": 80,
+    "needed": 20,
+    "ran": 20,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 59 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_markupsafe.py::test_complex_custom_formatting",
+    "total": 80,
+    "needed": 2,
+    "ran": 2,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 77 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_markupsafe.py::test_format",
+    "total": 80,
+    "needed": 2,
+    "ran": 2,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 77 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_markupsafe.py::test_missing_interpol",
+    "total": 80,
+    "needed": 6,
+    "ran": 6,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 73 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_markupsafe.py::test_string_interpolation",
+    "total": 80,
+    "needed": 8,
+    "ran": 8,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 71 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_markupsafe.py::test_escape_return_type",
+    "total": 80,
+    "needed": 2,
+    "ran": 2,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 77 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_escape.py::test_subclass",
+    "total": 80,
+    "needed": 2,
+    "ran": 2,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 77 of 80 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   }
+  ],
+  "invalid": {
+   "rename/mid": 1,
+   "delete/mid": 1
+  },
+  "stratified": true
+ },
+ {
+  "suite": "packaging",
+  "tests": 61570,
+  "always_run": 1,
+  "probes": [
+   {
+    "kind": "body",
+    "where": "src/packaging/specifiers.py::_check_arbitrary_unsatisfiable",
+    "total": 61570,
+    "needed": 136,
+    "ran": 136,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61433 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/packaging/specifiers.py::_check_arbitrary_unsatisfiable",
+    "total": 61570,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61569 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/packaging/specifiers.py::_check_arbitrary_unsatisfiable",
+    "total": 61570,
+    "needed": 136,
+    "ran": 9672,
+    "excess": 9536,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51897 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/packaging/specifiers.py::_check_arbitrary_unsatisfiable",
+    "total": 61570,
+    "needed": 0,
+    "ran": 9672,
+    "excess": 9672,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51897 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/packaging/specifiers.py::_check_arbitrary_unsatisfiable",
+    "total": 61570,
+    "needed": 136,
+    "ran": 9672,
+    "excess": 9536,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51897 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/packaging/_parser.py::serialize",
+    "total": 61570,
+    "needed": 3972,
+    "ran": 3972,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 57597 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/packaging/_parser.py::serialize",
+    "total": 61570,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61569 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/packaging/_parser.py::serialize",
+    "total": 61570,
+    "needed": 3972,
+    "ran": 7999,
+    "excess": 4027,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 53570 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/packaging/_parser.py::serialize",
+    "total": 61570,
+    "needed": 0,
+    "ran": 7999,
+    "excess": 7999,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 53570 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/packaging/_parser.py::serialize",
+    "total": 61570,
+    "needed": 3972,
+    "ran": 7999,
+    "excess": 4027,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 53570 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/packaging/version.py::__le__",
+    "total": 61570,
+    "needed": 9011,
+    "ran": 9011,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 52558 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/packaging/version.py::__le__",
+    "total": 61570,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61569 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/packaging/version.py::__le__",
+    "total": 61570,
+    "needed": 0,
+    "ran": 61257,
+    "excess": 61257,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 312 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/packaging/version.py::__le__",
+    "total": 61570,
+    "needed": 0,
+    "ran": 61257,
+    "excess": 61257,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 312 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/packaging/version.py::__le__",
+    "total": 61570,
+    "needed": 0,
+    "ran": 61257,
+    "excess": 61257,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 312 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/packaging/utils.py::canonicalize_name",
+    "total": 61570,
+    "needed": 1566,
+    "ran": 9742,
+    "excess": 8176,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51827 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "comment",
+    "where": "src/packaging/utils.py::canonicalize_name",
+    "total": 61570,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61569 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "move",
+    "where": "src/packaging/utils.py::canonicalize_name",
+    "total": 61570,
+    "needed": 0,
+    "ran": 9742,
+    "excess": 9742,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51827 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "body",
+    "where": "src/packaging/tags.py::ios_platforms",
+    "total": 61570,
+    "needed": 3,
+    "ran": 3,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61566 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/packaging/tags.py::ios_platforms",
+    "total": 61570,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61569 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/packaging/tags.py::ios_platforms",
+    "total": 61570,
+    "needed": 4,
+    "ran": 9952,
+    "excess": 9948,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51617 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/packaging/tags.py::ios_platforms",
+    "total": 61570,
+    "needed": 0,
+    "ran": 9952,
+    "excess": 9952,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51617 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/packaging/tags.py::ios_platforms",
+    "total": 61570,
+    "needed": 4,
+    "ran": 9952,
+    "excess": 9948,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51617 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/packaging/specifiers.py::_canonical_specs",
+    "total": 61570,
+    "needed": 5453,
+    "ran": 5453,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 56116 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/packaging/specifiers.py::_canonical_specs",
+    "total": 61570,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61569 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/packaging/specifiers.py::_canonical_specs",
+    "total": 61570,
+    "needed": 5453,
+    "ran": 9672,
+    "excess": 4219,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51897 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/packaging/specifiers.py::_canonical_specs",
+    "total": 61570,
+    "needed": 0,
+    "ran": 9672,
+    "excess": 9672,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51897 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/packaging/specifiers.py::_canonical_specs",
+    "total": 61570,
+    "needed": 5453,
+    "ran": 9672,
+    "excess": 4219,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51897 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "body",
+    "where": "src/packaging/version.py::__gt__",
+    "total": 61570,
+    "needed": 8932,
+    "ran": 8932,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 52637 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "comment",
+    "where": "src/packaging/version.py::__gt__",
+    "total": 61570,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61569 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "rename",
+    "where": "src/packaging/version.py::__gt__",
+    "total": 61570,
+    "needed": 0,
+    "ran": 61257,
+    "excess": 61257,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 312 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "move",
+    "where": "src/packaging/version.py::__gt__",
+    "total": 61570,
+    "needed": 0,
+    "ran": 61257,
+    "excess": 61257,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 312 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "delete",
+    "where": "src/packaging/version.py::__gt__",
+    "total": 61570,
+    "needed": 0,
+    "ran": 61257,
+    "excess": 61257,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 312 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "core"
+   },
+   {
+    "kind": "body",
+    "where": "src/packaging/specifiers.py::_require_spec_version",
+    "total": 61570,
+    "needed": 2884,
+    "ran": 9672,
+    "excess": 6788,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51897 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "comment",
+    "where": "src/packaging/specifiers.py::_require_spec_version",
+    "total": 61570,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61569 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "rename",
+    "where": "src/packaging/specifiers.py::_require_spec_version",
+    "total": 61570,
+    "needed": 2884,
+    "ran": 9672,
+    "excess": 6788,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51897 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "move",
+    "where": "src/packaging/specifiers.py::_require_spec_version",
+    "total": 61570,
+    "needed": 0,
+    "ran": 9672,
+    "excess": 9672,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51897 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "delete",
+    "where": "src/packaging/specifiers.py::_require_spec_version",
+    "total": 61570,
+    "needed": 2884,
+    "ran": 9672,
+    "excess": 6788,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 51897 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "module"
+   },
+   {
+    "kind": "body",
+    "where": "src/packaging/_parser.py::_restore_value",
+    "total": 61570,
+    "needed": 6,
+    "ran": 6,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61563 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "comment",
+    "where": "src/packaging/_parser.py::_restore_value",
+    "total": 61570,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61569 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "rename",
+    "where": "src/packaging/_parser.py::_restore_value",
+    "total": 61570,
+    "needed": 6,
+    "ran": 7999,
+    "excess": 7993,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 53570 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "move",
+    "where": "src/packaging/_parser.py::_restore_value",
+    "total": 61570,
+    "needed": 0,
+    "ran": 7999,
+    "excess": 7999,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 53570 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "delete",
+    "where": "src/packaging/_parser.py::_restore_value",
+    "total": 61570,
+    "needed": 6,
+    "ran": 7999,
+    "excess": 7993,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 53570 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "leaf"
+   },
+   {
+    "kind": "body",
+    "where": "src/packaging/version.py::post",
+    "total": 61570,
+    "needed": 2772,
+    "ran": 2772,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 58797 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "comment",
+    "where": "src/packaging/version.py::post",
+    "total": 61570,
+    "needed": 0,
+    "ran": 0,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61569 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "rename",
+    "where": "src/packaging/version.py::post",
+    "total": 61570,
+    "needed": 2772,
+    "ran": 61257,
+    "excess": 58485,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 312 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "move",
+    "where": "src/packaging/version.py::post",
+    "total": 61570,
+    "needed": 0,
+    "ran": 61257,
+    "excess": 61257,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 312 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "delete",
+    "where": "src/packaging/version.py::post",
+    "total": 61570,
+    "needed": 2772,
+    "ran": 61257,
+    "excess": 58485,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 312 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": "mid"
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_tags.py::test_linux_platforms_manylinux_unsupported",
+    "total": 61570,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61568 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_specifiers.py::test_comparison_non_specifier",
+    "total": 61570,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61568 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_version.py::test_version_hash",
+    "total": 61570,
+    "needed": 92,
+    "ran": 92,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61477 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_metadata.py::test_disallowed_dynamic",
+    "total": 61570,
+    "needed": 3,
+    "ran": 3,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61566 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_pylock.py::test_pylock_packages_with_dist_and_archive",
+    "total": 61570,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61568 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_specifiers.py::test_arbitrary_equality_is_intersection_preserving",
+    "total": 61570,
+    "needed": 8,
+    "ran": 8,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61561 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_version.py::test_replace_invalid_dev_type",
+    "total": 61570,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61568 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_requirements.py::test_compare_with_string",
+    "total": 61570,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61568 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_dependency_groups.py::test_single_include_group",
+    "total": 61570,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61568 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   },
+   {
+    "kind": "test",
+    "where": "tests/test_metadata.py::test_attributes",
+    "total": 61570,
+    "needed": 1,
+    "ran": 1,
+    "excess": 0,
+    "missed": [],
+    "notes": [
+     "rstest: --incremental: 61568 of 61570 test(s) unchanged since last green -> skipped (cached)"
+    ],
+    "stratum": null
+   }
+  ],
+  "invalid": {
+   "rename/module": 1,
+   "delete/module": 1
+  },
+  "stratified": true
+ }
+]

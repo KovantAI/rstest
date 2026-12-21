@@ -1,0 +1,154 @@
+{
+ "environment": {
+  "date": "2026-12-21",
+  "platform": "macOS-26.6.1-arm64-arm-64bit-Mach-O",
+  "rstest": "rstest 0.14.0",
+  "rstest_commit": "605f31cf",
+  "worker_python": "3.13.13",
+  "pytest": "9.2.0",
+  "cycles": 10,
+  "settle_s": 1.0
+ },
+ "points": [
+  {
+   "workers": 0,
+   "cycles": [
+    {
+     "detect_ms": 319.4,
+     "run_ms": 147.6,
+     "total_ms": 467.0
+    },
+    {
+     "detect_ms": 315.3,
+     "run_ms": 146.9,
+     "total_ms": 462.2
+    },
+    {
+     "detect_ms": 322.3,
+     "run_ms": 134.6,
+     "total_ms": 456.8
+    },
+    {
+     "detect_ms": 311.7,
+     "run_ms": 136.6,
+     "total_ms": 448.3
+    },
+    {
+     "detect_ms": 316.8,
+     "run_ms": 143.9,
+     "total_ms": 460.7
+    },
+    {
+     "detect_ms": 322.4,
+     "run_ms": 145.0,
+     "total_ms": 467.3
+    },
+    {
+     "detect_ms": 319.3,
+     "run_ms": 144.3,
+     "total_ms": 463.6
+    },
+    {
+     "detect_ms": 316.0,
+     "run_ms": 135.1,
+     "total_ms": 451.1
+    },
+    {
+     "detect_ms": 318.7,
+     "run_ms": 143.9,
+     "total_ms": 462.6
+    },
+    {
+     "detect_ms": 319.8,
+     "run_ms": 144.3,
+     "total_ms": 464.1
+    }
+   ],
+   "detect_ms": {
+    "median": 319.0,
+    "min": 311.7,
+    "max": 322.4
+   },
+   "run_ms": {
+    "median": 144.1,
+    "min": 134.6,
+    "max": 147.6
+   },
+   "total_ms": {
+    "median": 462.4,
+    "min": 448.3,
+    "max": 467.3
+   }
+  },
+  {
+   "workers": 2,
+   "cycles": [
+    {
+     "detect_ms": 318.6,
+     "run_ms": 201.3,
+     "total_ms": 519.9
+    },
+    {
+     "detect_ms": 317.4,
+     "run_ms": 105.7,
+     "total_ms": 423.1
+    },
+    {
+     "detect_ms": 323.0,
+     "run_ms": 99.8,
+     "total_ms": 422.8
+    },
+    {
+     "detect_ms": 313.1,
+     "run_ms": 82.4,
+     "total_ms": 395.5
+    },
+    {
+     "detect_ms": 322.1,
+     "run_ms": 88.4,
+     "total_ms": 410.5
+    },
+    {
+     "detect_ms": 319.7,
+     "run_ms": 95.1,
+     "total_ms": 414.8
+    },
+    {
+     "detect_ms": 322.9,
+     "run_ms": 96.2,
+     "total_ms": 419.1
+    },
+    {
+     "detect_ms": 313.6,
+     "run_ms": 86.3,
+     "total_ms": 399.9
+    },
+    {
+     "detect_ms": 322.9,
+     "run_ms": 87.6,
+     "total_ms": 410.5
+    },
+    {
+     "detect_ms": 315.0,
+     "run_ms": 95.1,
+     "total_ms": 410.1
+    }
+   ],
+   "detect_ms": {
+    "median": 319.1,
+    "min": 313.1,
+    "max": 323.0
+   },
+   "run_ms": {
+    "median": 95.1,
+    "min": 82.4,
+    "max": 201.3
+   },
+   "total_ms": {
+    "median": 412.6,
+    "min": 395.5,
+    "max": 519.9
+   }
+  }
+ ]
+}
