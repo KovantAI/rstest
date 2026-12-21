@@ -13,6 +13,14 @@ between 0.x releases and are listed here.
   `--output bar`, its parallel equivalent (the default on a live terminal).
   See [pytest-sugar](docs/guides/plugins.md).
 
+- **Auto-lazy judges the files this run selects, not the whole cache.** One
+  `-m` run of an expensive opt-in tier cached a long-pole file, and every
+  later default run kept full collection over a file it never ran. rstest
+  now records, per set of run args, which files reported tests
+  (`.rstest_cache/selected_files.json`) and the automatic collection choice
+  weighs only those. A selection seen for the first time is judged on the
+  whole cache, as before. See [Lazy collection](docs/concepts/lazy-collection.md).
+
 ## 0.15.0 (2026-12-21)
 
 ### Features

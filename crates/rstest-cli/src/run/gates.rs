@@ -1064,6 +1064,8 @@ fn save_run_records(
             outcome.run.tests().len(),
         );
     }
+    // The files this selection touched, so auto-lazy judges only those.
+    durations::save_selected_files(&durations::selection_key(args), &outcome.run);
     // The workers' peak RSS, for the next memory-aware `-n auto`.
     if let Some(peak) = outcome.peak_rss {
         crate::scheduling::memory::record(peak);

@@ -281,8 +281,14 @@ pub(super) fn collect_lazy(
                         .replace('\\', "/")
                 })
                 .collect();
-            lazy_layout_fits(cache.get(), &rel, n, durations::load_collect())
-                && !lazy_measured_slower(&durations::load_mode_walls(), n)
+            let selected = durations::load_selected_files(&durations::selection_key(args));
+            lazy_layout_fits(
+                cache.get(),
+                selected.as_ref(),
+                &rel,
+                n,
+                durations::load_collect(),
+            ) && !lazy_measured_slower(&durations::load_mode_walls(), n)
         }),
     }
 }
@@ -319,8 +325,14 @@ pub(super) fn requests_doctests<'a>(mut opts: impl Iterator<Item = &'a str>) -> 
 /// one worker spends collecting, `durations::COLLECT_FILE`) times
 /// `(1 - 1/n)`. The excess may use that saving, never less than
 /// [`LAZY_LONG_POLE_SLACK_SECS`] (the whole budget while nothing is recorded).
+///
+/// `selected`, when earlier runs with these args recorded it, limits the
+/// judgment to the files those runs reported: cached files only an opt-in
+/// selection (`-m slow_tier`) reaches neither pin a long pole nor fail the
+/// walk check for a run that deselects them. `None` judges the whole cache.
 pub(super) fn lazy_layout_fits(
     cache: &std::collections::HashMap<String, f64>,
+    selected: Option<&std::collections::HashSet<String>>,
     files: &[String],
     n: usize,
     collect: Option<f64>,
@@ -330,8 +342,11 @@ pub(super) fn lazy_layout_fits(
     // tests, ~0.4s of call time but ~10s on the one worker lazy pins it to.
     let mut per_file: std::collections::HashMap<&str, f64> = std::collections::HashMap::new();
     for (id, secs) in cache {
-        *per_file.entry(crate::text::nodeid_file(id)).or_insert(0.0) +=
-            secs + PER_TEST_OVERHEAD_SECS;
+        let file = crate::text::nodeid_file(id);
+        if selected.is_some_and(|s| !s.contains(file)) {
+            continue;
+        }
+        *per_file.entry(file).or_insert(0.0) += secs + PER_TEST_OVERHEAD_SECS;
     }
     let walked: std::collections::HashSet<&str> = files.iter().map(String::as_str).collect();
     if !per_file.keys().all(|f| walked.contains(f)) {
