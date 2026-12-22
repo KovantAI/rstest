@@ -1967,6 +1967,159 @@ def gate_pytest_postgresql(g, args, binary):
     )
 
 
+_DJ_SETTINGS = """\
+import os
+SECRET_KEY = "x"
+INSTALLED_APPS = ["app"]
+USE_TZ = True
+if os.environ.get("PG_PORT"):
+    DATABASES = {"default": {"ENGINE": "django.db.backends.postgresql", "NAME": "app",
+        "HOST": "127.0.0.1", "PORT": os.environ["PG_PORT"], "USER": "postgres"}}
+else:
+    DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3",
+        "NAME": os.path.abspath("real.sqlite3"),
+        "TEST": {"NAME": os.path.abspath("test.sqlite3")}}}
+"""
+
+# Each run of this migration appends a line: the count of `migrate` runs.
+_DJ_COUNT = """\
+import os
+from django.db import migrations
+def count(apps, schema_editor):
+    with open(os.environ["MIGRATE_LOG"], "a") as f:
+        f.write("x\\n")
+class Migration(migrations.Migration):
+    dependencies = [("app", "0001_initial")]
+    operations = [migrations.RunPython(count)]
+"""
+
+_DJ_TEST = """\
+import os, pytest
+from django.db import connection
+from app.models import Item
+@pytest.mark.parametrize("i", range(8))
+@pytest.mark.django_db
+def test_item(i):
+    name = connection.settings_dict["NAME"]
+    # <template>_gwN (Postgres) or <template>_gwN.sqlite3
+    assert "_" + os.environ["PYTEST_XDIST_WORKER"] in name, name
+    Item.objects.create(name=str(i))
+    assert Item.objects.count() == 1
+"""
+
+
+def _django_project(gd, sub):
+    gd.write(f"{sub}/settings.py", _DJ_SETTINGS)
+    gd.write(f"{sub}/app/__init__.py", "")
+    gd.write(f"{sub}/app/migrations/__init__.py", "")
+    gd.write(
+        f"{sub}/app/models.py",
+        "from django.db import models\n"
+        "class Item(models.Model):\n"
+        "    name = models.CharField(max_length=10)\n",
+    )
+    gd.write(
+        f"{sub}/app/migrations/0001_initial.py",
+        "from django.db import migrations, models\n"
+        "class Migration(migrations.Migration):\n"
+        "    initial = True\n"
+        "    operations = [migrations.CreateModel('Item', [\n"
+        "        ('id', models.AutoField(primary_key=True)),\n"
+        "        ('name', models.CharField(max_length=10))])]\n",
+    )
+    gd.write(f"{sub}/app/migrations/0002_count.py", _DJ_COUNT)
+    gd.write(f"{sub}/test_db.py", _DJ_TEST)
+    gd.write(
+        f"{sub}/pyproject.toml",
+        '[tool.pytest.ini_options]\nDJANGO_SETTINGS_MODULE = "settings"\npythonpath = ["."]\n'
+        '[tool.rstest]\nshared-fixtures = ["django_db_setup"]\n',
+    )
+
+
+def _django_clone_checks(gd, sub, label, env=None):
+    root = gd.tmp / sub
+    log = root / "migrate.log"
+    env = {"MIGRATE_LOG": str(log), **(env or {})}
+
+    def run():
+        log.unlink(missing_ok=True)
+        r = gd.run("-n", "4", "test_db.py", cwd=str(root), env_extra=env, timeout=180)
+        runs = len(log.read_text().splitlines()) if log.exists() else 0
+        return r, runs
+
+    r, runs = run()
+    check(
+        f"django-db-clone {label}: -n 4 passes on per-worker clones",
+        "8 passed" in r.stdout,
+        r.stdout[-600:],
+    )
+    check(
+        f"django-db-clone {label}: migrate ran once, not once per worker", runs == 1, f"{runs} runs"
+    )
+    r, runs = run()
+    check(
+        f"django-db-clone {label}: an unchanged rerun reuses the template",
+        "8 passed" in r.stdout and runs == 0,
+        f"{runs} runs\n{r.stdout[-400:]}",
+    )
+    count = root / "app" / "migrations" / "0002_count.py"
+    count.write_text(count.read_text() + "# edited\n")
+    r, runs = run()
+    check(
+        f"django-db-clone {label}: an edited migration rebuilds once",
+        "8 passed" in r.stdout and runs == 1,
+        f"{runs} runs\n{r.stdout[-400:]}",
+    )
+
+
+def gate_django_db_clone(g, args, binary):
+    # `shared-fixtures = ["django_db_setup"]`: one worker migrates a template
+    # DB, every worker clones it; the template is reused while the migration
+    # files are unchanged. Before: listing it was refused, and pytest-django
+    # ran `migrate` once per worker.
+    print("== django_db_setup in shared-fixtures (migrate once, clone per worker) ==")
+    gd = _plugin_gate(binary, args, "-django", ["django", "pytest-django", "psycopg[binary]"])
+    _django_project(gd, "sqlite")
+    _django_clone_checks(gd, "sqlite", "sqlite")
+    if not _services_enabled():
+        print("  skip postgres: set RSTEST_GATE_SERVICES=1 to run (needs a postgres install)")
+        return
+    if not (shutil.which("initdb") and shutil.which("pg_ctl")):
+        check("django-db-clone postgres: initdb/pg_ctl on PATH", False)
+        return
+    import socket
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = str(sock.getsockname()[1])
+    data = gd.tmp / "pgdata"
+    subprocess.run(
+        ["initdb", "-D", str(data), "-U", "postgres", "-A", "trust"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "pg_ctl",
+            "-D",
+            str(data),
+            "-o",
+            f"-p {port} -k {gd.tmp}",
+            "-l",
+            str(gd.tmp / "pg.log"),
+            "-w",
+            "start",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    try:
+        _django_project(gd, "pg")
+        _django_clone_checks(gd, "pg", "postgres", {"PG_PORT": port})
+    finally:
+        subprocess.run(["pg_ctl", "-D", str(data), "-m", "fast", "stop"], capture_output=True)
+
+
 def gate_pytest_playwright(g, args, binary):
     print("== pytest-playwright (per-worker browser context) ==")
     if not _services_enabled():

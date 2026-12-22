@@ -325,16 +325,30 @@ def test_celery_session_fixtures_cannot_be_shared(tmp_path, name):
         plugin.pytest_fixture_setup(_Def(lambda: None, argname=name), None)
 
 
-def test_django_db_setup_cannot_be_shared(tmp_path):
+def test_django_db_setup_override_cannot_be_shared(tmp_path):
     # Its effect is process-local: create_test_db points only the setting-up
     # worker's connection at the test DB. Shared, every other worker would get
-    # its None value and keep the real database NAME, and run against it.
+    # its None value and keep the real database NAME, and run against it. A
+    # conftest override (this lambda) is refused; pytest-django's own is cloned.
     plugin = shared.SharedFixtures({"django_db_setup"}, tmp_path, "gw0")
     fixturedef = _Def(lambda: None, argname="django_db_setup")
     func = fixturedef.func
     with pytest.raises(pytest.fail.Exception, match="real database"):
         plugin.pytest_fixture_setup(fixturedef, None)
     assert fixturedef.func is func
+
+
+def test_pytest_django_db_setup_becomes_migrate_once_clone_per_worker(tmp_path):
+    def django_db_setup():
+        yield
+
+    django_db_setup.__module__ = "pytest_django.fixtures"
+    plugin = shared.SharedFixtures({"django_db_setup"}, tmp_path, "gw0")
+    fixturedef = _Def(django_db_setup, argname="django_db_setup")
+    plugin.pytest_fixture_setup(fixturedef, None)
+    assert fixturedef.func.__qualname__.startswith("clone_fixture.")
+    plugin.pytest_fixture_setup(fixturedef, None)  # wrapped once
+    assert fixturedef.func.__qualname__.startswith("clone_fixture.")
 
 
 def test_only_listed_fixtures_are_wrapped_and_only_once(tmp_path):
