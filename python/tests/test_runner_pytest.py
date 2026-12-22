@@ -301,54 +301,60 @@ def test_contained_reports_base_exception_as_collect_error():
     assert "config-time boom" in payload["longrepr"]
 
 
-def test_pool_coverage_args_standalone_untouched(monkeypatch):
-    monkeypatch.delenv("RSTEST_WORKER_ID", raising=False)
-    assert runner_pytest._pool_coverage_args(["--cov=."]) == ["--cov=."]
+def _early_cov(monkeypatch, worker_id, erase=None, **opts):
+    """Run KeepEarlyCoverage's early hook on a fake early config; return
+    (parsed options after the hook, config files gw0 erased)."""
+    from types import SimpleNamespace
 
-
-def test_pool_coverage_args_without_cov_untouched(monkeypatch):
-    monkeypatch.setenv("RSTEST_WORKER_ID", "gw1")
-    assert runner_pytest._pool_coverage_args(["t.py"]) == ["t.py"]
-
-
-def test_pool_coverage_args_honors_user_append_and_no_cov(monkeypatch):
-    monkeypatch.setenv("RSTEST_WORKER_ID", "gw0")
+    if worker_id is None:
+        monkeypatch.delenv("RSTEST_WORKER_ID", raising=False)
+    else:
+        monkeypatch.setenv("RSTEST_WORKER_ID", worker_id)
     erased: list[str] = []
-    monkeypatch.setattr(runner_pytest, "_erase_coverage_data", erased.append)
-    for args in (["--cov=.", "--cov-append"], ["--cov", "--no-cov"]):
-        assert runner_pytest._pool_coverage_args(args) == args
+    monkeypatch.setattr(runner_pytest, "_erase_coverage_data", erase or erased.append)
+    ns = SimpleNamespace(**{"cov_source": ["."], "cov_append": False, "no_cov": False, **opts})
+    gen = runner_pytest.KeepEarlyCoverage().pytest_load_initial_conftests(
+        SimpleNamespace(known_args_namespace=ns)
+    )
+    next(gen)
+    return ns, erased
+
+
+def test_early_cov_standalone_untouched(monkeypatch):
+    ns, erased = _early_cov(monkeypatch, None)
+    assert ns.cov_append is False and erased == []
+
+
+def test_early_cov_without_cov_untouched(monkeypatch):
+    ns, erased = _early_cov(monkeypatch, "gw0", cov_source=None)
+    assert ns.cov_append is False and erased == []
+
+
+def test_early_cov_honors_user_append_and_no_cov(monkeypatch):
+    ns, erased = _early_cov(monkeypatch, "gw0", cov_append=True)
     assert erased == []
+    ns, erased = _early_cov(monkeypatch, "gw0", no_cov=True)
+    assert ns.cov_append is False and erased == []
 
 
-def test_pool_coverage_args_only_gw0_erases(monkeypatch):
-    # Every worker skips pytest-cov's own erase; gw0 alone erases up front.
-    erased: list[str] = []
-    monkeypatch.setattr(runner_pytest, "_erase_coverage_data", erased.append)
-    monkeypatch.setenv("RSTEST_WORKER_ID", "gw1")
-    assert runner_pytest._pool_coverage_args(["--cov=."]) == ["--cov-append", "--cov=."]
-    assert erased == []
-    monkeypatch.setenv("RSTEST_WORKER_ID", "gw0")
-    args = ["--cov=.", "--cov-config", "setup.cfg"]
-    assert runner_pytest._pool_coverage_args(args) == ["--cov-append", *args]
-    assert erased == ["setup.cfg"]
+def test_early_cov_only_gw0_erases(monkeypatch):
+    # Every worker skips pytest-cov's own (parallel) erase; gw0 alone erases
+    # .coverage up front. The options are pytest's parsed ones, so --cov from
+    # ini addopts counts the same as one on the command line.
+    ns, erased = _early_cov(monkeypatch, "gw1")
+    assert ns.cov_append is True and erased == []
+    ns, erased = _early_cov(monkeypatch, "gw0", cov_config="setup.cfg")
+    assert ns.cov_append is True and erased == ["setup.cfg"]
 
 
-def test_pool_coverage_args_without_coverage_installed_leaves_args(monkeypatch):
-    # gw0 cannot erase without coverage: no --cov-append either, so
+def test_early_cov_without_coverage_installed_leaves_options(monkeypatch):
+    # gw0 cannot erase without coverage: no cov_append either, so
     # pytest-cov reports the missing dependency its own way.
-    monkeypatch.setenv("RSTEST_WORKER_ID", "gw0")
-
     def no_coverage(config_file):
         raise ImportError("No module named 'coverage'")
 
-    monkeypatch.setattr(runner_pytest, "_erase_coverage_data", no_coverage)
-    assert runner_pytest._pool_coverage_args(["--cov=."]) == ["--cov=."]
-
-
-def test_cov_config_forms():
-    assert runner_pytest._cov_config(["--cov=."]) == ".coveragerc"
-    assert runner_pytest._cov_config(["--cov-config=tox.ini"]) == "tox.ini"
-    assert runner_pytest._cov_config(["--cov-config", "setup.cfg"]) == "setup.cfg"
+    ns, _ = _early_cov(monkeypatch, "gw0", erase=no_coverage)
+    assert ns.cov_append is False
 
 
 def test_erase_coverage_data_retries_transient_lock(monkeypatch, tmp_path):
