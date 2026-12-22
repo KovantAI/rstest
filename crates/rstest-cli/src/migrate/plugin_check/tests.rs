@@ -1,4 +1,7 @@
-use super::{names_plugin, note, plugin_name, row, verdict, Verdict};
+use super::super::try_cmd::TimedRun;
+use super::super::{Outcomes, Phase, Rec};
+use super::{leg, names_plugin, no_verdict, note, plugin_name, probe, row, verdict, Verdict};
+use crate::reporting::sink::Sink;
 
 #[test]
 fn verdict_follows_the_table() {
@@ -61,4 +64,128 @@ fn dead_master_match_is_the_plugin_label_normalized() {
     let conftest = "rstest: warning: conftest.py:3 runs only when there is no workerinput \
                     (the xdist controller); ...";
     assert!(!names_plugin(conftest, "pytest-foo"));
+}
+
+#[test]
+fn every_verdict_has_its_table_mark() {
+    let m = |v| row("p", v, "n");
+    assert!(m(Verdict::Works).contains("| ✅ Works |"));
+    assert!(m(Verdict::Caveat).contains("| ⚠️ Caveat |"));
+    assert!(m(Verdict::SerialOnly).contains("| 🔶 `-n 0` |"));
+    assert!(m(Verdict::DiffersSerially).contains("| ❓ Differs serially |"));
+}
+
+#[test]
+fn note_covers_caveat_and_differs_serially() {
+    let n = note(Verdict::Caveat, 5, "3", 0, "pytest 9");
+    assert!(
+        n.starts_with("Own suite: 5 tests identical to pytest at -n 3, but it has code that runs only on an xdist controller; check that path by hand (rstest "),
+        "{n}"
+    );
+    let n = note(Verdict::DiffersSerially, 7, "4", 2, "pytest 9");
+    assert!(
+        n.starts_with("Own suite: 2 of 7 tests differ from pytest at -n 4 and at -n 0 (a pytest version difference or an rstest bug; file an issue) (rstest "),
+        "{n}"
+    );
+    assert!(n.ends_with(", pytest 9)."), "{n}");
+}
+
+fn tmpdir(tag: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("rstest-pc-unit-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn run(outcomes: Option<Outcomes>) -> TimedRun {
+    TimedRun {
+        outcomes,
+        collect_errors: vec![],
+        workers: None,
+        versions: None,
+        wall: 1.5,
+        code: 0,
+    }
+}
+
+#[test]
+fn leg_counts_recorded_tests_and_zero_without_a_run() {
+    let rec = Rec {
+        phase: Phase::Pass,
+        wall: 0.0,
+        cpu: None,
+        resource: None,
+    };
+    let out: Outcomes = [("a".into(), rec), ("b".into(), rec)].into();
+    let l = leg("rstest", "4", &run(Some(out)), Some(1));
+    assert_eq!(
+        (l.label, l.n.as_str(), l.tests, l.wall, l.differ),
+        ("rstest", "4", 2, 1.5, Some(1))
+    );
+    assert_eq!(leg("pytest", "–", &run(None), None).tests, 0);
+}
+
+#[test]
+fn no_verdict_explains_removes_stale_json_and_exits_2() {
+    let dir = tmpdir("nv");
+    let json = dir.join("pc.json");
+    std::fs::write(&json, "{}").unwrap();
+    let (mut sink, cap) = Sink::captured();
+    assert_eq!(no_verdict(&mut sink, Some(&json), "pytest ran no tests"), 2);
+    assert!(!json.exists(), "stale JSON must be removed");
+    let out = cap.out();
+    assert!(
+        out.starts_with("rstest plugin-check: no verdict: pytest ran no tests.\n"),
+        "{out}"
+    );
+    assert!(out.contains("python -m pytest -q"), "{out}");
+    // No JSON path, or one that doesn't exist: still a clean exit 2.
+    assert_eq!(no_verdict(&mut sink, None, "x"), 2);
+    assert_eq!(no_verdict(&mut sink, Some(&json), "x"), 2);
+}
+
+/// A fake interpreter: a shell script that prints `stdout` and records argv.
+#[cfg(unix)]
+fn fake_python(dir: &std::path::Path, stdout: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let p = dir.join("python");
+    std::fs::write(
+        &p,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$3\" > \"$0.arg\"\ncat <<'EOF'\n{stdout}\nEOF\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+#[cfg(unix)]
+#[test]
+fn probe_reads_version_and_entry_points() {
+    let dir = tmpdir("probe");
+    let py = fake_python(
+        &dir,
+        r#"{"version": "1.2.3", "eps": ["foo = pytest_foo.plugin", 7]}"#,
+    );
+    let (v, eps) = probe(&py, "pytest-foo");
+    assert_eq!(v.as_deref(), Some("1.2.3"));
+    // Non-string entries are dropped rather than failing the probe.
+    assert_eq!(eps, vec!["foo = pytest_foo.plugin".to_string()]);
+    let arg = std::fs::read_to_string(dir.join("python.arg")).unwrap();
+    assert_eq!(
+        arg.trim(),
+        "pytest-foo",
+        "the dist name is the script's argv[1]"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn probe_is_empty_when_not_installed_or_unreadable() {
+    let dir = tmpdir("probe-empty");
+    // Not installed: the script prints `{}`.
+    assert_eq!(probe(&fake_python(&dir, "{}"), "x"), (None, vec![]));
+    // Garbage on stdout.
+    assert_eq!(probe(&fake_python(&dir, "Traceback"), "x"), (None, vec![]));
+    // No interpreter at all.
+    assert_eq!(probe(&dir.join("missing"), "x"), (None, vec![]));
 }

@@ -193,7 +193,9 @@ The plugin's name is `[project].name` from `./pyproject.toml`, else the
 directory name. Install the plugin in the interpreter rstest uses
 (`pip install -e .`) so workers load its `pytest11` entry point; without one
 rstest says so, and workers see the plugin only through your conftest or
-pytester. Tests that use `pytester` work in both modes: `runpytest()` runs a
+pytester. With `PYTEST_DISABLE_PLUGIN_AUTOLOAD` set, neither pytest nor the
+workers auto-load that entry point, so the plugin is tested only where the
+suite loads it itself (`-p`, `pytest_plugins`); rstest prints a note. Tests that use `pytester` work in both modes: `runpytest()` runs a
 nested session inside the worker (with rstest's vendored pytest),
 `runpytest_subprocess()` runs the interpreter's own pytest, and both inherit
 `PYTEST_XDIST_WORKER`, as under xdist.
