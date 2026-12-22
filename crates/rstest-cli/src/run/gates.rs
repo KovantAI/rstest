@@ -1135,11 +1135,8 @@ fn push_run(
         run_uid,
         cache_remote,
         shard,
-        changed_base,
-        since_green,
         head,
         history_commit,
-        incremental_active,
         ..
     } = *post;
     let remote = cache_remote.unwrap(); // validated at entry
@@ -1153,15 +1150,17 @@ fn push_run(
     // green once every shard of it has pushed one.
     // A dirty tree's green proves nothing about HEAD (as `after_run`).
     let dirty = history_commit.is_some_and(|c| c.ends_with("-dirty"));
-    let green = (exitstatus == 0
-        && !dirty
-        && changed_base.is_none()
-        && !since_green
-        && !incremental_active
-        && !crate::since_green::run_narrows_suite(args, scope))
-    .then(|| crate::since_green::GreenPart {
-        snapshot: crate::since_green::capture(scope, python, head.as_deref(), dirty, started_epoch),
-        shard,
+    let green = (exitstatus == 0 && !dirty && whole_suite(cfg, post, run, args)).then(|| {
+        crate::since_green::GreenPart {
+            snapshot: crate::since_green::capture(
+                scope,
+                python,
+                head.as_deref(),
+                dirty,
+                started_epoch,
+            ),
+            shard,
+        }
     });
     let seg = remote::segment_from_run(
         format!("{uid}{shard_suffix}"),
@@ -1302,6 +1301,22 @@ fn carry_forward_coverage(
     }
 }
 
+/// The run covered the whole suite, or one whole shard of it: nothing left
+/// out by `-k`/`-m`/a path/`--deselect`, `--changed`/`--since-green`,
+/// `--incremental` (cached entries), `--budget` or `--watch`. A green marker
+/// (local green env, or one pushed by `--cache-push`) needs this; a shard is
+/// the caller's call.
+fn whole_suite(cfg: &RunConfig, post: &PostRun, run: &report::Run, args: &[String]) -> bool {
+    !cfg.passthrough
+        && !post.since_green
+        && post.changed_base.is_none()
+        && !post.incremental_active
+        && cfg.budget.is_none()
+        && !cfg.watch
+        && run.cached_nodeids().is_empty()
+        && !crate::since_green::run_narrows_suite(args, &cfg.scope)
+}
+
 /// What changed since green: a green run records its environment, a red
 /// one says what differs from the last green. On the final exit code, so
 /// a gate that turned the run red counts. Not on `replay`: a diagnostic
@@ -1317,7 +1332,6 @@ fn record_green_env(
     sink: &mut Sink,
 ) {
     let RunConfig {
-        passthrough,
         ref python,
         ref scope,
         ..
@@ -1325,20 +1339,11 @@ fn record_green_env(
     let PostRun {
         started_epoch,
         shard,
-        changed_base,
-        since_green,
         head,
         history_commit,
         ..
     } = *post;
-    let full_suite = !passthrough
-        && shard.is_none()
-        && !since_green
-        && changed_base.is_none()
-        && cfg.budget.is_none()
-        && !cfg.watch
-        && run.cached_nodeids().is_empty()
-        && !crate::since_green::run_narrows_suite(args, scope);
+    let full_suite = shard.is_none() && whole_suite(cfg, post, run, args);
     let dirty = history_commit.is_some_and(|c| c.ends_with("-dirty"));
     let now = crate::since_green::capture(scope, python, head.as_deref(), dirty, started_epoch);
     crate::since_green::after_run(sink, exitstatus, full_suite, &now);

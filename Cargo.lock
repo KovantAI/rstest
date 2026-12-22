@@ -1013,6 +1013,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "toml",
+ "toml_edit",
  "unicode-width",
  "ureq",
  "windows-sys 0.101.0",
@@ -1289,6 +1290,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

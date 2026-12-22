@@ -15,6 +15,17 @@ between 0.x releases and are listed here.
   pytest-django's `django_db_setup` was refused before; an override of it in
   a conftest still is. See
   [Migrate a Django test database once](docs/guides/parallel-safety.md#migrate-a-django-test-database-once).
+- **`rstest xdist-removal-check --fix` rewrites the pytest config for you.**
+  It drops the xdist flags from `addopts` and moves `-n` / `--dist` to
+  `[tool.rstest]` (`--dist no` becomes `numprocesses = 0`). It also removes
+  `pytest-xdist` from `required_plugins` and xdist's ini keys. Comments,
+  quoting, other keys, line endings and permissions stay as they were. With
+  no `pyproject.toml` up the tree it creates one holding only
+  `[tool.rstest]`. The config is re-scanned after the write, and the
+  original files come back if anything is off. A conflicting
+  `[tool.rstest]` value, `PYTEST_ADDOPTS` and source findings are left as
+  reported. The JSON report gains a `fixed` field per finding. See
+  [`--fix`](docs/reference/cli-commands.md#-fix).
 - **`shared-fixtures = ["@docker"]`: one Docker stack per run.** The `@docker`
   set shares pytest-docker's `docker_services` and every session-scoped
   pytest-docker-tools fixture, without listing names. pytest-docker-tools
