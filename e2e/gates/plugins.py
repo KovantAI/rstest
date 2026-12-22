@@ -494,11 +494,13 @@ def gate_pytest_benchmark_pool(g, args, binary):
         "    benchmark.pedantic(lambda: time.sleep(d), rounds=3, iterations=1)\n",
     )
     store = f"--benchmark-storage={gb.tmp / 'bmc_store'}"  # own store: autosave above wrote 0001
-    gb.run("bmc", "-n", "2", store, "--benchmark-save=base", env_extra={"BM_SLEEP": "0.001"})
-    cmp = ["bmc", "-n", "2", store, "--benchmark-compare=0001", "--benchmark-compare-fail=min:50%"]
-    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.001"})
+    # 20ms baseline, fail at +200%: a loaded macOS runner oversleeps a 1ms
+    # sleep by well over 50% (flaked the old 1ms / min:50% pair); 200ms is +900%.
+    gb.run("bmc", "-n", "2", store, "--benchmark-save=base", env_extra={"BM_SLEEP": "0.02"})
+    cmp = ["bmc", "-n", "2", store, "--benchmark-compare=0001", "--benchmark-compare-fail=min:200%"]
+    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.02"})
     check("benchmark: -n 2 compare-fail, no regression exits 0", r.returncode == 0, r.stdout[-300:])
-    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.05"})
+    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.2"})
     check(
         "benchmark: -n 2 compare-fail, regression exits 1",
         r.returncode == 1 and "PerformanceRegression" in r.stdout,
