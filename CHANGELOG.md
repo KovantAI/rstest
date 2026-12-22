@@ -53,6 +53,10 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **No false `--benchmark-compare-fail` warning under the pool.** rstest
+  warned that a pytest-benchmark regression fails the run only at `-n 0`. It
+  already failed a pool run too (exit 1, `ERROR <session:
+  PerformanceRegression>`); the warning is gone.
 - **A shared fixture's `request.addfinalizer` teardown waits for every
   worker.** It ran when the worker that set the fixture up ended its session,
   so a shared pytest-docker-tools container was removed while other workers
@@ -186,6 +190,10 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **No false `--benchmark-compare-fail` warning under the pool.** rstest
+  warned that a pytest-benchmark regression fails the run only at `-n 0`. It
+  already failed a pool run too (exit 1, `ERROR <session:
+  PerformanceRegression>`); the warning is gone.
 - **A session error no longer stops a `--collect lazy` run.** An error that
   escapes a worker's pytest session (a warning raised at unconfigure under
   `filterwarnings = error`, such as a leaked socket's `ResourceWarning`) was
@@ -380,6 +388,10 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **No false `--benchmark-compare-fail` warning under the pool.** rstest
+  warned that a pytest-benchmark regression fails the run only at `-n 0`. It
+  already failed a pool run too (exit 1, `ERROR <session:
+  PerformanceRegression>`); the warning is gone.
 - **`--incremental` re-runs the tests that use a fixture whose helper
   changed.** When a shared fixture in a `conftest.py` called into a module
   that only the conftest imports, an edit to that module re-ran only the
@@ -495,6 +507,10 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **No false `--benchmark-compare-fail` warning under the pool.** rstest
+  warned that a pytest-benchmark regression fails the run only at `-n 0`. It
+  already failed a pool run too (exit 1, `ERROR <session:
+  PerformanceRegression>`); the warning is gone.
 - **Lazy collection no longer merges same-named tests across files on
   Windows.** Run with no path arguments from a directory whose path is
   spelled differently from its canonical form (an 8.3 short name such as
@@ -582,6 +598,10 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **No false `--benchmark-compare-fail` warning under the pool.** rstest
+  warned that a pytest-benchmark regression fails the run only at `-n 0`. It
+  already failed a pool run too (exit 1, `ERROR <session:
+  PerformanceRegression>`); the warning is gone.
 - **`--fork-pool` runs end sooner.** Waiting for forked workers to exit
   checked every 10ms; it now starts at 0.5ms and backs off, so a worker that
   exits at once is noticed within ~1ms instead of 10ms.
@@ -623,6 +643,10 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **No false `--benchmark-compare-fail` warning under the pool.** rstest
+  warned that a pytest-benchmark regression fails the run only at `-n 0`. It
+  already failed a pool run too (exit 1, `ERROR <session:
+  PerformanceRegression>`); the warning is gone.
 - **`xdist-removal-check --xdist-trial` doesn't blame a flaky test on the
   uninstall.** The trial ran the suite once with pytest-xdist loaded and once
   hidden, and any test that passed in the first and failed in the second
@@ -689,6 +713,10 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **No false `--benchmark-compare-fail` warning under the pool.** rstest
+  warned that a pytest-benchmark regression fails the run only at `-n 0`. It
+  already failed a pool run too (exit 1, `ERROR <session:
+  PerformanceRegression>`); the warning is gone.
 - **The duration cache stays fast on large suites.** A run parsed
   `.rstest_cache/durations.json` up to four times and checked each entry's
   source file separately, and entries left by an earlier rootdir were never
@@ -979,6 +1007,10 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **No false `--benchmark-compare-fail` warning under the pool.** rstest
+  warned that a pytest-benchmark regression fails the run only at `-n 0`. It
+  already failed a pool run too (exit 1, `ERROR <session:
+  PerformanceRegression>`); the warning is gone.
 - **A test that a plugin reports in a phase of its own counts as failed,
   not as an error.** pytest-forked reports a crashed child as one
   `when="???"` report; rstest dropped it, so the test showed no progress
@@ -1120,6 +1152,10 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **No false `--benchmark-compare-fail` warning under the pool.** rstest
+  warned that a pytest-benchmark regression fails the run only at `-n 0`. It
+  already failed a pool run too (exit 1, `ERROR <session:
+  PerformanceRegression>`); the warning is gone.
 - **`--durations-regress` keeps firing when the change also edited the test's
   file.** Saving the duration cache dropped a changed file's entries as stale,
   including the baseline of a test the gate had just flagged, so the next run

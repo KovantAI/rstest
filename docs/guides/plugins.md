@@ -100,7 +100,7 @@ verified/inferred marker), see the
 | pytest-forked | ⚠️ Caveat | V | Broken on pytest 9.2 up to 1.7.5 (every forked test fails with `EXITED with status 3`, under plain pytest too); needs the release carrying [pytest-forked#112](https://github.com/pytest-dev/pytest-forked/pull/112). Once fixed: `--forked` (after `--`) or `@pytest.mark.forked` runs each test in a forked child inside the worker: module state can't leak between tests, and a crashing child fails only its test (counted failed, as in pytest). Unix only. Use it as a stopgap for an ISOLATION finding, or for a test that segfaults |
 | pytest-repeat | ✅ Works | i | `@mark.repeat(N)` expands at collection, so the copies are ordinary items that distribute across workers |
 | freezegun | ✅ Works | V | in-process time freezing is per-worker (the freezegun, aiohttp, itsdangerous, langchain and python-dateutil corpus suites load it in parallel). The pytest-freezer and pytest-freezegun wrappers use the same model but are not gated (i). Keep `now()` out of parametrize IDs unless every worker computes the same string (see [unstable parametrize IDs](../concepts/compatibility.md#unstable-parametrize-ids)) |
-| pytest-benchmark | ⚠️ Caveat | V | with a measuring flag (`--benchmark-only`, `--benchmark-json`, ...) benchmark tests run alone on one worker after the parallel phase and the table prints on stderr; without one it stays auto-disabled. `--benchmark-compare-fail` fails the run only at `-n 0` |
+| pytest-benchmark | ⚠️ Caveat | V | with a measuring flag (`--benchmark-only`, `--benchmark-json`, ...) benchmark tests run alone on one worker after the parallel phase and the table prints on stderr; without one it stays auto-disabled. `--benchmark-compare-fail` fails the run at any `-n` |
 | pytest-order | ✅ Works | V | the ordered tests run as one chain on one worker, in the plugin's order, under every `--dist` mode (one chain per module or class with `--order-scope`; a `before=`/`after=` mark pulls in the test it names). Order relative to unmarked tests (`last` after everything else) holds only at `-n 0`. Chain members are not rerun. pytest-ordering works the same way |
 | pytest-randomly | ✅ Works | V | rstest supplies one shared seed; see [below](#plugins-that-expect-an-xdist-controller) |
 | pytest-random-order | ✅ Works | V | rstest supplies one shared seed; global order follows rstest's dispatch. See [below](#plugins-that-expect-an-xdist-controller) |
@@ -411,9 +411,7 @@ proven otherwise. rstest ships native, merged-from-the-orchestrator
 equivalents for the common jobs (`--junitxml`, `--report-json`, `--cov`,
 native `--html`), which are whole-suite documents at any worker count.
 
-`--benchmark-compare-fail` (pytest-benchmark measures under the pool, but a
-regression fails the run only at `-n 0`) gets a warning before a parallel run.
-For other plugins and conftests, pass
+For plugins and conftests, pass
 [`--warn-on-dead-master-path`](../reference/cli.md#-warn-on-dead-master-path)
 (or run `rstest try`, which turns it on): it reads their code for a
 controller-only branch that does real work and names each one.
