@@ -113,7 +113,9 @@ to xdist semantics. Two consequences:
   per-worker database names, per-worker directories.
 - For pytest-django users this already works: rstest announces itself
   exactly like an xdist worker (`gw0`, `gw1`, ...), so the test database
-  per worker is suffixed automatically.
+  per worker is suffixed automatically. To run `migrate` once instead of
+  once per worker, see
+  [Migrate a Django test database once](#migrate-a-django-test-database-once).
 
 To run one instead for the whole run (one docker-compose stack, one broker),
 name it in [`shared-fixtures`](#share-one-session-fixture-across-workers).
@@ -166,10 +168,12 @@ ignored.
   that use it, naming the reason.
 - **Only the value is shared, not side effects.** A fixture that works by
   changing its own process (setting env vars, patching settings) changes only
-  the worker that set it up. pytest-django's `django_db_setup` is refused for
-  this reason: shared, every other worker would keep the real database `NAME`
-  and run its tests against the real database. pytest-django already gives
-  each worker its own test database. celery's `celery_session_app` and
+  the worker that set it up. pytest-django's `django_db_setup` is the one
+  exception rstest handles itself, by cloning (see
+  [Migrate a Django test database once](#migrate-a-django-test-database-once)).
+  Your own override of `django_db_setup` in a conftest is refused: shared,
+  every other worker would keep the real database `NAME` and run its tests
+  against the real database. celery's `celery_session_app` and
   `celery_session_worker` are refused too: the worker thread runs only in the
   process that started it, so tasks sent from any other worker would never
   run. To share a broker, list your own session fixture that starts it and
@@ -187,6 +191,41 @@ ignored.
 - **A crashed worker.** If it was using the value, teardown no longer waits
   for it. If it set the value up, the other workers keep using the value,
   but its teardown never runs, so the stack outlives the run.
+
+### Migrate a Django test database once
+
+pytest-django runs `migrate` in every worker, each into its own
+`test_<name>_gwN`. On a fresh CI database that is N full migration runs at
+once on one server. List `django_db_setup` in `shared-fixtures` to run it once:
+
+```toml
+[tool.rstest]
+shared-fixtures = ["django_db_setup"]
+```
+
+One worker migrates a template database, `<test name>_tpl<hash>`. Every
+worker then gets its own copy, made with Django's `clone_test_db`: Postgres
+`CREATE DATABASE ... TEMPLATE`, a file copy for SQLite. Each worker's
+connection points at its copy, `<template>_gwN`, which is dropped when the
+worker's session ends.
+
+- **The template is kept between runs.** Its hash covers the migration
+  files, the Django version and the alias's `ENGINE` and `TEST` settings. The
+  next run with the same hash skips `migrate` and only clones; an edited or
+  new migration builds a new template and drops the old one. A data
+  migration's `RunPython` code that lives outside the migration files is not
+  hashed: pass `--create-db` after changing it. `--create-db` and
+  `--nomigrations` rebuild the template every run.
+- **`--reuse-db` makes no difference.** The template is the cache; the
+  per-worker copies are always dropped.
+- **Postgres and file-backed SQLite only.** Any other engine (MySQL, Oracle),
+  an in-memory SQLite test database, a `TEST: {"MIRROR": ...}` alias or two
+  aliases on one database fall back to pytest-django's own per-worker setup,
+  with a warning naming the reason. The corpus suites only test in-memory
+  SQLite, so they don't cover this path
+  ([what pytest-django's evidence covers](../reference/corpus-plugins.md#what-pytest-djangos-evidence-covers)).
+- **A crash mid-migrate leaves no template.** It is built under
+  `<template>_building` and renamed only once `migrate` succeeds.
 
 ### Teardown timing and `--setup-show` / `--setup-plan`
 

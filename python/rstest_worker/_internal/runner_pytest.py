@@ -102,32 +102,6 @@ def _erase_coverage_data(config_file: str) -> None:
             time.sleep(delay)
 
 
-def _pool_coverage_args(args: list[str]) -> list[str]:
-    """Make exactly one pool worker erase the previous run's coverage data.
-
-    pytest-cov starts a Central controller in `pytest_load_initial_conftests`,
-    before rstest sets `workerinput`, and that controller erases `.coverage`.
-    Every worker doing so at once races on the same file (on Windows the loser
-    dies with WinError 5, taking the id-carrier with it). The erase itself is
-    load-bearing - covtool's combine merges any `.coverage` left on disk - so
-    gw0 does it up front and every worker runs with `--cov-append` to skip
-    pytest-cov's own. A user-passed `--cov-append` / `--no-cov` is honored.
-    """
-    worker_id = os.environ.get("RSTEST_WORKER_ID")
-    if worker_id is None:
-        return args
-    if not any(a == "--cov" or a.startswith("--cov=") for a in args):
-        return args
-    if "--cov-append" in args or "--no-cov" in args:
-        return args
-    if worker_id == "gw0":
-        try:
-            _erase_coverage_data(_cov_config(args))
-        except ImportError:
-            return args  # no coverage installed: pytest-cov will report it
-    return ["--cov-append", *args]
-
-
 class KeepEarlyCoverage:
     """Save what pytest-cov measured before the pool worker's own coverage.
 
@@ -137,7 +111,37 @@ class KeepEarlyCoverage:
     while conftests imported the project, so without it a package a conftest
     imports has no measured import-time lines. Saved to its own suffixed file,
     the orchestrator's combine merges it with the rest (context-free lines).
+
+    It also makes exactly one pool worker erase the previous run's data.
+    pytest-cov's Central controller erases at start, and its suffixed data
+    file makes that a parallel erase: it deletes every `.coverage.*`,
+    including the file a sibling worker is writing right then (which dies
+    with "no such table"; on Windows the erase itself can lose to a sibling's
+    handle with WinError 5). So gw0 erases `.coverage` up front and every
+    worker runs with cov_append. Decided on the parsed options, so `--cov`
+    from addopts/PYTEST_ADDOPTS counts. The erase is load-bearing: covtool's
+    combine merges any `.coverage` left on disk. A user `--cov-append` /
+    `--no-cov` is honored.
     """
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_load_initial_conftests(self, early_config):
+        # Wrapper: runs before pytest-cov's tryfirst impl builds its controller.
+        opts = early_config.known_args_namespace
+        worker_id = os.environ.get("RSTEST_WORKER_ID")
+        if (
+            worker_id is not None
+            and getattr(opts, "cov_source", None)
+            and not getattr(opts, "cov_append", False)
+            and not getattr(opts, "no_cov", False)
+        ):
+            try:
+                if worker_id == "gw0":
+                    _erase_coverage_data(getattr(opts, "cov_config", ".coveragerc"))
+                opts.cov_append = True
+            except ImportError:
+                pass  # no coverage installed: pytest-cov will report it
+        return (yield)
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_sessionstart(self, session):
@@ -180,7 +184,6 @@ def _pytest_main(args: list[str], plugins: list) -> int:
 def run_session(args: list[str], conn) -> int:
     """Item-dispatch session (pool mode)."""
     _prime_coverage_core(args)
-    args = _pool_coverage_args(args)
     plugins = [
         ItemDispatchPlugin(conn),
         MaxfailExemptions(pool=True),
@@ -194,7 +197,6 @@ def run_session(args: list[str], conn) -> int:
 def run_lazy_session(args: list[str], conn) -> int:
     """Lazy-collection session (pool mode, --collect lazy)."""
     _prime_coverage_core(args)
-    args = _pool_coverage_args(args)
     plugins = [
         LazyDispatchPlugin(conn),
         MaxfailExemptions(pool=True),

@@ -1341,6 +1341,21 @@ def gate_incremental_out_of_scope_source(g, args, binary):
         and "without --cov" not in r.stderr,
         r.stderr[-300:] + r.stdout[-200:],
     )
+    # pytest-cov's own start-up erase is a parallel one (every .coverage.*):
+    # in the pool it deleted the data file a sibling worker was writing, which
+    # then died with "no such table: file". A planted sibling file stands in
+    # for that in-flight one: an addopts-only pool run must leave it alone.
+    sibling = sp / ".coverage.sibling.pid1.Xsiblingx"
+    for stale in [*sp.glob(".coverage.*"), sp / ".coverage"]:
+        if stale.exists():
+            stale.unlink()
+    sibling.write_bytes(b"")
+    r = g.run("test_a.py", "test_b.py", "-n", "2", "--cov-report=", cwd=sp, env_extra=env)
+    check(
+        "incremental(oos): addopts-only --cov pool run keeps a sibling's data file",
+        r.returncode == 0 and sibling.exists(),
+        r.stderr[-300:] + r.stdout[-200:],
+    )
     g.write("incroos/helper.py", "def h():\n    return 10  # edited via addopts\n")
     r = run_plain()
     check(

@@ -26,6 +26,9 @@ session-scoped pytest-docker-tools fixture (`image`, `build`, `fetch`, and
 `container`/`network`/`volume` made with `scope="session"`). Their values hold
 a `DockerClient`, which does not pickle: it goes over as a reference, and each
 worker loads it as its own `docker_client`.
+
+`django_db_setup` (pytest-django's own) is not pickled across: one worker
+migrates a template database and each worker clones it (`django_db`).
 """
 
 from __future__ import annotations
@@ -51,11 +54,15 @@ DOCKER = "@docker"
 # Known fixtures whose work is a side effect in the process that runs them, so
 # the shared value carries nothing the other workers need.
 _PROCESS_LOCAL = {
+    # pytest-django's own is replaced by migrate-once, clone-per-worker
+    # (`django_db`); this is for a conftest override.
     "django_db_setup": (
-        "can't be shared: it points only the worker that runs it at the test "
-        "database, so every other worker would keep the real database NAME and "
-        "run its tests against the real database. Remove it from shared-fixtures; "
-        "pytest-django already gives each worker its own test database"
+        "can't be shared: it is your own override of pytest-django's, and it "
+        "points only the worker that runs it at the test database, so every "
+        "other worker would keep the real database NAME and run its tests "
+        "against the real database. Remove it from shared-fixtures, or drop the "
+        "override to get pytest-django's, which rstest migrates once and clones "
+        "per worker"
     ),
     **dict.fromkeys(
         ("celery_session_app", "celery_session_worker"),
@@ -366,6 +373,13 @@ class SharedFixtures:
         )
         if name not in self._names and not in_set:
             return None
+        digest = hashlib.sha1(fixturedef.baseid.encode()).hexdigest()[:10]
+        home = self._root / f"{name}-{digest}"
+        if name == "django_db_setup" and fixturedef.func.__module__ == "pytest_django.fixtures":
+            from rstest_worker._internal.django_db import clone_fixture
+
+            fixturedef.func = clone_fixture(fixturedef.func, home, self._worker, self._pid)
+            return None
         problem = None
         if name in _PROCESS_LOCAL:
             problem = _PROCESS_LOCAL[name]
@@ -379,8 +393,5 @@ class SharedFixtures:
             problem = "is async; shared fixtures must be sync"
         if problem:
             pytest.fail(f"[tool.rstest] shared-fixtures: fixture {name!r} {problem}", pytrace=False)
-        digest = hashlib.sha1(fixturedef.baseid.encode()).hexdigest()[:10]
-        fixturedef.func = shared_fixture(
-            fixturedef.func, name, self._root / f"{name}-{digest}", self._worker, self._pid
-        )
+        fixturedef.func = shared_fixture(fixturedef.func, name, home, self._worker, self._pid)
         return None

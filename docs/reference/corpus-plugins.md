@@ -115,7 +115,10 @@ database is private to each process anyway, so these runs prove the plugin
 loads and passes under the pool, but they do **not** exercise the
 `test_<name>_gwN` database naming a server-backed database (Postgres, MySQL)
 relies on, which is why the matrix marks it `V*`. Verify
-that on your own suite, or with `rstest migrate-check`.
+that on your own suite, or with `rstest migrate-check`. The `django_db_clone`
+gate does run pytest-django on Postgres under the pool, but with
+[`shared-fixtures = ["django_db_setup"]`](../guides/parallel-safety.md#migrate-a-django-test-database-once),
+which names each worker's copy itself.
 
 ## How this table was produced
 

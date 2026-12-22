@@ -16,6 +16,14 @@ between 0.x releases and are listed here.
   Entries must already have rstest and the project's deps installed. Ranges
   like `>=3.12,<3.13` still mean one interpreter. See
   [`--python`](docs/reference/cli.md#-python-path-or-version).
+- **`shared-fixtures = ["django_db_setup"]`: migrate once, clone per
+  worker.** One worker migrates a template test database and every worker
+  clones it (Postgres `CREATE DATABASE ... TEMPLATE`, a file copy for
+  SQLite), instead of each worker running `migrate`. The template is kept
+  and reused while the migration files are unchanged. Listing
+  pytest-django's `django_db_setup` was refused before; an override of it in
+  a conftest still is. See
+  [Migrate a Django test database once](docs/guides/parallel-safety.md#migrate-a-django-test-database-once).
 - **Plugins' terminal summaries show under the pool.** At `-n ≥ 2` worker
   stdout is not the terminal, so whatever a plugin or conftest wrote from
   `pytest_terminal_summary` (pytest-memray's report, a custom section) or
