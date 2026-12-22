@@ -1,0 +1,168 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CostReport",
+  "description": "What the recorded runs cost, per runner size.",
+  "type": "object",
+  "properties": {
+    "groups": {
+      "description": "One group per core count and `-n`, fewest cores first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/CostGroup"
+      }
+    },
+    "meta": {
+      "description": "Envelope metadata.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Meta"
+        }
+      ]
+    },
+    "runs_without_cost": {
+      "description": "Recorded runs with no cost data (written before history schema 4).",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "subset_runs": {
+      "description": "Runs left out for running under 90% of their group's largest test\ncount (`--changed`, `--lf`, `-k`).",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "meta",
+    "runs_without_cost",
+    "subset_runs",
+    "groups"
+  ],
+  "definitions": {
+    "CostGroup": {
+      "description": "Runs on one runner size with one `-n`. Every value is the median over the\ngroup's newest 20 whole-suite runs.",
+      "type": "object",
+      "properties": {
+        "busy_seconds": {
+          "description": "Summed test time over every worker, in seconds.",
+          "type": "number",
+          "format": "double"
+        },
+        "busy_share": {
+          "description": "Busy time over workers x wall, 0 to 1.",
+          "type": "number",
+          "format": "double"
+        },
+        "core_minutes": {
+          "description": "Billed core-minutes per run: cores x wall.",
+          "type": "number",
+          "format": "double"
+        },
+        "cores": {
+          "description": "The runner's core count (`available_parallelism`).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "cpu_runs": {
+          "description": "Of those, runs that measured CPU (`--doctor`, a live stream).",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "idle_workers": {
+          "description": "Workers idle 40% or more of the run.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "long_pole_seconds": {
+          "description": "The longest single test (setup and call), in seconds: no `-n` makes\nthe wall shorter.",
+          "type": "number",
+          "format": "double"
+        },
+        "runs": {
+          "description": "Runs the medians are over.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "suggested_wall_seconds": {
+          "description": "That `-n`'s estimated wall seconds.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "suggested_workers": {
+          "description": "The smallest `-n` whose estimated wall stays within 10% of today's;\nabsent when no smaller `-n` does.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "wall_seconds": {
+          "description": "Run wall seconds.",
+          "type": "number",
+          "format": "double"
+        },
+        "workers": {
+          "description": "Pool size (`-n`); 1 for an in-process run.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "cores",
+        "workers",
+        "runs",
+        "cpu_runs",
+        "wall_seconds",
+        "core_minutes",
+        "busy_seconds",
+        "busy_share",
+        "idle_workers",
+        "long_pole_seconds",
+        "suggested_workers",
+        "suggested_wall_seconds"
+      ]
+    },
+    "Meta": {
+      "description": "Envelope metadata for the cost document.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Constant discriminator: always `\"cost\"`.",
+          "type": "string"
+        },
+        "rstest_version": {
+          "description": "The rstest version that wrote the document.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "Constant producer tag: always `\"rstest\"`.",
+          "type": "string"
+        },
+        "schema": {
+          "description": "Document schema version.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "runner",
+        "kind",
+        "schema",
+        "rstest_version"
+      ]
+    }
+  }
+}

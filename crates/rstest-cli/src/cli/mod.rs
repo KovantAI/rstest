@@ -168,8 +168,15 @@ pub(crate) enum Command {
     /// tests, duration drift and the runs. Needs no interpreter.
     Report {
         /// Where to write it (default `.rstest_cache/report.html`).
-        #[arg(long, value_name = "PATH")]
+        #[arg(long, value_name = "PATH", conflicts_with = "cost")]
         out: Option<PathBuf>,
+        /// Print what the recorded runs cost instead, per runner size: wall,
+        /// billed core-minutes, idle workers and a right-sizing `-n`.
+        #[arg(long)]
+        cost: bool,
+        /// With `--cost`: emit it as JSON (schema-stamped) to stdout.
+        #[arg(long, requires = "cost")]
+        json: bool,
     },
 
     /// What changed since the last green run, without running tests: commits,

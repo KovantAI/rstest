@@ -910,6 +910,51 @@ runner's runs. Each test keeps only its newest `RSTEST_HISTORY_RUNS` runs, so
 runs older than a test's oldest kept entry would undercount; the page leaves
 them out and says how many.
 
+#### What runs cost: `--cost`
+
+`rstest report --cost` prints what the recorded runs cost instead of writing
+the page: per runner size, the wall, the billed core-minutes and how busy the
+workers were, with the smallest `-n` that would keep the wall about the same.
+
+```console
+$ rstest report --cost
+Cost per runner size (median of the newest 20 whole-suite runs):
+
+  16 cores, -n 16: 20 run(s), wall 3m02s, 48.5 core-minutes per run, workers busy 58%
+    6 of 16 workers idle 40% or more of the run; -n 10 keeps wall within 10% (est. 3m20s, long pole 2m58s)
+
+  32 cores, -n 32: 8 run(s), wall 1m51s, 59.2 core-minutes per run, workers busy 44%
+    20 of 32 workers idle 40% or more of the run; -n 12 keeps wall within 10% (est. 2m02s, long pole 1m48s)
+
+CPU measured on 0 of 28 runs; 3 subset run(s) left out.
+```
+
+Runs are grouped by the runner's core count and `-n`, so two runner sizes
+(or two `-n` values on one) get separate rows. Each row is the median over
+the group's newest 20 whole-suite runs; a run with fewer than 90% of the
+group's largest test count (`--changed`, `--lf`, `-k`) is left out and
+counted.
+
+- `core-minutes per run`: cores x wall, what a per-core CI runner bills.
+- `workers busy`: the summed test time (setup, call and teardown) over
+  workers x wall.
+- `idle 40% or more`: workers that ran tests for 60% of the wall or less.
+- `-n K keeps wall within 10%`: the smallest `-n` whose estimated wall
+  stays within 10% of today's. The estimate keeps today's overhead
+  (startup, collection, imbalance) and adds the larger of an even share of
+  the busy time and the long pole, the slowest single test, which no `-n`
+  shortens. It is a starting point: measure the suggested `-n` before
+  keeping it.
+- `-n N on C cores: K cores unused`: the pool is smaller than the runner.
+
+Each run records this from rstest 0.16.0 on; older runs are counted as
+predating cost data. CPU time is only measured under
+[`--doctor`](cli.md#-doctor) and a live stream, so the CPU count is usually 0.
+`--json` writes the same numbers as a schema-stamped object on stdout
+(`{meta, runs_without_cost, subset_runs, groups}`). Field reference:
+[Cost JSON](output-schemas.md#cost). As with the page, run it after
+`--cache-pull` on CI to see every runner's runs.
+
 ### `since-green`
 
 What changed since the last green run, without running tests: the commits

@@ -99,6 +99,12 @@ fn outputs() -> Vec<Output> {
             schema: schema_of::<crate::flaky::FlakyReport>(),
         },
         Output {
+            name: "cost",
+            title: "Cost",
+            source: "`report --cost --json`",
+            schema: schema_of::<crate::cost::CostReport>(),
+        },
+        Output {
             name: "since-green",
             title: "Since green",
             source: "`since-green --json`",
