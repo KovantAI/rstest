@@ -936,6 +936,24 @@ impl Run {
         &self.tests
     }
 
+    /// Per worker: summed protocol seconds and test count, keyed by worker
+    /// name (`serial` when none was recorded). A worker that ran no test is
+    /// absent. The doctor's load balance and the history's per-run `busy`
+    /// both read this, so they can't drift.
+    pub fn busy_by_worker(&self) -> BTreeMap<&str, (f64, usize)> {
+        let mut by_worker: BTreeMap<&str, (f64, usize)> = BTreeMap::new();
+        for e in self.tests.values() {
+            if let Some(d) = e.protocol_seconds() {
+                let slot = by_worker
+                    .entry(e.worker.as_deref().unwrap_or("serial"))
+                    .or_default();
+                slot.0 += d;
+                slot.1 += 1;
+            }
+        }
+        by_worker
+    }
+
     /// nodeid -> call duration as measured this run (the `--durations-regress`
     /// comparison). A test an interrupt stopped mid-run has no real duration
     /// and is left out.

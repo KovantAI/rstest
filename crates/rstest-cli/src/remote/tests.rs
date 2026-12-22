@@ -427,6 +427,7 @@ fn hist_seg(id: &str, at: u64, outcome: &str) -> Segment {
                 commit: Some(format!("c-{id}")),
                 env: String::new(),
                 fixtures: Vec::new(),
+                cost: None,
             },
             tests: HashMap::from([(
                 "t::a".to_string(),
@@ -510,6 +511,7 @@ fn base_history_is_packed_small_keyed_and_strict() {
             commit: Some(format!("{r:040x}")),
             env: "f".repeat(64),
             fixtures: Vec::new(),
+            cost: None,
         },
         tests: (0..200)
             .map(|t| {

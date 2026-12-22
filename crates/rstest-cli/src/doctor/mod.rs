@@ -818,18 +818,9 @@ fn parallel_efficiency(
     wall: f64,
     long_pole: f64,
 ) -> Option<ParallelEfficiency> {
-    let tests = run.tests();
     (workers > 1 && test_time > 0.0).then(|| {
-        let mut by_worker: BTreeMap<&str, (f64, usize)> = BTreeMap::new();
-        for e in tests.values() {
-            if let Some(d) = e.protocol_seconds() {
-                let w = e.worker.as_deref().unwrap_or("serial");
-                let slot = by_worker.entry(w).or_default();
-                slot.0 += d;
-                slot.1 += 1;
-            }
-        }
-        let mut workers_busy: Vec<WorkerLoad> = by_worker
+        let mut workers_busy: Vec<WorkerLoad> = run
+            .busy_by_worker()
             .into_iter()
             .map(|(worker, (busy, n))| WorkerLoad {
                 worker: worker.to_string(),
