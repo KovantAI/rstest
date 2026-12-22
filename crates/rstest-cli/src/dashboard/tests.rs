@@ -15,6 +15,7 @@ fn history(tests: &[(&str, &str, f32)]) -> History {
             commit: Some("caaaaaaaaaaa".into()),
             env: String::new(),
             fixtures: Vec::new(),
+            cost: None,
         });
     }
     for (id, strip, secs) in tests {

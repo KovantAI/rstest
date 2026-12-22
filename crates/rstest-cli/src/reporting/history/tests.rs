@@ -26,6 +26,7 @@ fn meta(epoch: u64) -> RunMeta {
         commit: Some(format!("c{epoch}")),
         env: "fp".into(),
         fixtures: Vec::new(),
+        cost: None,
     }
 }
 
@@ -608,42 +609,43 @@ fn flips_need_the_same_clean_commit() {
     assert_eq!(h.flippers(3), ["rescued"]);
 }
 
+fn report(nodeid: &str, outcome: &str) -> crate::proto::Report {
+    crate::proto::Report {
+        start: None,
+        stop: None,
+        nodeid: nodeid.into(),
+        when: "call".into(),
+        outcome: outcome.into(),
+        duration: 0.5,
+        longrepr: None,
+        wasxfail: false,
+        skip_reason: None,
+        cpu: None,
+        wide_setup: None,
+        thread_delta: None,
+        fd_delta: None,
+        sections: Vec::new(),
+        lineno: None,
+        subtest: false,
+        crash: None,
+        xfail_reason: None,
+        skip_location: None,
+        network: Vec::new(),
+        inputs: None,
+        fixtures: None,
+        marker_timeout: None,
+        no_rerun: false,
+        subtest_desc: None,
+        subtest_shown: false,
+        xleak: None,
+        cause: None,
+    }
+}
+
 fn run_of(tests: &[(&str, &str)]) -> Run {
     let mut run = Run::default();
     for (nodeid, outcome) in tests {
-        run.record(
-            None,
-            crate::proto::Report {
-                start: None,
-                stop: None,
-                nodeid: (*nodeid).into(),
-                when: "call".into(),
-                outcome: (*outcome).into(),
-                duration: 0.5,
-                longrepr: None,
-                wasxfail: false,
-                skip_reason: None,
-                cpu: None,
-                wide_setup: None,
-                thread_delta: None,
-                fd_delta: None,
-                sections: Vec::new(),
-                lineno: None,
-                subtest: false,
-                crash: None,
-                xfail_reason: None,
-                skip_location: None,
-                network: Vec::new(),
-                inputs: None,
-                fixtures: None,
-                marker_timeout: None,
-                no_rerun: false,
-                subtest_desc: None,
-                subtest_shown: false,
-                xleak: None,
-                cause: None,
-            },
-        );
+        run.record(None, report(nodeid, outcome));
     }
     run
 }
@@ -714,14 +716,16 @@ fn record_appends_each_run_under_the_cap() {
         crate::run::new_run_uid(),
         now,
         Some("c1"),
-        "fp"
+        "fp",
+        1,
+        0.0,
     )
     .is_none());
 
     let rec = |run: &Run, at: u64, commit: Option<&str>| {
         RunHistory::default().record_in(
             &dir,
-            super::slice(run, crate::run::new_run_uid(), at, commit, "fp").unwrap(),
+            super::slice(run, crate::run::new_run_uid(), at, commit, "fp", 1, 1.0).unwrap(),
             2,
         );
     };
@@ -755,6 +759,8 @@ fn slices_of_runs_sharing_a_run_uid_all_survive_merge() {
         now,
         Some("c1"),
         "fp",
+        1,
+        1.0,
     )
     .unwrap();
     let shard2 = super::slice(
@@ -763,6 +769,8 @@ fn slices_of_runs_sharing_a_run_uid_all_survive_merge() {
         now,
         Some("c1"),
         "fp",
+        1,
+        1.0,
     )
     .unwrap();
     assert_ne!(shard1.run.id, shard2.run.id);
@@ -873,4 +881,141 @@ fn parse_cap_defaults_and_floors() {
     assert_eq!(parse_cap(Some("junk".into())), 50);
     assert_eq!(parse_cap(Some("7".into())), 7);
     assert_eq!(parse_cap(Some("0".into())), 1);
+}
+
+fn cost() -> RunCost {
+    RunCost {
+        wall: 12.5,
+        workers: 2,
+        cores: 8,
+        busy: vec![10.0, 4.5],
+        cpu: Some(9.0),
+    }
+}
+
+fn fixture(id: &str) -> FixtureTiming {
+    FixtureTiming {
+        id: id.into(),
+        scope: "session".into(),
+        count: 1,
+        setup: 0.5,
+        teardown: 0.25,
+    }
+}
+
+#[test]
+fn run_cost_round_trips_through_the_history_file() {
+    let mut h = sample(6, 3);
+    // Next to fixture times, which the file stores apart from the run.
+    h.runs[1].fixtures = vec![fixture("t::db")];
+    h.runs[1].cost = Some(cost());
+    for bytes in [rmp_serde::to_vec(&h), rmp_serde::to_vec_named(&h)] {
+        let got = from_msgpack(&bytes.unwrap()).unwrap().unwrap();
+        assert_eq!(got, h);
+    }
+}
+
+#[test]
+fn schema_3_history_reads_as_runs_without_cost_and_rewrites_as_4() {
+    // Schema 3 is today's layout minus `RunMeta::cost`.
+    #[derive(Serialize)]
+    struct RunMetaV3<'a> {
+        seq: u64,
+        id: &'a str,
+        epoch: u64,
+        commit: Option<&'a str>,
+        env: &'a str,
+    }
+    #[derive(Serialize)]
+    struct PackedV3<'a> {
+        schema: u32,
+        runs: Vec<RunMetaV3<'a>>,
+        ids: Vec<String>,
+        lens: Blob,
+        run: Blob,
+        outcome: Blob,
+        call: Blob,
+        setup: Blob,
+        fixture_names: Vec<String>,
+        fixtures: Vec<Vec<PackedFixture>>,
+    }
+    let mut h = sample(5, 3);
+    h.runs[0].fixtures = vec![fixture("t::db")];
+    let p: Packed = rmp_serde::from_slice(&rmp_serde::to_vec(&h).unwrap()).unwrap();
+    let v3 = PackedV3 {
+        schema: 3,
+        runs: h
+            .runs
+            .iter()
+            .map(|r| RunMetaV3 {
+                seq: r.seq,
+                id: &r.id,
+                epoch: r.epoch,
+                commit: r.commit.as_deref(),
+                env: &r.env,
+            })
+            .collect(),
+        ids: p.ids,
+        lens: p.lens,
+        run: p.run,
+        outcome: p.outcome,
+        call: p.call,
+        setup: p.setup,
+        fixture_names: p.fixture_names,
+        fixtures: p.fixtures,
+    };
+    let got = from_msgpack(&rmp_serde::to_vec(&v3).unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(got.runs, h.runs, "same runs and fixture times, no cost");
+    assert_eq!(got.tests, h.tests);
+    let rewritten = rmp_serde::to_vec(&got).unwrap();
+    assert_eq!(msgpack_schema(&rewritten), Some(4));
+}
+
+#[test]
+fn slice_records_the_run_cost_per_worker() {
+    let mut run = Run::default();
+    let measured = crate::proto::Report {
+        cpu: Some(0.25),
+        ..report("a", "passed")
+    };
+    run.record(Some(1), measured);
+    run.record(Some(1), report("b", "passed"));
+    run.record(Some(3), report("c", "failed"));
+    let s = super::slice(&run, "r".into(), 1, None, "fp", 4, 2.5).unwrap();
+    let cores = std::thread::available_parallelism().map_or(1, usize::from) as u16;
+    assert_eq!(
+        s.run.cost,
+        Some(RunCost {
+            wall: 2.5,
+            workers: 4,
+            cores,
+            // gw0 and gw2 ran nothing: still in the pool, busy 0.
+            busy: vec![0.0, 1.0, 0.0, 0.5],
+            cpu: Some(0.25),
+        })
+    );
+    // In-process (-n 0): one worker; no test measured CPU, so none, not 0.
+    let s = super::slice(
+        &run_of(&[("a", "passed")]),
+        "r".into(),
+        1,
+        None,
+        "fp",
+        0,
+        1.0,
+    )
+    .unwrap();
+    let c = s.run.cost.unwrap();
+    assert_eq!((c.workers, c.busy, c.cpu), (1, vec![0.5], None));
+}
+
+#[test]
+fn segment_without_run_cost_still_reads() {
+    // A segment pushed before schema 4 has no `cost` key.
+    let mut v = serde_json::to_value(one_test_slice(5)).unwrap();
+    assert!(v["run"].as_object_mut().unwrap().remove("cost").is_some());
+    let got: RunSlice = serde_json::from_value(v).unwrap();
+    assert_eq!(got, one_test_slice(5));
 }

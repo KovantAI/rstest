@@ -148,6 +148,7 @@ fn renders_history_strip_and_auto_quarantine_badge() {
             commit: None,
             env: String::new(),
             fixtures: Vec::new(),
+            cost: None,
         });
         for id in ["t.py::flap", "t.py::steady"] {
             let outcome = if id == "t.py::flap" { o } else { "passed" };

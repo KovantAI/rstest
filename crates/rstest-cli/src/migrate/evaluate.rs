@@ -230,7 +230,7 @@ pub fn run_evaluate(python: &Path, args: &[String], sink: &mut Sink) -> Result<i
         sink.warn(&format!(
             "rstest evaluate: {n}/{steps} rstest (-n auto, {what})…"
         ));
-        let mut cmd = rstest_leg(&exe, python, args, &rec);
+        let mut cmd = rstest_leg(&exe, python, "auto", args, &rec);
         cmd.env("RSTEST_CACHE", &cache).stderr(
             std::fs::File::create(&rs_err)
                 .map(std::process::Stdio::from)

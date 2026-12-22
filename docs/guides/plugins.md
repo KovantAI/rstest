@@ -365,6 +365,12 @@ To get that list on a normal run, pass
 it reads the plugin code, so it catches the crash (step 2) and the silent
 no-op (below) before you run anything at `-n 2`.
 
+Maintain a plugin? Run
+[`rstest plugin-check`](../reference/cli-commands.md#plugin-check) in its repo:
+it runs the plugin's own test suite under pytest and under the pool and prints
+the plugin's row for the [top-100 table](../reference/top-100-plugins.md).
+Tests that use `pytester` (inline or subprocess) work under the pool.
+
 ## Hook coverage
 
 rstest runs a real [pluggy](https://github.com/pytest-dev/pluggy) inside each

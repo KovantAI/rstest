@@ -72,6 +72,14 @@ snapshot's prose walkthrough and examples, see [Shape](report-json.md#shape).
     --8<-- "docs/reference/schemas/audit.schema.json"
     ```
 
+--8<-- "docs/reference/schemas/plugin-check.md"
+
+??? note "Plugin-check: full JSON Schema (draft-07)"
+
+    ```json
+    --8<-- "docs/reference/schemas/plugin-check.schema.json"
+    ```
+
 --8<-- "docs/reference/schemas/bisect.md"
 
 ??? note "Bisect: full JSON Schema (draft-07)"
@@ -102,6 +110,14 @@ snapshot's prose walkthrough and examples, see [Shape](report-json.md#shape).
 
     ```json
     --8<-- "docs/reference/schemas/timeline.schema.json"
+    ```
+
+--8<-- "docs/reference/schemas/cost.md"
+
+??? note "Cost: full JSON Schema (draft-07)"
+
+    ```json
+    --8<-- "docs/reference/schemas/cost.schema.json"
     ```
 
 --8<-- "docs/reference/schemas/since-green.md"

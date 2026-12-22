@@ -114,6 +114,12 @@ sleeps/IO run more tests at once than there are cores, and the realized
 speedup climbs past the core count (see
 [Wait-bound suites](wait-bound.md)). Only emitted for multi-worker runs.
 
+This section covers one run. Every run also records its wall, worker count,
+core count and per-worker busy time in the run history, and
+[`rstest report --cost`](../reference/cli-commands.md#what-runs-cost-cost)
+reads them across runs and runner sizes: billed core-minutes, idle workers
+and the smallest `-n` that keeps the wall about the same.
+
 ### FIXTURE HOTSPOTS
 
 Total setup time per fixture, summed over every worker (the heading reads

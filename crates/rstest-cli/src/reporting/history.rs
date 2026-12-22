@@ -23,7 +23,9 @@ pub const FILE: &str = "history.msgpack";
 /// entry field. 2: columns ([`Packed`]); a 1 file converts on read. 3: each
 /// run carries its fixture times ([`RunMeta::fixtures`]); a 2 file reads as
 /// is (runs without fixture times), but a schema-2 build can't read a 3 one.
-const SCHEMA: u32 = 3;
+/// 4: each run carries its cost ([`RunMeta::cost`]); a 2 or 3 file reads as
+/// is (runs without cost).
+const SCHEMA: u32 = 4;
 
 /// Outcome names, indexed by [`Entry::outcome`]. Append only: the index is
 /// what's on disk.
@@ -60,6 +62,28 @@ pub struct RunMeta {
     /// history file stores them apart, names once ([`Packed::fixtures`]).
     #[serde(default)]
     pub fixtures: Vec<FixtureTiming>,
+    /// What the run cost; `None` for a run recorded before schema 4. Last
+    /// and defaulted, like `env`.
+    #[serde(default)]
+    pub cost: Option<RunCost>,
+}
+
+/// One run's runner size and how busy its workers were: what `rstest report
+/// --cost` reads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunCost {
+    /// Run wall seconds, start to the end of the test protocol.
+    pub wall: f32,
+    /// Pool size (`-n`); 1 for an in-process run.
+    pub workers: u16,
+    /// `available_parallelism` on the runner (cgroup quotas included).
+    pub cores: u16,
+    /// Per worker, in `gw` order: summed test protocol seconds. One entry
+    /// per worker, idle ones 0.
+    pub busy: Vec<f32>,
+    /// Summed test CPU seconds, when any test measured it (`--doctor`, a
+    /// live stream); `None` otherwise.
+    pub cpu: Option<f32>,
 }
 
 /// One fixture's setups in one run (all workers), and their summed setup and
@@ -491,8 +515,9 @@ fn entry_for(e: &TestEntry) -> Option<Entry> {
 /// schema number is peeked at.
 pub fn from_msgpack(raw: &[u8]) -> Result<Option<History>, rmp_serde::decode::Error> {
     match rmp_serde::from_slice::<History>(raw) {
-        // Schema 2 is schema 3 without fixture times: it reads as is.
-        Ok(mut h) if h.schema == 2 => {
+        // Schema 2 is 3 without fixture times, 3 is 4 without run cost:
+        // both read as is.
+        Ok(mut h) if h.schema == 2 || h.schema == 3 => {
             h.schema = SCHEMA;
             Ok(Some(h))
         }
@@ -583,6 +608,8 @@ pub fn slice(
     epoch: u64,
     commit: Option<&str>,
     env: &str,
+    workers: usize,
+    wall: f64,
 ) -> Option<RunSlice> {
     let tests: HashMap<String, Entry> = run
         .tests()
@@ -611,9 +638,43 @@ pub fn slice(
                     teardown: t.teardown as f32,
                 })
                 .collect(),
+            cost: Some(run_cost(run, workers, wall)),
         },
         tests,
     })
+}
+
+fn run_cost(run: &Run, workers: usize, wall: f64) -> RunCost {
+    let by_worker = run.busy_by_worker();
+    // `gwN` lands at N; `serial` (an in-process run) at 0.
+    let slot = |w: &str| {
+        w.strip_prefix("gw")
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0)
+    };
+    let len = by_worker
+        .keys()
+        .map(|w| slot(w) + 1)
+        .chain([workers.max(1)])
+        .max()
+        .unwrap_or(1);
+    let mut busy = vec![0f32; len];
+    for (w, (secs, _)) in &by_worker {
+        busy[slot(w)] += *secs as f32;
+    }
+    let cpu = run
+        .tests()
+        .values()
+        .filter_map(|e| e.protocol_cpu())
+        .fold(None, |sum: Option<f64>, c| Some(sum.unwrap_or(0.0) + c));
+    let small = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+    RunCost {
+        wall: wall as f32,
+        workers: small(workers.max(1)),
+        cores: small(std::thread::available_parallelism().map_or(1, usize::from)),
+        busy,
+        cpu: cpu.map(|c| c as f32),
+    }
 }
 
 /// A run's view of the history file: read at most once, and only when
@@ -686,9 +747,9 @@ impl RunHistory {
     }
 }
 
-/// The on-disk layout (schema 2, plus fixture times in 3): columns, not one msgpack value per entry
-/// field. Test ids once, then every entry's fields as flat little-endian byte
-/// blobs (msgpack `bin`), each decoded with one copy. On a 193k-test, 50-run
+/// The on-disk layout (schema 2, plus fixture times in 3 and run cost in 4):
+/// columns, not one msgpack value per entry field. Test ids once, then every
+/// entry's fields as flat little-endian byte blobs (msgpack `bin`), each decoded with one copy. On a 193k-test, 50-run
 /// history that is ~10M entries: per-value parsing was most of a read.
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
@@ -720,8 +781,8 @@ struct Packed {
 type PackedFixture = (u32, u32, u32, f32, f32);
 
 /// A [`RunMeta`] as the history file writes it: its fixtures go in
-/// [`Packed::fixtures`]. Same fields, same order, so it reads back as a
-/// `RunMeta` with no fixtures.
+/// [`Packed::fixtures`], so `fixtures` here is always empty. Same fields,
+/// same order, so it reads back as a `RunMeta` with no fixtures.
 #[derive(Serialize)]
 struct RunOut<'a> {
     seq: u64,
@@ -729,6 +790,8 @@ struct RunOut<'a> {
     epoch: u64,
     commit: Option<&'a str>,
     env: &'a str,
+    fixtures: [(); 0],
+    cost: Option<&'a RunCost>,
 }
 
 /// Bytes as a msgpack `bin`, not an array of numbers.
@@ -825,6 +888,8 @@ impl Serialize for History {
                     epoch: r.epoch,
                     commit: r.commit.as_deref(),
                     env: &r.env,
+                    fixtures: [],
+                    cost: r.cost.as_ref(),
                 })
                 .collect(),
             ids: Vec::with_capacity(self.tests.len()),

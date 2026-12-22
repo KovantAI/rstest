@@ -1064,3 +1064,45 @@ def gate_fixture_times(g, args, binary):
         r.returncode == 0 and "<h2>Slowest fixtures</h2>" in html and "tests::db" in slow,
         f"rc={r.returncode} {r.stdout[-300:]} {r.stderr[-300:]}",
     )
+
+
+def gate_run_cost(g, args, binary):
+    """Every run records its wall, workers, cores and per-worker busy time in
+    the run history; `rstest report --cost` groups the runs by runner size."""
+    print("== run cost in the history ==")
+    sp = g.tmp / "runcost"
+    for i in range(4):
+        g.write(
+            f"runcost/tests/test_{i}.py",
+            f"import time\ndef test_{i}():\n    time.sleep(0.1)\n",
+        )
+    for _ in range(2):
+        r = g.run("tests", "-n", "2", cwd=sp)
+    check(
+        "run cost: the runs pass",
+        r.returncode == 0 and "4 passed" in r.stdout,
+        f"rc={r.returncode} {r.stdout[-300:]} {r.stderr[-300:]}",
+    )
+    r = g.run("report", "--cost", "--json", cwd=sp)
+    doc = json.loads(r.stdout or "{}")
+    groups = doc.get("groups", [])
+    grp = groups[0] if groups else {}
+    # available_parallelism follows cgroup quotas; cpu_count is the ceiling.
+    check(
+        "run cost: report --cost --json shows one -n 2 group on this host",
+        r.returncode == 0
+        and doc.get("meta", {}).get("kind") == "cost"
+        and len(groups) == 1
+        and grp.get("workers") == 2
+        and grp.get("runs") == 2
+        and 1 <= grp.get("cores", 0) <= (os.cpu_count() or 1)
+        and grp.get("wall_seconds", 0) >= 0.2
+        and grp.get("busy_seconds", 0) >= 0.4,
+        r.stdout[-800:] + r.stderr[-300:],
+    )
+    r = g.run("report", "--cost", cwd=sp)
+    check(
+        "run cost: report --cost prints the group",
+        r.returncode == 0 and "cores, -n 2: 2 run(s)" in r.stdout,
+        r.stdout[-600:] + r.stderr[-300:],
+    )

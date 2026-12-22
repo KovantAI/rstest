@@ -36,6 +36,13 @@ pub(crate) enum Command {
     /// per-test parity against pytest, ready to paste. Costs all of those runs.
     Evaluate,
 
+    /// Plugin compatibility row, run inside a pytest plugin's repo: run the
+    /// plugin's own test suite under pytest, under rstest in a real pool and,
+    /// when the pool differs, at -n 0, then print one row in the top-100
+    /// compatibility table format. Exits 0 when it works as-is, 1 for any other
+    /// verdict, 2 with no verdict. `--plugin-check-json` writes the result.
+    PluginCheck,
+
     /// Parallel-readiness preflight: collect twice and report tests with
     /// unstable ids, then run in parallel and classify any parallel-only failure
     /// (polluter bisected). Exits non-zero on any such finding. Combine with
@@ -167,10 +174,11 @@ pub(crate) enum Command {
     /// flaky tests per run, test time per run, the flaky ranking, the slowest
     /// tests, duration drift and the runs. Needs no interpreter.
     /// With `--timeline`, print instead when each worker of one parallel run
-    /// was busy, from its replay journal.
+    /// was busy, from its replay journal; with `--cost`, what the runs cost.
+    #[command(group(clap::ArgGroup::new("report_mode").args(["timeline", "cost"])))]
     Report {
         /// Where to write it (default `.rstest_cache/report.html`).
-        #[arg(long, value_name = "PATH", conflicts_with = "timeline")]
+        #[arg(long, value_name = "PATH", conflicts_with = "report_mode")]
         out: Option<PathBuf>,
         /// Print a per-worker timeline of one parallel run (busy, idle,
         /// startup) from its replay journal, instead of the HTML dashboard.
@@ -184,8 +192,13 @@ pub(crate) enum Command {
         /// cache. Takes precedence over RUN_ID.
         #[arg(long, value_name = "FILE", requires = "timeline")]
         journal: Option<PathBuf>,
-        /// Emit the timeline as JSON (schema-stamped) to stdout.
-        #[arg(long, requires = "timeline")]
+        /// Print what the recorded runs cost instead, per runner size: wall,
+        /// billed core-minutes, idle workers and a right-sizing `-n`.
+        #[arg(long)]
+        cost: bool,
+        /// With `--timeline` or `--cost`: emit it as JSON (schema-stamped) to
+        /// stdout.
+        #[arg(long, requires = "report_mode")]
         json: bool,
     },
 
@@ -359,6 +372,11 @@ pub struct Cli {
     /// gating. Used with the `audit` subcommand.
     #[arg(long, global = true)]
     pub(crate) audit_json: Option<PathBuf>,
+
+    /// Write the `plugin-check` result (verdict, legs, table row) as JSON for
+    /// CI. Used with the `plugin-check` subcommand.
+    #[arg(long, global = true)]
+    pub(crate) plugin_check_json: Option<PathBuf>,
 
     /// How many times `audit` repeats the parallel run; a parallel flake is
     /// probabilistic, so more repeats catch more of them. [default: 1]

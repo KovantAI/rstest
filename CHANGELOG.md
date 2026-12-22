@@ -15,6 +15,13 @@ between 0.x releases and are listed here.
   `--json` gives the same data. See
   [`report --timeline`](docs/reference/cli-commands.md#report-timeline).
 
+- **`rstest plugin-check`: a compatibility row from a plugin's own suite.**
+  Run inside a pytest plugin's repo, it runs the plugin's test suite under
+  pytest, under rstest in a pool and, when the pool differs, at `-n 0`, then
+  prints one row in the top-100 table format: ✅ Works, ⚠️ Caveat, 🔶 `-n 0`
+  or ❓ Differs serially. `--plugin-check-json` writes it for CI. Exit `0`
+  for Works, `1` otherwise, `2` with no verdict. See
+  [`plugin-check`](docs/reference/cli-commands.md#plugin-check).
 - **`--python 3.10,3.12,3.13t` runs a Python version matrix in one
   invocation.** Each interpreter runs the suite at the same time, sharing
   one `-n` budget, with its own cache dir (`.rstest_cache/matrix/<label>`).
@@ -94,6 +101,17 @@ between 0.x releases and are listed here.
   run, workers report into it, and every step of a steps case runs on one
   worker, in order. See
   [pytest-pytestrail](docs/guides/plugins.md#pytest-pytestrail).
+- **`rstest report --cost` shows what CI runs cost and how far `-n` can
+  drop.** Every run now records its wall time, worker count, the runner's
+  core count and each worker's busy time in the run history. `rstest report
+  --cost` reads them per runner size and `-n`: median wall, billed
+  core-minutes per run, how busy the workers were, how many sat idle 40% or
+  more of the run, and the smallest `-n` that keeps the wall within 10%
+  (`--json` for dashboards). Before, only `--doctor` showed worker load, for
+  one run. The history file moves to schema 4: share a cache only between
+  machines on this release or later
+  ([Reliability](docs/guides/ci-shared-cache.md#reliability)). See
+  [What runs cost](docs/reference/cli-commands.md#what-runs-cost-cost).
 
 ### Fixes
 

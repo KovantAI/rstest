@@ -55,11 +55,13 @@ pub(super) fn time_run(mut cmd: std::process::Command, record_path: &Path) -> Ti
     }
 }
 
-/// The rstest leg of `rstest try`: `-n auto`, first attempts only, with the
-/// dead-master-path scan on. stdout is discarded; the caller routes stderr.
+/// The rstest leg of `rstest try`: `-n n` (`"auto"` for try and evaluate),
+/// first attempts only, with the dead-master-path scan on. stdout is
+/// discarded; the caller routes stderr.
 pub(super) fn rstest_leg(
     exe: &Path,
     python: &Path,
+    n: &str,
     args: &[String],
     rs_json: &Path,
 ) -> std::process::Command {
@@ -69,7 +71,7 @@ pub(super) fn rstest_leg(
     rs.arg("--python")
         .arg(python)
         .arg("-n")
-        .arg("auto")
+        .arg(n)
         // A passing rerun would hide a failure pytest reports (see
         // `run_session`): parity compares first attempts.
         .args(["--reruns", "0"])
@@ -273,7 +275,7 @@ pub fn run_try(python: &Path, args: &[String], sink: &mut Sink) -> Result<i32> {
 
     sink.warn("rstest try: running it under rstest (-n auto)…");
     let rs_err = tmpdir.join("try-rstest.stderr");
-    let mut rs = rstest_leg(&std::env::current_exe()?, python, args, &rs_json);
+    let mut rs = rstest_leg(&std::env::current_exe()?, python, "auto", args, &rs_json);
     // Kept (not shown live) to pick out the dead-master-path warnings below.
     rs.stderr(
         std::fs::File::create(&rs_err)

@@ -1167,6 +1167,9 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
             json,
             ..
         } => crate::timeline::run_timeline(&mut sink, run_id.as_deref(), journal.as_deref(), *json),
+        Command::Report {
+            cost: true, json, ..
+        } => crate::cost::run_cost(&mut sink, *json),
         Command::Report { out, .. } => crate::dashboard::run_report(&mut sink, out.as_deref()),
         // Needs the interpreter's path (its venv's packages), not a session.
         Command::SinceGreen { json } => {
@@ -1187,6 +1190,10 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
         Command::Try => python().and_then(|py| migrate::run_try(&py, args, &mut sink)),
         // Adoption benchmark: try plus the xdist and cold/warm legs.
         Command::Evaluate => python().and_then(|py| migrate::run_evaluate(&py, args, &mut sink)),
+        // A plugin's own suite as a top-100 compatibility row.
+        Command::PluginCheck => python().and_then(|py| {
+            migrate::run_plugin_check(&py, args, cli.plugin_check_json.as_deref(), &mut sink)
+        }),
         // Parallel-readiness preflight: its own collect-twice path, not a run.
         Command::MigrateCheck { fix: true } => Err(anyhow::anyhow!(
             "migrate-check has no --fix: its findings are code changes. The config fixes \
@@ -1250,6 +1257,7 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
         command,
         Command::Try
             | Command::Evaluate
+            | Command::PluginCheck
             | Command::MigrateCheck { .. }
             | Command::XdistRemovalCheck { .. }
             | Command::Audit
@@ -1284,6 +1292,12 @@ fn record_verdict_error(cli: &Cli, command: &crate::cli::Command, e: &anyhow::Er
                 let doc =
                     serde_json::to_string_pretty(&migrate::audit_not_run_doc()).unwrap_or_default();
                 let _ = crate::reporting::write_output(path, doc);
+            }
+        }
+        // A stale verdict would read as current to a CI gate.
+        Command::PluginCheck => {
+            if let Some(path) = cli.plugin_check_json.as_deref() {
+                let _ = std::fs::remove_file(path);
             }
         }
         Command::MigrateCheck { .. } => {
