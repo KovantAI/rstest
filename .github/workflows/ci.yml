@@ -204,6 +204,12 @@ jobs:
       - name: worker unit tests (with coverage)
         run: uvx --with msgpack==1.2.3 --with coverage==7.16.2 --with pytest-cov==7.1.0 --with pytest-order==1.5.0 pytest@9.2.0 python/tests --cov --cov-report=xml
 
+      # django_db.py's build/clone against a real Django on SQLite. Its own
+      # step: with pytest-django installed, the subprocess sessions in
+      # test_stream.py autoload it and see extra fixtures.
+      - name: worker django_db tests (with coverage)
+        run: uvx --python 3.13 --with msgpack==1.2.3 --with coverage==7.16.2 --with pytest-cov==7.1.0 --with pytest-order==1.5.0 --with django==6.1.4 --with pytest-django==4.14.0 pytest@9.2.0 python/tests/test_django_db.py -p no:django --cov --cov-append --cov-report=xml
+
       # corpus gate-classification tests: pure logic, no venvs/network needed.
       - name: corpus bench unit tests
         run: uvx --python 3.13 pytest@9.2.0 corpus/test_bench.py corpus/test_plugin_versions.py
