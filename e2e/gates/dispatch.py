@@ -1643,6 +1643,50 @@ def gate_budget(g, args, binary):
         r.returncode == 0 and not (cache / "green_env.json").exists(),
         f"rc={r.returncode} " + r.stderr[-300:],
     )
+
+    # Nor may it push a green marker for other runners to pull (R11). A plain
+    # push of the same commit afterwards shows the pull side would see one.
+    remote = g.tmp / "bggreen_remote"
+
+    def pushed_green(*extra):
+        shutil.rmtree(remote, ignore_errors=True)
+        r = g.run(
+            "-n",
+            "2",
+            *extra,
+            "--cache-remote",
+            str(remote),
+            "--cache-push",
+            cwd=str(green),
+            env_extra={"RSTEST_CACHE": str(g.tmp / "bggreen_pusher")},
+        )
+        pull_env = {"RSTEST_CACHE": str(g.tmp / f"bggreen_puller{len(extra)}")}
+        shutil.rmtree(pull_env["RSTEST_CACHE"], ignore_errors=True)
+        g.run(
+            "-k",
+            "no_such_test",
+            "--cache-remote",
+            str(remote),
+            "--cache-pull",
+            cwd=str(green),
+            env_extra=pull_env,
+        )
+        s = g.run("since-green", "--json", cwd=str(green), env_extra=pull_env)
+        doc = json.loads(s.stdout) if s.returncode == 0 else {}
+        return r, doc
+
+    r, doc = pushed_green("--budget", "30s")
+    check(
+        "budget: a green budget run pushes no green marker",
+        r.returncode == 0 and doc.get("found") is False,
+        f"rc={r.returncode} doc={str(doc)[:200]} " + r.stderr[-300:],
+    )
+    r, doc = pushed_green()
+    check(
+        "budget: the same push without --budget is green",
+        r.returncode == 0 and doc.get("found") is True,
+        f"rc={r.returncode} doc={str(doc)[:200]} " + r.stderr[-300:],
+    )
     r = g.run("-n", "2", "--since-green", "--budget", "30s", cwd=str(green))
     check(
         "budget: a green --since-green budget run leaves the baseline alone",
