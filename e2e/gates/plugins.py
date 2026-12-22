@@ -494,11 +494,13 @@ def gate_pytest_benchmark_pool(g, args, binary):
         "    benchmark.pedantic(lambda: time.sleep(d), rounds=3, iterations=1)\n",
     )
     store = f"--benchmark-storage={gb.tmp / 'bmc_store'}"  # own store: autosave above wrote 0001
-    gb.run("bmc", "-n", "2", store, "--benchmark-save=base", env_extra={"BM_SLEEP": "0.001"})
-    cmp = ["bmc", "-n", "2", store, "--benchmark-compare=0001", "--benchmark-compare-fail=min:50%"]
-    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.001"})
+    # 20ms baseline, fail at +200%: a loaded macOS runner oversleeps a 1ms
+    # sleep by well over 50% (flaked the old 1ms / min:50% pair); 200ms is +900%.
+    gb.run("bmc", "-n", "2", store, "--benchmark-save=base", env_extra={"BM_SLEEP": "0.02"})
+    cmp = ["bmc", "-n", "2", store, "--benchmark-compare=0001", "--benchmark-compare-fail=min:200%"]
+    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.02"})
     check("benchmark: -n 2 compare-fail, no regression exits 0", r.returncode == 0, r.stdout[-300:])
-    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.05"})
+    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.2"})
     check(
         "benchmark: -n 2 compare-fail, regression exits 1",
         r.returncode == 1 and "PerformanceRegression" in r.stdout,
@@ -874,6 +876,47 @@ def gate_pytest_base_url(g, args, binary):
     )
     r = gb.run("bu", "-n", "2", "--base-url", "https://example.test")
     check("base-url: fixture delivered to every worker", "1 passed" in r.stdout, r.stdout[-300:])
+
+
+def gate_pytest_env(g, args, binary):
+    print("== pytest-env (ini env applied per worker) ==")
+    # Its pytest_load_initial_conftests hook must run in every worker session,
+    # so the ini-set var is visible on whichever worker runs the test.
+    ge = _plugin_gate(binary, args, "-env", ["pytest-env"])
+    ge.write("pe/pytest.ini", "[pytest]\nenv =\n    PYTEST_ENV_MARKER=hello123\n")
+    ge.write(
+        "pe/test_env.py",
+        "import os\n"
+        "def test_a():\n    assert os.environ.get('PYTEST_ENV_MARKER') == 'hello123'\n"
+        "def test_b():\n    assert os.environ.get('PYTEST_ENV_MARKER') == 'hello123'\n",
+    )
+    r = ge.run(".", "-n", "2", cwd=ge.tmp / "pe")
+    check("env: ini env set on every worker", "2 passed" in r.stdout, r.stdout[-300:])
+
+
+def gate_pytest_repeat(g, args, binary):
+    print("== pytest-repeat (copies distribute, none lost or doubled) ==")
+    # @mark.repeat(3) wins over --count 2 for test_a; test_b gets 2 copies.
+    # Each copy records its nodeid, so a drop or a double run shows up.
+    gr = _plugin_gate(binary, args, "-repeat", ["pytest-repeat"])
+    seen = gr.tmp / "rp-seen"
+    seen.mkdir(exist_ok=True)
+    gr.write(
+        "rp/test_rp.py",
+        "import os, uuid, pytest\n"
+        "def _rec(request):\n"
+        "    d = os.environ['RP_SEEN']\n"
+        "    with open(os.path.join(d, uuid.uuid4().hex), 'w') as f:\n"
+        "        f.write(request.node.nodeid)\n"
+        "@pytest.mark.repeat(3)\n"
+        "def test_a(request):\n    _rec(request)\n"
+        "def test_b(request):\n    _rec(request)\n",
+    )
+    r = gr.run("rp", "-n", "2", "--count", "2", env_extra={"RP_SEEN": str(seen)})
+    ids = sorted(p.read_text().split("::")[-1] for p in seen.iterdir())
+    want = ["test_a[1-3]", "test_a[2-3]", "test_a[3-3]", "test_b[1-2]", "test_b[2-2]"]
+    check("repeat: 5 copies pass under pool", "5 passed" in r.stdout, r.stdout[-300:])
+    check("repeat: each copy ran exactly once", ids == want, f"{ids}")
 
 
 def gate_pytest_httpx(g, args, binary):
