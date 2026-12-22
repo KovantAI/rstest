@@ -42,6 +42,7 @@ mod skills;
 mod test_env;
 mod text;
 mod time;
+mod timeline;
 mod vendor;
 mod watch;
 

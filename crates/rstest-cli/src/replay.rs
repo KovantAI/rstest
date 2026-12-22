@@ -74,6 +74,10 @@ pub struct Journal {
     /// Per-worker ordered nodeids, outer index = worker slot (gw0, gw1, ...).
     /// This is the emergent assignment, captured from each `item_start`.
     pub assignment: Vec<Vec<String>>,
+    /// When each assigned test ran, for `rstest report --timeline`. Absent
+    /// on journals written before 0.16; replay ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<crate::timeline::Timeline>,
 }
 
 /// What `run_pool` needs to re-pin a schedule: the per-worker nodeid lists plus
@@ -113,6 +117,7 @@ impl Journal {
             collection_hash,
             collection_size,
             assignment,
+            timeline: None,
         }
     }
 
