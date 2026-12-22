@@ -93,8 +93,10 @@ def record(session: Any) -> list[str]:
         from _pytest.assertion import assertstate_key
 
         hook = config.stash[assertstate_key].hook
-        skip |= set(hook._rewritten_names)
-        rewrite = set(hook._must_rewrite)
+        from rstest_worker._internal.pytest_private import rewrite_names
+
+        rewritten, rewrite = rewrite_names(hook)
+        skip |= rewritten
     except Exception:
         pass
     rewrite_marked = sorted(rewrite)
@@ -224,14 +226,14 @@ def plugin_rewrite_names() -> set[str]:
     never depends on a manifest recorded before a plugin was installed."""
     import importlib.metadata
 
-    from _pytest.config import _iter_rewritable_modules
+    from rstest_worker._internal.pytest_private import iter_rewritable_modules
 
     out: set[str] = set()
     for dist in importlib.metadata.distributions():
         eps = [ep for ep in dist.entry_points if ep.group == "pytest11"]
         if not eps:
             continue
-        out.update(_iter_rewritable_modules(str(f) for f in dist.files or []))
+        out.update(iter_rewritable_modules(str(f) for f in dist.files or []))
         # Editable installs list no files: fall back to the entry points' packages.
         out.update(ep.value.partition(":")[0].strip().split(".")[0] for ep in eps)
     return out

@@ -172,13 +172,12 @@ def _pytest_main(args: list[str], plugins: list) -> int:
     """
     import inspect
 
-    try:
-        from _pytest.config import _main
-    except ImportError:
+    from rstest_worker._internal.pytest_private import config_main
+
+    main = config_main()
+    if main is None or "prog" not in inspect.signature(main).parameters:
         return pytest.main(args, plugins=plugins)
-    if "prog" not in inspect.signature(_main).parameters:
-        return pytest.main(args, plugins=plugins)
-    return _main(args=args, plugins=plugins, prog="rstest")
+    return main(args=args, plugins=plugins, prog="rstest")
 
 
 def run_session(args: list[str], conn) -> int:

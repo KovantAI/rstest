@@ -24,6 +24,7 @@ import time
 
 import pytest
 
+from rstest_worker._internal import pytest_private as pp
 from rstest_worker._internal.marks import closest_marker, drop_unless_marked
 
 
@@ -308,7 +309,7 @@ def _forget_failed_setup(item) -> None:
     """Before a rerun: tear down every setup-stack node from the first one
     whose setup failed (pytest would re-raise its cached error instead of
     setting it up again), and drop fixture results cached as errors."""
-    state = item.session._setupstate
+    state = pp.setupstate(item.session)
     nodes = list(state.stack)
     failed = [i for i, node in enumerate(nodes) if state.stack[node][1] is not None]
     if failed:
@@ -320,7 +321,7 @@ def _forget_failed_setup(item) -> None:
                 # reports whatever goes wrong when it sets the node up again.
                 with contextlib.suppress(Exception):
                     fin()
-    info = getattr(item, "_fixtureinfo", None)
+    info = pp.fixtureinfo(item)
     for defs in getattr(info, "name2fixturedefs", {}).values():
         for fixturedef in defs:
             cached = getattr(fixturedef, "cached_result", None)

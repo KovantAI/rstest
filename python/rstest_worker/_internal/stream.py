@@ -14,9 +14,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _pytest.terminal import _folded_skips
 
 from rstest_worker._internal import inputs
+from rstest_worker._internal import pytest_private as pp
 from rstest_worker._internal.leakcheck import XLEAK_HELP, LeakTracker, _fixture_key
 from rstest_worker._internal.marks import closest_marker
 from rstest_worker._internal.plugincompat import (
@@ -124,7 +124,7 @@ def _promotable_setup(fixturedef: Any, request: Any, finalizers_before: int | No
     # during setup; fall back to the yield check if that's unavailable.
     if inspect.isgeneratorfunction(func) or inspect.isasyncgenfunction(func):
         return False
-    finalizers = getattr(fixturedef, "_finalizers", None)
+    finalizers = pp.fixture_finalizers(fixturedef)
     if (
         finalizers_before is not None
         and finalizers is not None
@@ -134,7 +134,7 @@ def _promotable_setup(fixturedef: Any, request: Any, finalizers_before: int | No
     # Promoting to session scope requires session-scoped inputs; anything
     # narrower (monkeypatch, tmp_path, a per-test DB) would raise
     # ScopeMismatch, and its per-test effects are the point.
-    active = getattr(request, "_fixture_defs", None)
+    active = pp.active_fixture_defs(request)
     for name in getattr(fixturedef, "argnames", ()):
         if name == "request":
             continue
@@ -158,7 +158,7 @@ def _declared_fixtures(item: Any) -> list[str]:
     an overridden autouse fixture still counts the tests it serves. A
     fixture fetched with `request.getfixturevalue` is not listed, nor are
     parametrize args."""
-    info = getattr(item, "_fixtureinfo", None)
+    info = pp.fixtureinfo(item)
     if info is None:
         return []
     out = []
@@ -187,7 +187,7 @@ def _spy_dynamic_fetches(request: Any, frame: list[bool]) -> bool:
     def getfixturevalue(argname: str) -> Any:
         value = orig(argname)
         if argname != "request":
-            active = getattr(request, "_fixture_defs", None)
+            active = pp.active_fixture_defs(request)
             dep = active.get(argname) if isinstance(active, dict) else None
             if dep is None or dep.scope != "session":
                 frame[0] = True
@@ -491,11 +491,11 @@ class StreamPlugin:
         wins; moving ours to the front of their node's list makes them the
         newest there, while a conftest or test module override (filed under a
         deeper node) still wins over ours, as before."""
-        fm = getattr(session, "_fixturemanager", None)
+        fm = pp.fixture_manager(session)
         if fm is None:
             return
         for name in _IDENTITY_FIXTURES:
-            for defs in fm._arg2node2fixturedefs.get(name, {}).values():
+            for defs in pp.fixturedefs_by_node(fm).get(name, {}).values():
                 ours = [fd for fd in defs if getattr(fd.func, "__self__", None) is self]
                 for fd in ours:
                     defs.remove(fd)
@@ -1008,7 +1008,7 @@ class StreamPlugin:
                 self._wide_depth -= 1
                 self._add_scope_cost(fixturedef, request, time.perf_counter() - t0)
         t_book = time.perf_counter()
-        fins = getattr(fixturedef, "_finalizers", None)
+        fins = pp.fixture_finalizers(fixturedef)
         fins_before = len(fins) if fins is not None else None
         # Declared argnames are set up before this hook runs, so anything that
         # starts while a frame is open was fetched dynamically from its body.
@@ -1254,9 +1254,7 @@ class StreamPlugin:
         }
         if is_subtest_report(report):
             payload["subtest"] = True
-            describe = getattr(report, "_sub_test_description", None) or getattr(
-                report, "sub_test_description", None
-            )
+            describe = pp.subtest_description(report)
             if callable(describe):
                 payload["subtest_desc"] = str(describe())
             # pytest shows passed/skipped subtests (`SUBPASSED`, `N subtests
@@ -1339,7 +1337,7 @@ class StreamPlugin:
             payload["xfail_reason"] = str(reason)[:200]
         if report.skipped and isinstance(report.longrepr, tuple) and len(report.longrepr) == 3:
             start = self._config.invocation_params.dir if self._config is not None else Path.cwd()
-            for _, fspath, lineno, _ in _folded_skips(start, [report]):
+            for _, fspath, lineno, _ in pp.folded_skips(start, [report]):
                 payload["skip_location"] = [fspath, lineno]
         marker_timeout = getattr(report, "_rstest_marker_timeout", None)
         if marker_timeout is not None:

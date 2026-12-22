@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     # Annotations only: the TypedDict schema costs ~2ms to import.
     from rstest_worker._internal import messages as m
 from rstest_worker._internal import depchains
+from rstest_worker._internal import pytest_private as pp
 from rstest_worker._internal.plugincompat import benchmark_pinned
 from rstest_worker._internal.retry import flaky_reruns
 from rstest_worker._internal.stream import StreamPlugin
@@ -104,7 +105,7 @@ def _preload_conftests(session) -> dict:
     # collected, and drops whatever is still held at `pytest_collection_finish`,
     # which lazy reaches after every batch: a conftest preloaded for a
     # directory a later batch collects would lose its fixtures.
-    pending = getattr(getattr(session, "_fixturemanager", None), "_pending_conftests", None)
+    pending = pp.pending_conftests(pp.fixture_manager(session))
     held_before = set(pending) if pending is not None else set()
     importmode = config.getoption("importmode")
     rootpath = config.rootpath
@@ -114,9 +115,7 @@ def _preload_conftests(session) -> dict:
     while stack:
         directory = stack.pop()
         try:
-            pm._loadconftestmodules(
-                directory, importmode, rootpath=rootpath, consider_namespace_packages=namespace
-            )
+            pp.load_conftests(pm, directory, importmode, rootpath, namespace)
         except (KeyboardInterrupt, SystemExit):
             raise
         except BaseException:  # incl. Skipped: collection reports it
@@ -159,7 +158,7 @@ def _teardown_session(item) -> None:
     from _pytest.runner import CallInfo, get_reraise_exceptions
 
     call = CallInfo.from_call(
-        lambda: item.session._setupstate.teardown_exact(None),
+        lambda: pp.setupstate(item.session).teardown_exact(None),
         when="teardown",
         reraise=get_reraise_exceptions(item.config),
     )
@@ -345,7 +344,7 @@ class ItemDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
             # No `cache` attribute at all with `-p no:cacheprovider`.
             cache = getattr(session.config, "cache", None)
             if cache is not None:
-                payload["cache_dir"] = str(cache._cachedir)
+                payload["cache_dir"] = str(pp.cache_dir(cache))
             payload.update(_session_roots(session.config))
             bench = benchmark_pinned(session.config)
             payload["serial"] = [
@@ -486,8 +485,7 @@ def _share_directory_nodes(session) -> None:
             shared.setdefault(c.nodeid, c) if isinstance(c, pytest.Directory) else c for c in cols
         ]
 
-    collect_path = session._collect_path
-    collect_one_node = session._collect_one_node
+    collect_path, collect_one_node = pp.collect_methods(session)
 
     def _collect_path(path, path_cache):
         return canonical(collect_path(path, path_cache))
@@ -504,8 +502,7 @@ def _share_directory_nodes(session) -> None:
             rep.result = canonical(rep.result)
         return rep, duplicate
 
-    session._collect_path = _collect_path
-    session._collect_one_node = _collect_one_node
+    pp.set_collect_methods(session, _collect_path, _collect_one_node)
 
 
 class LazyDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
@@ -530,7 +527,7 @@ class LazyDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
         # No `cache` attribute at all with `-p no:cacheprovider`.
         cache = getattr(session.config, "cache", None)
         if cache is not None:
-            payload["cache_dir"] = str(cache._cachedir)
+            payload["cache_dir"] = str(pp.cache_dir(cache))
         rootpath = getattr(session.config, "rootpath", None)
         if rootpath is not None:
             payload["rootdir"] = str(rootpath)
@@ -551,7 +548,7 @@ class LazyDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
             if plugin is not None:
                 session = collector.session
                 node = session if collector.path == session.config.rootpath else collector
-                session._fixturemanager.parsefactories(holder=plugin, node=node)
+                pp.fixture_manager(session).parsefactories(holder=plugin, node=node)
         return report
 
     def _collect_by_path(self, session, paths):
