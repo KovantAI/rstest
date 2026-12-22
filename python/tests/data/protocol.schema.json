@@ -1,0 +1,1721 @@
+{
+  "command": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "oneOf": [
+      {
+        "description": "One self-contained pytest session over `args` (single-worker mode).",
+        "properties": {
+          "kind": {
+            "const": "run_tests",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "args": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "args"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Item-dispatch mode: collect per `args`, then await RunItems batches.\nEvery pool worker gets IDENTICAL args to preserve pytest config/conftest\nsemantics (file-granular args do not; see pandas pytables importorskip).",
+        "properties": {
+          "kind": {
+            "const": "run_items_session",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "args": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "args"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Append collected-item indices to the worker's pending queue.",
+        "properties": {
+          "kind": {
+            "const": "run_items",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "indices": {
+                "items": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "indices"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Lazy-collection mode: session over `args` with NO initial\ncollection; work arrives as RunFiles/RunIds (D5 single-point\ncollection - each file is collected by exactly one worker).",
+        "properties": {
+          "kind": {
+            "const": "run_lazy_session",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "args": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "args"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Lazy mode: collect these files on demand and run their items.",
+        "properties": {
+          "kind": {
+            "const": "run_files",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "paths": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "paths"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Lazy mode: (re-)run items by nodeid - reruns, crash\nredistribution, and the serial phase. The worker re-collects a\nnodeid it has never seen.",
+        "properties": {
+          "kind": {
+            "const": "run_ids",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "ids": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "ids"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "The queue is exhausted FOR NOW: drain pending (last item runs with\nnextitem=None, releasing fixture finalizers), then keep listening -\nfailed items elsewhere may rerun here (--reruns).",
+        "properties": {
+          "kind": {
+            "const": "no_more_items",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Run-wide `-x`/`--maxfail` tripped (or lazy collection aborted): start\nnothing more. The worker drops its queued items, held lookahead\nincluded, reports them via `Stopped`/`StoppedIds`, and waits for\nEndSession. Checked between tests, so only the in-flight one finishes.",
+        "properties": {
+          "kind": {
+            "const": "stop_run",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Run pytest_testnodedown for a CRASHED worker: `workerinput` is\nthe dead worker's snapshot (shipped via NodeInput while it was\nalive), so cleanup hooks see the exact idents it provisioned.",
+        "properties": {
+          "kind": {
+            "const": "node_down",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "error": {
+                "type": "string"
+              },
+              "workerinput": true
+            },
+            "required": [
+              "workerinput",
+              "error"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Every item's outcome is final: finish the session (Done follows).",
+        "properties": {
+          "kind": {
+            "const": "end_session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "kind": {
+            "const": "shutdown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      }
+    ],
+    "title": "Command"
+  },
+  "event": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "definitions": {
+      "Cause": {
+        "description": "What a failure raised and where (see [`Report::cause`]).",
+        "properties": {
+          "at": {
+            "description": "`path:line` (rootdir-relative, 1-based) of the deepest traceback frame\nin project code, outside site-packages.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exc": {
+            "description": "Exception type name, e.g. `ConnectionRefusedError`.",
+            "type": "string"
+          },
+          "message": {
+            "description": "First line of the exception message.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exc",
+          "message"
+        ],
+        "type": "object"
+      },
+      "FixtureLeak": {
+        "description": "Leak check: a class/module/package fixture whose threads/fds outlived its\nscope end in at least two of its setups, over one worker session.",
+        "properties": {
+          "fds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "fixture": {
+            "description": "`baseid::argname` (argname alone for root-conftest/plugin fixtures).",
+            "type": "string"
+          },
+          "instances": {
+            "description": "Setups that leaked.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "threads": {
+            "description": "Still alive after its finalizers, summed over the setups that leaked.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fixture",
+          "scope",
+          "threads",
+          "fds",
+          "instances"
+        ],
+        "type": "object"
+      },
+      "FixtureStat": {
+        "properties": {
+          "constant": {
+            "default": false,
+            "description": "Scope-promotion advisor: this fixture is function-scoped and produced a\nvalue-identical result on every call this worker session saw (one call\ncounts as \"no evidence against\", so it cannot veto the merge).\n`#[serde(default)]` keeps older/absent payloads decoding to `false`.",
+            "type": "boolean"
+          },
+          "count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fingerprint": {
+            "default": null,
+            "description": "Digest of the constant value (`None` unless `constant`). Merged\nsessions that report different fingerprints are not constant: the\nvalue depends on which tests a worker got, not just on the fixture.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "redundant": {
+            "default": 0.0,
+            "description": "Setup seconds session scope would skip, `(count - 1) * mean` for one\nsession. Merged as the max over sessions: the saving on the worker\nthat benefits most, a wall-time estimate that holds whether calls were\nspread over the pool or pinned to one worker by `--dist loadfile`.",
+            "format": "double",
+            "type": "number"
+          },
+          "repeated": {
+            "default": false,
+            "description": "`constant`, and some session ran it at least twice: actual evidence,\ncounted per session so respawned workers can't fake it.",
+            "type": "boolean"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "scope",
+          "count",
+          "total"
+        ],
+        "type": "object"
+      },
+      "FixtureTime": {
+        "description": "One fixture's setups and their setup and teardown seconds over one worker\nsession, sent on every run for the run history.",
+        "properties": {
+          "count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fixture": {
+            "description": "`baseid::argname` (a bare argname for a plugin or root-conftest\nfixture), so same-named fixtures from two conftests stay apart.",
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "setup": {
+            "format": "double",
+            "type": "number"
+          },
+          "teardown": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "fixture",
+          "scope",
+          "count",
+          "setup",
+          "teardown"
+        ],
+        "type": "object"
+      },
+      "Inputs": {
+        "description": "What a worker saw the project read that coverage can't measure, for\n`--incremental` to decide which docs and repo files may leave the config\nfingerprint (`rstest_worker._internal.inputs`). Paths are absolute, with\nsymlinks resolved, and under the worker's rootdir.",
+        "properties": {
+          "dirs": {
+            "description": "Directories listed while a test ran.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reads": {
+            "description": "Files opened in the worker process (at any time).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spawn": {
+            "description": "`\"call\"`: this report's test spawned a process in its call phase;\n`\"outside\"`: something did outside any test's call phase.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "Report": {
+        "description": "xdist-shaped per-phase test report (subset; grows toward the full\n`_report_to_json` schema as the vendored core lands).",
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/Cause"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A failed report's exception and the project frame it went through,\nfor grouping failures by cause. Absent when the worker couldn't tell."
+          },
+          "cpu": {
+            "default": null,
+            "description": "Doctor mode: this phase's CPU time (the worker's process_time plus\nreaped child processes). wall >> cpu means the test was waiting, not\ncomputing.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "crash": {
+            "default": null,
+            "description": "A failure's one-line cause for the short test summary (pytest's\n`reprcrash.message`, or the text of a plain-string longrepr).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration": {
+            "format": "double",
+            "type": "number"
+          },
+          "fd_delta": {
+            "default": null,
+            "description": "Leak check: file descriptors the test opened that are still open after\nits teardown.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fixtures": {
+            "description": "Setup report: the test's declared fixtures (`baseid::argname`, its\nfixture closure, autouse included), for `rstest explain`. `None` on a\nreport no worker sent (a crash, a lost test): unknown, not empty.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "inputs": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/Inputs"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Teardown report under `--incremental`: what the worker saw read,\nlisted or spawned since its previous report (see [`Inputs`])."
+          },
+          "lineno": {
+            "default": null,
+            "description": "Source line of the test (0-based, from pytest's report.location);\nNone when pytest reports no location. Used for editor mapping.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "longrepr": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "marker_timeout": {
+            "description": "Call report: the test's `@pytest.mark.timeout`, in seconds, when it\nhas one (the doctor's TIMEOUTS section skips a test it covers).",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "network": {
+            "description": "Teardown report under the network guard: outbound destinations\n(`host:port`, with the IP when resolved from a name) the test reached.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "no_rerun": {
+            "description": "Failed report: the test's `@pytest.mark.flaky` `only_rerun` /\n`rerun_except` rule out a rerun for this failure.",
+            "type": "boolean"
+          },
+          "nodeid": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "sections": {
+            "default": [],
+            "description": "Captured stdout/stderr/log sections (any outcome that produced output);\nempty when the test emitted nothing or capture is disabled.",
+            "items": {
+              "items": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "skip_location": {
+            "default": null,
+            "description": "A skip's `(path, line)` in the short test summary, as pytest folds\nskips (`SKIPPED [N] path:line: reason`); the line is absent for a\nskip marker pytest folds per file.",
+            "items": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            ],
+            "maxItems": 2,
+            "minItems": 2,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "skip_reason": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start": {
+            "description": "Wall-clock start / stop of this phase (epoch seconds, pytest's\n`TestReport.start` / `.stop`), sent only when a live stream is on, for\na per-worker timeline. `None` on a report rstest made up (a crash, a\nlost test).",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "stop": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "subtest": {
+            "description": "A subtest's report (unittest `subTest` / the `subtests` fixture): it\nshares the parent's nodeid and `when=\"call\"`, so it must not stand in\nfor the parent's own call outcome.",
+            "type": "boolean"
+          },
+          "subtest_desc": {
+            "description": "A subtest's description as pytest prints it after `SUBFAILED`\n(`(i=1)`, `[msg] (i=1)`); absent on any other report.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subtest_shown": {
+            "description": "A subtest pytest shows even when it passed or skipped\n(`verbosity_subtests` > 0, which follows -v): `SUBPASSED` lines and\n`N subtests passed` in the summary.",
+            "type": "boolean"
+          },
+          "thread_delta": {
+            "default": null,
+            "description": "Leak check: Python threads the test created that are still alive after\nits teardown (on the teardown report).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "wasxfail": {
+            "default": false,
+            "type": "boolean"
+          },
+          "when": {
+            "type": "string"
+          },
+          "wide_setup": {
+            "description": "Setup report: seconds of this phase spent setting up session, package,\nmodule and class fixtures. The rest of `duration` is the test's own\n(function fixture) setup, which the duration cache learns.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "xfail_reason": {
+            "default": null,
+            "description": "An xfail/xpass report's reason (pytest's `report.wasxfail`), when set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "xleak": {
+            "description": "Leak check, on the teardown report: the test's `@pytest.mark.xleak`\nreason (empty when it gave none), sent when the marker covers what the\ntest leaked (or it leaked nothing: a stale marker).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "nodeid",
+          "when",
+          "outcome",
+          "duration"
+        ],
+        "type": "object"
+      },
+      "ScopeCost": {
+        "description": "Setup seconds of one scope node's session/package/module/class-scoped\nfixtures over one worker session. The session's key is \"\".",
+        "properties": {
+          "count": {
+            "description": "Times the scope was set up in the session.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "key": {
+            "description": "The scope node's nodeid: \"\" for the session, else a package, module or\nclass (`tests`, `tests/test_db.py`, `tests/test_db.py::TestUsers`).",
+            "type": "string"
+          },
+          "total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "total",
+          "count"
+        ],
+        "type": "object"
+      },
+      "WarningEntry": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "lineno": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "location": {
+            "default": "",
+            "description": "pytest's location line for the warnings summary: the test's nodeid,\nelse `path:line` relative to the invocation directory.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "description": "The warning as pytest prints it: `path:line: Category: message` and\nthe source line. Empty from a worker that predates it.",
+            "type": "string"
+          },
+          "when": {
+            "description": "pytest phase: \"config\" / \"collect\" / \"runtest\" - config+collect\nwarnings repeat in every worker session and must be counted once.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "when",
+          "category",
+          "message",
+          "filename",
+          "lineno",
+          "count"
+        ],
+        "type": "object"
+      }
+    },
+    "oneOf": [
+      {
+        "properties": {
+          "kind": {
+            "const": "report",
+            "type": "string"
+          },
+          "payload": {
+            "$ref": "#/definitions/Report"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "kind": {
+            "const": "collect_error",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "longrepr": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "longrepr"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "A collector (module/dir) was skipped wholesale (importorskip,\nskip marks at module level). pytest counts these in \"skipped\".",
+        "properties": {
+          "kind": {
+            "const": "collect_skip",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "A collector the previous lastfailed recorded as failed collected now;\n`ids` are the nodeids it yielded (`report.result`), which pytest's\nLFPlugin records as failed in its place until they run.",
+        "properties": {
+          "kind": {
+            "const": "lf_recollected",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "ids": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "ids"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Doctor mode: per-fixture setup timing, sent at session finish.",
+        "properties": {
+          "kind": {
+            "const": "doctor_fixtures",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "fixtures": {
+                "items": {
+                  "$ref": "#/definitions/FixtureStat"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "fixtures"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Module/class fixture setup cost per scope, sent at session finish\n(always, not only under the doctor) for fixture-cost-aware dispatch.",
+        "properties": {
+          "kind": {
+            "const": "scope_costs",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "costs": {
+                "items": {
+                  "$ref": "#/definitions/ScopeCost"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "costs"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Every fixture's setup and teardown time, sent at session finish on\nevery run for the run history.",
+        "properties": {
+          "kind": {
+            "const": "fixture_times",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "fixtures": {
+                "items": {
+                  "$ref": "#/definitions/FixtureTime"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "fixtures"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Leak check: wide fixtures that leaked past their scope end, sent at\nsession finish.",
+        "properties": {
+          "kind": {
+            "const": "fixture_leaks",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "leaks": {
+                "items": {
+                  "$ref": "#/definitions/FixtureLeak"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "leaks"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "One plugin's `pytest_terminal_summary` output, sent from inside the\nsummary hook (worker stdout is /dev/null, so it would be lost).",
+        "properties": {
+          "kind": {
+            "const": "terminal_summary",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Aggregated warnings, sent at session finish.",
+        "properties": {
+          "kind": {
+            "const": "warnings",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "entries": {
+                "items": {
+                  "$ref": "#/definitions/WarningEntry"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "entries"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Item-dispatch mode: collection finished. Workers verify by count+hash;\n`ids` (session order) ride from one designated worker only - the\norchestrator needs the list once, for duration-cache ordering (D5).",
+        "properties": {
+          "kind": {
+            "const": "collection_done",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "args_source": {
+                "default": null,
+                "description": "Where the session's initial args came from (`config.args_source`):\n\"args\" (positional paths/nodeids), \"invocation_dir\", \"testpaths\".",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cache_dir": {
+                "default": null,
+                "description": "pytest's cache directory (rides with `ids`): the orchestrator\nwrites the merged lastfailed cache there after the run.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "chains": {
+                "additionalProperties": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "default": null,
+                "description": "pytest-dependency / pytest-order chains (index -> the chain's\nfirst index): the tests a `depends` entry or an ordering mark\nlinks, kept on one worker in collection order (pytest-dependency\nkeeps outcomes per process; an order holds only within a worker).",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "collect_seconds": {
+                "default": null,
+                "description": "Seconds this worker spent in pytest's collection phase: the\nwhole-suite collection every full-pool worker repeats, which lazy\ncollection saves (auto-lazy weighs it).",
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "confcutdir": {
+                "default": null,
+                "description": "The conftest cutoff pytest used (absolute), when it reported one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "count": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "deselected": {
+                "default": 0,
+                "description": "Items pytest deselected (`-k`/`-m`, `pytest_deselected` hooks).\nEvery worker collects and deselects the same items.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "flaky": {
+                "additionalProperties": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "default": null,
+                "description": "@pytest.mark.flaky(reruns=N) per-item budgets (index -> N),\nkeys stringified for msgpack-map friendliness.",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "groups": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "default": null,
+                "description": "@pytest.mark.xdist_group names (index -> group), for\n--dist loadgroup affinity.",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "hash": {
+                "type": "string"
+              },
+              "ids": {
+                "default": null,
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "inifile": {
+                "default": null,
+                "description": "The config file in effect (`config.inipath`), when there is one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "locations": {
+                "default": null,
+                "description": "Source location per item (rootdir-relative file, 0-based lineno),\naligned to `ids`; rides with `ids`. For --collect-only discovery\nand editor mapping. lineno is None when pytest reports none.",
+                "items": {
+                  "items": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "format": "uint64",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  ],
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "marks": {
+                "default": null,
+                "description": "All marker names per item (own + inherited), aligned to `ids`.\nFor --collect-only discovery; serial/flaky/groups below stay\nseparate because the scheduler keys on them.",
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "maxfail": {
+                "default": null,
+                "description": "pytest's resolved `-x`/`--maxfail` (`config.option.maxfail`, so\nini `addopts` and `PYTEST_ADDOPTS` included), sent only when > 0.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "order_flags": {
+                "default": null,
+                "description": "Active cache-driven order flags (`--nf`, `--ff`, `--lf`, `--sw`,\n`--sw-skip`), however they were given (command line or addopts).",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "root_args": {
+                "default": null,
+                "description": "The absolute roots a no-arg run from the rootdir would collect\n(globbed `testpaths`, else the rootdir). Lets `bisect` collect the\nwhole suite even when invoked from a subdirectory.",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "rootdir": {
+                "default": null,
+                "description": "pytest's rootdir (`config.rootpath`, rides with `ids`): what every\nnodeid is relative to.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "serial": {
+                "default": null,
+                "description": "Indices of @pytest.mark.serial items (rides with `ids`, from the\ndesignated worker only). These run exclusively, after the\nparallel phase.",
+                "items": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "count",
+              "hash"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Lazy mode: session configured, ready for RunFiles. `cache_dir`\nrides from every worker; the orchestrator keeps the first.",
+        "properties": {
+          "kind": {
+            "const": "lazy_ready",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "cache_dir": {
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "maxfail": {
+                "default": null,
+                "description": "pytest's resolved `-x`/`--maxfail`, as on `CollectionDone`.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "rootdir": {
+                "default": null,
+                "description": "pytest's rootdir (`config.rootpath`): what every nodeid is\nrelative to. The duration cache resolves source files against it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Lazy mode: one file collected (by exactly one worker). `ids` in\ncollection order; serial/flaky ride along, keyed by nodeid.",
+        "properties": {
+          "kind": {
+            "const": "file_collected",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "deselected": {
+                "default": 0,
+                "description": "Items pytest deselected while collecting this file.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "flaky": {
+                "additionalProperties": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "default": {},
+                "type": "object"
+              },
+              "ids": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "path": {
+                "type": "string"
+              },
+              "serial": {
+                "default": [],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "path",
+              "ids"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Lazy-mode twins of ItemStart/ItemDone, keyed by nodeid (lazy\nworkers share no index space).",
+        "properties": {
+          "kind": {
+            "const": "item_start_id",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "timeout": {
+                "default": null,
+                "description": "The item's effective per-test timeout (see `ItemStart::timeout`).",
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "kind": {
+            "const": "item_done_id",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Lazy-mode twin of Stopped: unrun nodeids.",
+        "properties": {
+          "kind": {
+            "const": "stopped_ids",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "unrun": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "unrun"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Snapshot of the worker's workerinput after configure_node hooks\nran (msgpack-serializable subset). Held by the orchestrator so a\ncrash can still fire pytest_testnodedown with the right idents.",
+        "properties": {
+          "kind": {
+            "const": "node_input",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "workerinput": true
+            },
+            "required": [
+              "workerinput"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "The worker is about to run item `index`. If the worker process dies\nbefore the matching ItemDone, this is the item that killed it.",
+        "properties": {
+          "kind": {
+            "const": "item_start",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "index": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "timeout": {
+                "default": null,
+                "description": "The item's effective per-test timeout in seconds: its\n`@pytest.mark.timeout`, else `--timeout`; absent when neither is set.\nSizes the orchestrator's hang watchdog for this item.",
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "index"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Item at `index` finished its full runtest protocol (scheduling\nsignal - distinct from its phase Reports, per xdist lesson).",
+        "properties": {
+          "kind": {
+            "const": "item_done",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "index": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "index"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Session-local -x/--maxfail tripped: the worker stopped early.\n`unrun` = pending indices it never ran.",
+        "properties": {
+          "kind": {
+            "const": "stopped",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "unrun": {
+                "items": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "unrun"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "`pytest.exit()` in a test: the whole run stops (every worker gets\nstop_run), as under pytest. The worker then ends its session the\nusual way and sends `Done` with `returncode` as its exit status.",
+        "properties": {
+          "kind": {
+            "const": "session_exit",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "reason": {
+                "type": "string"
+              },
+              "returncode": {
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "reason",
+              "returncode"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Single session: a SIGINT reached pytest (KeyboardInterrupt), so the\norchestrator must not pass on the one it caught.",
+        "properties": {
+          "kind": {
+            "const": "interrupted",
+            "type": "string"
+          },
+          "payload": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "kind": {
+            "const": "done",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "coverage": {
+                "default": false,
+                "description": "`--fork-pool=app` recording: coverage was tracing in the worker.",
+                "type": "boolean"
+              },
+              "env": {
+                "default": [],
+                "description": "`--fork-pool=app` recording: environment keys the worker's session\nchanged; the template must not read them at import.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "exitstatus": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "imported": {
+                "default": [],
+                "description": "`--fork-pool=app` recording: the modules this worker imported that\na warm template may import ahead of the fork, in import order.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "peak_rss": {
+                "default": null,
+                "description": "The worker's peak RSS in bytes over its session (memory-aware\n`-n auto`); absent where it can't be read (Windows).",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "rewrite": {
+                "default": [],
+                "description": "`--fork-pool=app` recording: names pytest marks for assertion\nrewriting; the template must not import them, even transitively.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "sys_path": {
+                "default": [],
+                "description": "`--fork-pool=app` recording: the worker's `sys.path` at session end.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "exitstatus"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "`--junitxml`: pytest's own serialized `<testcase>` element(s) for one\ntest attempt (a call failure plus a teardown error is two), streamed as\neach test finishes. The last attempt per nodeid wins (reruns).",
+        "properties": {
+          "kind": {
+            "const": "junit_case",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "cases": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "nodeid": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "nodeid",
+              "cases"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "`--junitxml`, at session finish: suite attributes, serialized\n`record_testsuite_property` elements, and never-finalized testcases\n(collection and internal errors).",
+        "properties": {
+          "kind": {
+            "const": "junit_suite",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "extra": {
+                "default": [],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "hostname": {
+                "default": "",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "properties": {
+                "default": [],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "timestamp": {
+                "default": "",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      }
+    ],
+    "title": "Event"
+  }
+}

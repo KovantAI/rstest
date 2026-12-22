@@ -248,10 +248,6 @@ def _no_terminal_set_trace(hint: str):
     return set_trace
 
 
-# `stopped` reason for items dropped by a run-wide stop (stop_run).
-_RUN_STOPPED = "run stopped by -x/--maxfail"
-
-
 def _run_protocol(conn, item, nextitem) -> None:
     """Run one item's protocol. A `pytest.exit()` inside it ends the whole run,
     as under pytest: tell the orchestrator (which stops every worker), then let
@@ -403,7 +399,7 @@ class ItemDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
             if kind == "run_items":
                 indices = msg["payload"]["indices"]
                 if stopped:
-                    self._conn.send("stopped", {"unrun": list(indices), "reason": _RUN_STOPPED})
+                    self._conn.send("stopped", {"unrun": list(indices)})
                 else:
                     pending.extend(indices)
                     # New work ends the drain (as in the lazy loop): hold the
@@ -420,7 +416,7 @@ class ItemDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
                 # lookahead included) never start; report them unrun.
                 stopped = True
                 if pending:
-                    self._conn.send("stopped", {"unrun": list(pending), "reason": _RUN_STOPPED})
+                    self._conn.send("stopped", {"unrun": list(pending)})
                     pending.clear()
             return False
 
@@ -460,13 +456,7 @@ class ItemDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
                     # Session-local -x/--maxfail tripped: stop here, report
                     # what never ran, end the session (orchestrator does
                     # the run-global coordination).
-                    self._conn.send(
-                        "stopped",
-                        {
-                            "unrun": list(pending),
-                            "reason": str(session.shouldfail or session.shouldstop),
-                        },
-                    )
+                    self._conn.send("stopped", {"unrun": list(pending)})
                     return True
             # Even after draining, keep listening: a failed item from any
             # worker may be rerun HERE (--reruns). Only end_session (every

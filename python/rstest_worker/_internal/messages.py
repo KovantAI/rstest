@@ -4,8 +4,9 @@ The RUST side is the source of truth: `crates/rstest-cli/src/proto.rs`
 defines `Command`/`Event` (adjacently tagged `{"kind", "payload"}` msgpack maps,
 snake_case discriminants) and the `Report`/`WarningEntry`/`FixtureStat` structs.
 This module mirrors that contract as TypedDicts so `ty` checks every message the
-worker builds and consumes. Keep it in sync with proto.rs — the parity test in
-`python/tests/test_protocol_parity.py` fails if the two `kind` sets diverge.
+worker builds and consumes. Keep it in sync with proto.rs: the parity test in
+`python/tests/test_protocol_parity.py` fails if kinds, payload keys or their
+required-ness diverge, and Rust decodes a frame per event kind strictly.
 
 TypedDicts are plain dicts at runtime: annotating a payload changes nothing about
 what goes on the wire, it only lets the type checker validate field names/types.
@@ -169,7 +170,6 @@ class ItemDonePayload(TypedDict):
 
 class StoppedPayload(TypedDict):
     unrun: list[int]
-    reason: str
 
 
 class SessionExitPayload(TypedDict):
