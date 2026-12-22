@@ -13,6 +13,7 @@ Environment variables rstest sets for tests and plugins, and the ones it reads t
 | `PYTEST_XDIST_TESTRUNUID` | opaque string | xdist's run-uid var, the same value as `RSTEST_RUN_UID`; set in pool workers (including the `--reruns` one-worker pool), cleared in `-n 0`/`-n 1` mode (like `PYTEST_XDIST_WORKER`) |
 | `RSTEST_RUN_UID` | opaque string | one uid per run, shared by every worker (and every project of a monorepo run); also exposed as `workerinput["testrun_uid"]` and `workerinput["testrunuid"]` (xdist's spelling) |
 | `RSTEST_MONO_PROJECT` | relative path | set inside a [monorepo](../guides/monorepo.md) child run to that project's path (e.g. `libs/core`); unset otherwise. rstest also reads it: when it is set, monorepo discovery is skipped and the run is a single-project run, so don't export it yourself |
+| `RSTEST_MATRIX_LABEL` | `py3.12`, `py3.13t`, ... | set inside each interpreter's run of a [`--python` list](cli.md#-python-path-or-version) to that interpreter's label; unset otherwise. rstest also reads it: when it is set, each GitHub / Azure annotation title ends in ` [<label>]`, so don't export it yourself |
 
 Plugins that read pytest-xdist's `workerinput` get the same information via
 `request.config.workerinput["workerid"]` / `["workercount"]` /
