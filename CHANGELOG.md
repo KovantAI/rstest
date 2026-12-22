@@ -80,6 +80,10 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **No false `--benchmark-compare-fail` warning under the pool.** rstest
+  warned that a pytest-benchmark regression fails the run only at `-n 0`. It
+  already failed a pool run too (exit 1, `ERROR <session:
+  PerformanceRegression>`); the warning is gone.
 - **A shared fixture's `request.addfinalizer` teardown waits for every
   worker.** It ran when the worker that set the fixture up ended its session,
   so a shared pytest-docker-tools container was removed while other workers

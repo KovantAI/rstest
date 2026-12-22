@@ -482,6 +482,32 @@ def gate_pytest_benchmark_pool(g, args, binary):
     r = gb.run("bm", "-n", "0", f"--benchmark-json={j0}")
     n = len(json.loads(j0.read_text()).get("benchmarks", [])) if j0.exists() else 0
     check("benchmark: -n 0 unchanged", "6 passed" in r.stdout and n == 2, r.stdout[-300:])
+    # --benchmark-compare-fail: a regression against a saved baseline fails a
+    # pool run (PerformanceRegression surfaces as a session error), no warning.
+    gb.write(
+        "bmc/test_c.py",
+        "import os, time\n"
+        "def test_plain(): pass\n"
+        "def test_slow(benchmark):\n"
+        "    d = float(os.environ['BM_SLEEP'])\n"
+        "    benchmark.pedantic(lambda: time.sleep(d), rounds=3, iterations=1)\n",
+    )
+    store = f"--benchmark-storage={gb.tmp / 'bmc_store'}"  # own store: autosave above wrote 0001
+    gb.run("bmc", "-n", "2", store, "--benchmark-save=base", env_extra={"BM_SLEEP": "0.001"})
+    cmp = ["bmc", "-n", "2", store, "--benchmark-compare=0001", "--benchmark-compare-fail=min:50%"]
+    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.001"})
+    check("benchmark: -n 2 compare-fail, no regression exits 0", r.returncode == 0, r.stdout[-300:])
+    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.05"})
+    check(
+        "benchmark: -n 2 compare-fail, regression exits 1",
+        r.returncode == 1 and "PerformanceRegression" in r.stdout,
+        f"rc={r.returncode} {r.stdout[-300:]}",
+    )
+    check(
+        "benchmark: compare-fail has no pool warning",
+        "--benchmark-compare-fail" not in r.stderr,
+        r.stderr[-300:],
+    )
 
 
 def gate_pytest_html_real_plugin(g, args, binary):

@@ -1524,17 +1524,9 @@ fn pool_plugin_warnings(n: usize, args: &[String]) -> Vec<String> {
         return Vec::new();
     }
     let mut out = Vec::new();
-    // pytest-benchmark measures under the pool (the worker pins benchmark
-    // tests to the serial tail), but a regression found by
-    // --benchmark-compare-fail is raised in a worker's terminal summary,
-    // which can't fail the rstest run.
-    if session_flag_present(args, "--benchmark-compare-fail") {
-        out.push(
-            "rstest: warning: --benchmark-compare-fail (pytest-benchmark) is honored at -n 0 \
-             only; under the pool a regression is printed but does not fail the run"
-                .to_string(),
-        );
-    }
+    // No --benchmark-compare-fail warning: its PerformanceRegression escapes
+    // the worker's pytest.main and `_contained` reports it as a session error,
+    // which fails the run (e2e: gate_pytest_benchmark_pool).
     // pytest-sugar paints from the process that owns the terminal; pool
     // workers write to /dev/null, so --force-sugar does nothing there.
     if session_flag_present(args, "--force-sugar") {
