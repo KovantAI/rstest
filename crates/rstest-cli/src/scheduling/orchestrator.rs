@@ -496,6 +496,7 @@ pub(crate) fn fold_bookkeeping(
         Event::ScopeCosts { costs } => run.add_scope_costs(costs),
         Event::FixtureTimes { fixtures: fx } => run.add_fixture_times(fx),
         Event::FixtureLeaks { leaks } => run.add_fixture_leaks(leaks),
+        Event::TerminalSummary { text } => run.add_terminal_summary(text),
         Event::JunitCase { nodeid, cases } => run.junit.record_case(nodeid, cases),
         Event::JunitSuite {
             name,

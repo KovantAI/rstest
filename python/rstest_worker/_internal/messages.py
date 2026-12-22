@@ -238,6 +238,10 @@ class FixtureLeaksPayload(TypedDict):
     leaks: list[FixtureLeak]
 
 
+class PluginSummaryPayload(TypedDict):
+    text: str  # one plugin's pytest_terminal_summary output, as it painted it
+
+
 class CollectErrorPayload(TypedDict):
     path: str
     longrepr: str
@@ -278,6 +282,7 @@ EventKind = Literal[
     "fixture_times",
     "scope_costs",
     "fixture_leaks",
+    "terminal_summary",
     "warnings",
     "collection_done",
     "lazy_ready",
