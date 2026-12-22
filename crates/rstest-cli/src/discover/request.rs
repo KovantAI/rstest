@@ -125,6 +125,20 @@ pub(super) fn parse_pyarg(s: &str) -> PyArg {
     }
 }
 
+/// A `--python` list naming several interpreters (`3.10,3.12,3.13t`): one
+/// entry per comma-separated token. `None` for anything that already meant
+/// one interpreter: an existing path, a single token, or a range
+/// (`>=3.12,<3.13`: any token with an operator). The only inputs whose meaning
+/// changes are lists of plain versions, which ANDed to an impossible request.
+pub(crate) fn split_matrix(s: &str) -> Option<Vec<String>> {
+    let s = s.trim();
+    if Path::new(s).exists() || s.contains(['<', '>', '=', '!', '~']) {
+        return None;
+    }
+    let tokens: Vec<String> = s.split(',').map(|t| t.trim().to_string()).collect();
+    (tokens.len() >= 2 && tokens.iter().all(|t| !t.is_empty())).then_some(tokens)
+}
+
 /// `sys.implementation.name` values accepted as a bare request (no `@`).
 const BARE_IMPLEMENTATIONS: &[&str] = &["cpython", "pypy", "graalpy"];
 

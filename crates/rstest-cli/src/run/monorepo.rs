@@ -138,40 +138,9 @@ pub(super) fn execute_monorepo(
             .filter(|_| impact == mono::ChangeImpact::Direct)
             .map(|rev| (rev, cli.changed_strict));
         let spec = ChildSpec {
-            share: shares[i],
-            root,
-            slug: &slug,
-            run_uid,
-            cli_python: cli.python.as_deref(),
             project_python: mono::project_python(project),
-            dist: cli.dist.as_deref(),
-            order: cli.order.as_deref(),
-            output: cli.output.as_deref(),
-            reruns: cli.reruns,
-            quarantine: cli.quarantine.as_deref(),
-            auto_quarantine: cli.auto_quarantine,
-            auto_quarantine_max: cli.auto_quarantine_max,
-            only_rerun: &cli.only_rerun,
-            worker_timeout: cli.worker_timeout,
-            doctor: cli.doctor,
             changed,
-            junitxml: cli.junitxml.as_deref(),
-            report_json: cli.report_json.is_some(),
-            doctor_json: cli.doctor_json.as_deref(),
-            doctor_md: cli.doctor_md.as_deref(),
-            doctor_fail_on: &cli.doctor_fail_on,
-            timeout: cli.timeout,
-            html: cli.html.as_deref(),
-            fail_on_leak: cli.fail_on_leak,
-            xleak: &cli.xleak,
-            instrument_workers: cli.instrument_workers,
-            reruns_only_known_flaky: cli.reruns_only_known_flaky,
-            collect: cli.collect.as_deref(),
-            shuffle: shuffle.as_deref(),
-            durations_regress: cli.durations_regress,
-            require_baseline: cli.require_baseline,
-            incremental: cli.incremental,
-            fork_pool: cli.fork_pool,
+            ..ChildSpec::from_cli(cli, shares[i], root, &slug, run_uid, shuffle.as_deref())
         };
         let mut cmd = std::process::Command::new(&exe);
         cmd.current_dir(project)
@@ -234,7 +203,7 @@ pub(super) fn execute_monorepo(
         let started_at_epoch =
             crate::time::now_epoch_secs().saturating_sub(start.elapsed().as_secs());
         let run_meta = build_run_meta(start, merged, started_at_epoch, budget);
-        write_merged_report(sink.err(), &report_parts, &run_meta, &out);
+        write_merged_report(sink.err(), &report_parts, &run_meta, "projects", &out);
     }
     sink.out_line(&format!(
         "{} projects in {:.2}s (exit {merged})",
@@ -245,14 +214,14 @@ pub(super) fn execute_monorepo(
 }
 
 /// Temp location for one project's report part during a monorepo run.
-fn report_part_path(slug: &str, run_uid: &str) -> PathBuf {
+pub(super) fn report_part_path(slug: &str, run_uid: &str) -> PathBuf {
     crate::scratch::dir().join(format!("mono-{run_uid}-{slug}.json"))
 }
 
 /// Reject flags that can't be honored at a monorepo root. `--watch` needs a
 /// single project; `--output json`/`tap` are live single-session streams that
 /// can't be merged across projects (use `--report-json`/`--junitxml`).
-fn validate_monorepo_flags(watch: bool, output: Option<&str>) -> Result<()> {
+pub(super) fn validate_monorepo_flags(watch: bool, output: Option<&str>) -> Result<()> {
     if watch {
         anyhow::bail!("--watch at a monorepo root is not supported yet; run inside a project");
     }
@@ -324,7 +293,10 @@ fn refuse_single_project_flags(cli: &Cli) -> Result<()> {
 /// Resolve `--shuffle` once at the root: a bare `--shuffle` picks one seed
 /// shared by every project (printed here) so the run reproduces from the
 /// root; an explicit seed is validated once instead of in every child.
-fn resolve_mono_shuffle(shuffle: Option<&str>, sink: &mut Sink) -> Result<Option<String>> {
+pub(super) fn resolve_mono_shuffle(
+    shuffle: Option<&str>,
+    sink: &mut Sink,
+) -> Result<Option<String>> {
     let Some(v) = shuffle else {
         return Ok(None);
     };
@@ -345,46 +317,100 @@ fn resolve_mono_shuffle(shuffle: Option<&str>, sink: &mut Sink) -> Result<Option
 /// The per-project inputs the orchestrator translates into one child `rstest`
 /// invocation. Kept as a struct (not a long argument list) so [`build_child_args`]
 /// stays a pure, unit-testable translation.
-struct ChildSpec<'a> {
-    share: usize,
-    root: &'a std::path::Path,
-    slug: &'a str,
-    run_uid: &'a str,
+pub(super) struct ChildSpec<'a> {
+    pub(super) share: usize,
+    pub(super) root: &'a std::path::Path,
+    pub(super) slug: &'a str,
+    pub(super) run_uid: &'a str,
     /// Explicit `--python` from the root invocation (wins over the project venv).
-    cli_python: Option<&'a str>,
+    pub(super) cli_python: Option<&'a str>,
     /// A project-local venv discovered by [`mono::project_python`].
-    project_python: Option<PathBuf>,
-    dist: Option<&'a str>,
-    order: Option<&'a str>,
-    output: Option<&'a str>,
-    reruns: Option<u32>,
-    quarantine: Option<&'a std::path::Path>,
-    auto_quarantine: Option<u32>,
-    auto_quarantine_max: Option<u32>,
-    only_rerun: &'a [String],
-    worker_timeout: Option<u64>,
-    doctor: bool,
+    pub(super) project_python: Option<PathBuf>,
+    pub(super) dist: Option<&'a str>,
+    pub(super) order: Option<&'a str>,
+    pub(super) output: Option<&'a str>,
+    pub(super) reruns: Option<u32>,
+    pub(super) quarantine: Option<&'a std::path::Path>,
+    pub(super) auto_quarantine: Option<u32>,
+    pub(super) auto_quarantine_max: Option<u32>,
+    pub(super) only_rerun: &'a [String],
+    pub(super) worker_timeout: Option<u64>,
+    pub(super) doctor: bool,
     /// `(rev, strict)` only for a directly-changed project under `--changed`.
-    changed: Option<(&'a str, bool)>,
-    junitxml: Option<&'a std::path::Path>,
+    pub(super) changed: Option<(&'a str, bool)>,
+    pub(super) junitxml: Option<&'a std::path::Path>,
     /// Whether the root asked for `--report-json` (the child writes a temp part).
-    report_json: bool,
-    doctor_json: Option<&'a std::path::Path>,
-    doctor_md: Option<&'a std::path::Path>,
-    doctor_fail_on: &'a [String],
-    timeout: Option<f64>,
-    html: Option<&'a std::path::Path>,
-    fail_on_leak: bool,
-    xleak: &'a [String],
-    instrument_workers: bool,
-    reruns_only_known_flaky: bool,
-    collect: Option<&'a str>,
+    pub(super) report_json: bool,
+    pub(super) doctor_json: Option<&'a std::path::Path>,
+    pub(super) doctor_md: Option<&'a std::path::Path>,
+    pub(super) doctor_fail_on: &'a [String],
+    pub(super) timeout: Option<f64>,
+    pub(super) html: Option<&'a std::path::Path>,
+    pub(super) fail_on_leak: bool,
+    pub(super) xleak: &'a [String],
+    pub(super) instrument_workers: bool,
+    pub(super) reruns_only_known_flaky: bool,
+    pub(super) collect: Option<&'a str>,
     /// The concrete seed [`resolve_mono_shuffle`] chose, shared by all projects.
-    shuffle: Option<&'a str>,
-    durations_regress: Option<f64>,
-    require_baseline: bool,
-    incremental: bool,
-    fork_pool: Option<crate::scheduling::warm::ForkPool>,
+    pub(super) shuffle: Option<&'a str>,
+    pub(super) durations_regress: Option<f64>,
+    pub(super) require_baseline: bool,
+    pub(super) incremental: bool,
+    pub(super) fork_pool: Option<crate::scheduling::warm::ForkPool>,
+    /// `--shard K/N`: a matrix child takes the same shard of its collection.
+    /// Always `None` at a monorepo root, which refuses it.
+    pub(super) shard: Option<&'a str>,
+}
+
+impl<'a> ChildSpec<'a> {
+    /// The flags every child takes straight from the root's CLI. The
+    /// per-child parts (`project_python`, `changed`) start empty.
+    pub(super) fn from_cli(
+        cli: &'a Cli,
+        share: usize,
+        root: &'a std::path::Path,
+        slug: &'a str,
+        run_uid: &'a str,
+        shuffle: Option<&'a str>,
+    ) -> Self {
+        ChildSpec {
+            share,
+            root,
+            slug,
+            run_uid,
+            cli_python: cli.python.as_deref(),
+            project_python: None,
+            dist: cli.dist.as_deref(),
+            order: cli.order.as_deref(),
+            output: cli.output.as_deref(),
+            reruns: cli.reruns,
+            quarantine: cli.quarantine.as_deref(),
+            auto_quarantine: cli.auto_quarantine,
+            auto_quarantine_max: cli.auto_quarantine_max,
+            only_rerun: &cli.only_rerun,
+            worker_timeout: cli.worker_timeout,
+            doctor: cli.doctor,
+            changed: None,
+            junitxml: cli.junitxml.as_deref(),
+            report_json: cli.report_json.is_some(),
+            doctor_json: cli.doctor_json.as_deref(),
+            doctor_md: cli.doctor_md.as_deref(),
+            doctor_fail_on: &cli.doctor_fail_on,
+            timeout: cli.timeout,
+            html: cli.html.as_deref(),
+            fail_on_leak: cli.fail_on_leak,
+            xleak: &cli.xleak,
+            instrument_workers: cli.instrument_workers,
+            reruns_only_known_flaky: cli.reruns_only_known_flaky,
+            collect: cli.collect.as_deref(),
+            shuffle,
+            durations_regress: cli.durations_regress,
+            require_baseline: cli.require_baseline,
+            incremental: cli.incremental,
+            fork_pool: cli.fork_pool,
+            shard: cli.shard.as_deref(),
+        }
+    }
 }
 
 /// Build the args appended to a child `rstest` process (after the env/pipe
@@ -393,7 +419,7 @@ struct ChildSpec<'a> {
 /// anchor at the invocation root; `--quarantine` is made absolute (children run
 /// with `cwd = project`); `--report-json` points at a temp part the orchestrator
 /// merges after the run.
-fn build_child_args(spec: &ChildSpec) -> Vec<String> {
+pub(super) fn build_child_args(spec: &ChildSpec) -> Vec<String> {
     let mut a: Vec<String> = vec!["-n".into(), spec.share.to_string()];
     // Explicit --python beats the project-local venv beats the inherited env.
     let python = spec
@@ -522,6 +548,9 @@ fn build_child_args(spec: &ChildSpec) -> Vec<String> {
         Some(crate::scheduling::warm::ForkPool::App) => a.push("--fork-pool=app".into()),
         None => {}
     }
+    if let Some(k) = spec.shard {
+        pair(&mut a, "--shard", k.into());
+    }
     a
 }
 
@@ -538,7 +567,7 @@ fn path_to_string(p: &std::path::Path) -> String {
 /// worker thread. Returns whether it launched: a spawn failure reports a
 /// synthetic exit 3 on the channel (so the project still appears in the summary)
 /// and returns `false`.
-fn spawn_child_stream(
+pub(super) fn spawn_child_stream(
     mut cmd: std::process::Command,
     i: usize,
     rel: &str,
@@ -576,7 +605,7 @@ fn child_output(result: std::io::Result<std::process::Output>) -> (String, i32) 
 }
 
 /// One project's summary verdict from its child exit code.
-fn verdict_label(status: i32) -> String {
+pub(super) fn verdict_label(status: i32) -> String {
     match status {
         0 => "ok".to_string(),
         5 => "no tests".to_string(),
@@ -586,7 +615,7 @@ fn verdict_label(status: i32) -> String {
 
 /// Resolve the merged `--report-json` output path: an absolute path is used
 /// as-is; a relative one anchors at the invocation root (not a child's cwd).
-fn resolve_report_out(out: &std::path::Path, root: &std::path::Path) -> PathBuf {
+pub(super) fn resolve_report_out(out: &std::path::Path, root: &std::path::Path) -> PathBuf {
     if out.is_absolute() {
         out.to_path_buf()
     } else {
@@ -597,13 +626,14 @@ fn resolve_report_out(out: &std::path::Path, root: &std::path::Path) -> PathBuf 
 /// Write the merged monorepo report and clean up the per-project temp parts. A
 /// merge/write failure warns (to `w`) but never fails the run — the exit code is
 /// already decided by the child statuses.
-fn write_merged_report(
+pub(super) fn write_merged_report(
     w: &mut dyn std::io::Write,
     report_parts: &[(String, Option<PathBuf>, Option<i32>, bool)],
     run_meta: &crate::reporting::report::RunMeta,
+    meta_key: &str,
     out: &std::path::Path,
 ) {
-    if let Err(e) = mono::merge_reports(report_parts, run_meta, out) {
+    if let Err(e) = mono::merge_reports(report_parts, run_meta, meta_key, out) {
         let _ = writeln!(w, "rstest: failed to write merged report: {e}");
     }
     for (_, part, _, _) in report_parts {

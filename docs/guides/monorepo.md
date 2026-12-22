@@ -91,9 +91,16 @@ environment); an explicit `--python` overrides everything.
 
 rstest replaces the pytest *invocation*, not the environment manager:
 inside a tox or nox env, `rstest` works as a drop-in for the `pytest`
-command (workers use that env's interpreter). Replacing the matrix
-itself (one rstest invocation spanning multiple Pythons) is not
-supported; keep the matrix in tox/CI and put rstest inside each cell.
+command (workers use that env's interpreter).
+
+When the environments already exist, one invocation can run them all at
+once: `rstest --python .tox/py310,.tox/py312,.tox/py313t` (or version
+requests like `3.10,3.12,3.13t` that resolve to interpreters with rstest and
+the deps installed). The interpreters share one worker budget and report one
+summary, one exit code and one merged `--report-json`; see
+[`--python`](../reference/cli.md#-python-path-or-version). rstest does not
+build the environments: keep tox, nox or `uv venv` for that. A list is not
+supported at a monorepo root yet.
 
 ## Measured
 

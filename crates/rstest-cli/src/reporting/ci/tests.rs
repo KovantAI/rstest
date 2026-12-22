@@ -157,7 +157,7 @@ fn failures_sharing_a_cause_get_one_annotation() {
         ),
     );
     let (mut sink, cap) = Sink::captured();
-    print_annotations(&mut sink, &run, &Github, &Some("proj".into()));
+    print_annotations(&mut sink, &run, &Github, &Some("proj".into()), "");
     let out = cap.out();
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), 2, "{out}");
@@ -190,7 +190,7 @@ fn failures_sharing_a_cause_get_one_annotation() {
         run.record(Some(0), r);
     }
     let (mut sink, cap) = Sink::captured();
-    print_annotations(&mut sink, &run, &Azure, &None);
+    print_annotations(&mut sink, &run, &Azure, &None, "");
     assert_eq!(
         cap.out().trim_end(),
         "##vso[task.logissue type=error;sourcepath=app/db.py;linenumber=12]\
@@ -201,7 +201,7 @@ fn failures_sharing_a_cause_get_one_annotation() {
 #[test]
 fn github_annotations_emit_exact_lines() {
     let (mut sink, cap) = Sink::captured();
-    print_annotations(&mut sink, &sample_run(), &Github, &None);
+    print_annotations(&mut sink, &sample_run(), &Github, &None, "");
     let out = cap.out();
     let lines: Vec<&str> = out.lines().collect();
     // call-failed: file+title+line (0-based 41 -> 1-based 42), repr as data.
@@ -230,7 +230,7 @@ fn github_annotations_emit_exact_lines() {
 #[test]
 fn azure_annotations_emit_exact_lines() {
     let (mut sink, cap) = Sink::captured();
-    print_annotations(&mut sink, &sample_run(), &Azure, &None);
+    print_annotations(&mut sink, &sample_run(), &Azure, &None, "");
     let out = cap.out();
     let lines: Vec<&str> = out.lines().collect();
     // call-failed: type=error, linenumber 1-based; no `E   ` line in this
@@ -280,7 +280,7 @@ fn collect_error_run() -> report::Run {
 #[test]
 fn azure_issue_text_is_the_crash_line() {
     let (mut sink, cap) = Sink::captured();
-    print_annotations(&mut sink, &collect_error_run(), &Azure, &None);
+    print_annotations(&mut sink, &collect_error_run(), &Azure, &None, "");
     let out = cap.out();
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(
@@ -306,6 +306,7 @@ fn github_annotates_collect_errors_with_prefix() {
         &collect_error_run(),
         &Github,
         &Some("proj".into()),
+        "",
     );
     let out = cap.out();
     let lines: Vec<&str> = out.lines().collect();
@@ -539,5 +540,36 @@ fn buildkite_missing_agent_warns_and_carries_on() {
             .starts_with("rstest: skipping Buildkite flaky annotation (buildkite-agent: "),
         "{}",
         cap.err()
+    );
+}
+
+#[test]
+fn matrix_cell_tags_every_annotation_title_with_its_interpreter() {
+    // One test failing on two interpreters must give two distinct
+    // annotations, not one duplicated line.
+    let (mut sink, cap) = Sink::captured();
+    print_annotations(&mut sink, &sample_run(), &Github, &None, " [py3.12]");
+    let out = cap.out();
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines[0],
+        "::error file=a.py,title=a.py%3A%3Atest_call [py3.12],line=42::assert x%0Aframe"
+    );
+    assert!(
+        lines[2].contains("title=d.py%3A%3Atest_q [py3.12]"),
+        "{}",
+        lines[2]
+    );
+    assert!(
+        lines[3].contains("title=c.py%3A%3Atest_flk [py3.12]"),
+        "{}",
+        lines[3]
+    );
+    let (mut sink, cap) = Sink::captured();
+    print_annotations(&mut sink, &collect_error_run(), &Azure, &None, " [py3.13t]");
+    assert!(
+        cap.out().contains("(collection error) [py3.13t]: "),
+        "{}",
+        cap.out()
     );
 }

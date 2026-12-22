@@ -433,6 +433,24 @@ fn every_internal_env_var_is_documented() {
     );
 }
 
+#[test]
+fn child_run_env_vars_are_documented() {
+    // RSTEST_MATRIX_LABEL shipped undocumented: the INTERNAL_ENV check above
+    // only covers worker vars, not the ones a parent rstest sets on a child
+    // run (matrix cell, monorepo project), which tests also inherit.
+    let page = crate::doc_pages::pages()
+        .into_iter()
+        .find(|(p, _)| p == "docs/reference/environment.md")
+        .expect("environment.md not found")
+        .1;
+    for v in ["RSTEST_MATRIX_LABEL", "RSTEST_MONO_PROJECT"] {
+        assert!(
+            page.contains(&format!("`{v}`")),
+            "{v} missing from docs/reference/environment.md"
+        );
+    }
+}
+
 pub(super) fn base_env() -> WorkerEnv {
     WorkerEnv {
         run_uid: "uid-1".into(),

@@ -23,6 +23,7 @@ pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 use candidates::{discovery_candidates, python_version_arg, venv_candidates, venv_python};
 use probe::{cached_probe, Probe};
+pub(crate) use request::split_matrix;
 use request::{matches, parse_pyarg, PyArg, Request};
 
 /// Minimum interpreter we'll run workers on: the vendored pytest core and
@@ -72,7 +73,80 @@ pub fn skipped_project_venv(scope: &Path, used: &Path) -> Option<(PathBuf, bool)
     None
 }
 
+/// Resolve every entry of a `--python` list ([`split_matrix`]) up front, each
+/// as an explicit `--python` would be. Returns `(label, executable)` per
+/// entry, in order (labels from [`matrix_labels`]). Any entry that fails
+/// aborts the whole list: a matrix that silently loses a cell is a CI hole.
+pub fn resolve_matrix(scope: &Path, entries: &[String]) -> Result<Vec<(String, PathBuf)>> {
+    let mut probes = Vec::new();
+    for e in entries {
+        let r = resolve_single(scope, Some(e)).map_err(|err| {
+            anyhow::anyhow!(
+                "--python entry '{e}': {err}\n\nEach entry needs an interpreter with rstest \
+                 and the project's dependencies installed, e.g.:\n    \
+                 uv venv -p {e} .venv-{e} && uv pip install --python .venv-{e} -e . rstest\n\
+                 then pass that venv's path in the list."
+            )
+        })?;
+        for w in &r.warnings {
+            eprintln!("rstest: warning: {w}");
+        }
+        probes.push(r.probe);
+    }
+    let labels = matrix_labels(&probes)?;
+    Ok(labels
+        .into_iter()
+        .zip(probes)
+        .map(|(l, p)| (l, p.executable))
+        .collect())
+}
+
+/// One label per matrix interpreter: `py3.12`, `py3.13t`, `pypy3.10`; a clash
+/// (two venvs on one version) gets `-2`, `-3`. Two entries naming the same
+/// executable are an error: they would run the same cell twice.
+fn matrix_labels(probes: &[Probe]) -> Result<Vec<String>> {
+    let mut labels: Vec<String> = Vec::new();
+    for (i, p) in probes.iter().enumerate() {
+        if let Some(j) = probes[..i]
+            .iter()
+            .position(|q| q.executable == p.executable)
+        {
+            bail!(
+                "--python entries {} and {} both resolve to {}",
+                j + 1,
+                i + 1,
+                p.executable.display()
+            );
+        }
+        let imp = if p.implementation.eq_ignore_ascii_case("cpython") {
+            "py"
+        } else {
+            &p.implementation
+        };
+        let t = if p.freethreaded { "t" } else { "" };
+        let base = format!("{imp}{}.{}{t}", p.version.0, p.version.1);
+        let mut label = base.clone();
+        let mut n = 2;
+        while labels.contains(&label) {
+            label = format!("{base}-{n}");
+            n += 1;
+        }
+        labels.push(label);
+    }
+    Ok(labels)
+}
+
 fn resolve_policy(scope: &Path, explicit: Option<&str>) -> Result<Resolved> {
+    if explicit.and_then(split_matrix).is_some() {
+        bail!(
+            "a --python list ({}) only applies to a test run; pass one interpreter",
+            explicit.unwrap_or_default()
+        );
+    }
+    resolve_single(scope, explicit)
+}
+
+fn resolve_single(scope: &Path, explicit: Option<&str>) -> Result<Resolved> {
     // Explicit --python: its version request filters the pool with no fallback
     // to a mismatching interpreter, and the user's choice is never second-guessed
     // by the venv guard below.
@@ -182,6 +256,7 @@ impl<'a> Policy<'a> {
 #[derive(Debug)]
 struct Resolved {
     executable: PathBuf,
+    probe: Probe,
     warnings: Vec<String>,
 }
 
@@ -322,7 +397,8 @@ fn accept(
         }
     }
     Ok(Resolved {
-        executable: p.executable,
+        executable: p.executable.clone(),
+        probe: p,
         warnings,
     })
 }

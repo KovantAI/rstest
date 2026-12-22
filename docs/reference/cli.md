@@ -1200,6 +1200,31 @@ virtualenv that runs but lacks rstest is an error, not a silent fall-through to
 a `PATH` or uv-managed interpreter (see
 [Troubleshooting](troubleshooting.md#found-venvbinpython-but-rstest-is-not-installed-in-it)).
 
+A comma list of interpreters (`--python 3.10,3.12,3.13t`, or venv paths
+`--python .venv-3.10,.venv-3.12`) runs the suite once per interpreter, all at
+the same time, splitting one `-n` budget between them by each one's last suite
+time (every interpreter gets at least one worker). Each entry resolves as a
+single `--python` would, and must already have rstest and the project's
+dependencies installed; if one doesn't resolve, nothing runs. A range such as
+`>=3.12,<3.13` is still one interpreter. Each interpreter gets a label
+(`py3.12`, `py3.13t`, `pypy3.10`; a second venv on the same version gets
+`py3.12-2`) and:
+
+- its own output section, then one summary with a verdict per label; the exit
+  code is the worst of them
+- its own cache dir, `.rstest_cache/matrix/<label>` (under `RSTEST_CACHE` when
+  set)
+- its own `--junitxml`, `--html`, `--doctor-json` and `--doctor-md` files
+  (`junit.py3.12.xml`); `--report-json` is one merged file with keys like
+  `py3.12/tests/test_x.py::test_a` and per-label exit codes under
+  `meta.interpreters`
+- ` [py3.12]` after the title of each GitHub / Azure annotation
+
+`--shard` applies to each interpreter. A list is refused with `--watch`,
+`--output json` / `tap`, `--stream-json`, `--debug`, `--pdb` / `-s` / `--co`,
+`--cache-pull` / `--cache-push`, `--cov-diff-*`, `--since-green`, `--budget`,
+at a monorepo root, and by subcommands.
+
 ### `--watch`
 
 Run once, then watch the directory you started rstest in (recursively) and

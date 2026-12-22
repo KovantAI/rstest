@@ -4,7 +4,7 @@ use super::candidates::{discovery_candidates, managed_in, py_launcher_candidates
 use super::candidates::{parse_dir_version, parse_py_list_paths, path_python_names};
 use super::probe::{probe, Probe};
 use super::request::{matches, parse_pyarg, PyArg, Request};
-use super::{resolve_with, Origin, Policy, Resolved};
+use super::{matrix_labels, resolve_policy, resolve_with, Origin, Policy, Resolved};
 use std::path::{Path, PathBuf};
 
 fn probe_at(executable: &str, version: (u8, u8, u8), worker_importable: bool) -> Probe {
@@ -926,4 +926,48 @@ fn probe_script_runs_against_real_python() {
     assert!((p.version.0, p.version.1) >= (3, 0));
     // worker_importable depends on the shim being on PYTHONPATH; we only
     // assert the field deserialized, which reaching here proves.
+}
+
+#[test]
+fn matrix_labels_name_version_build_and_implementation() {
+    let mut ft = probe_at("/py313t", (3, 13, 1), true);
+    ft.freethreaded = true;
+    let mut pypy = probe_at("/pypy", (3, 10, 14), true);
+    pypy.implementation = "pypy".into();
+    let got = matrix_labels(&[
+        probe_at("/a/.venv/bin/python", (3, 12, 4), true),
+        ft,
+        pypy,
+        // A second venv on the same version gets a suffix, not a clash.
+        probe_at("/b/.venv/bin/python", (3, 12, 7), true),
+        probe_at("/c/.venv/bin/python", (3, 12, 7), true),
+    ])
+    .unwrap();
+    assert_eq!(
+        got,
+        ["py3.12", "py3.13t", "pypy3.10", "py3.12-2", "py3.12-3"]
+    );
+}
+
+#[test]
+fn matrix_entries_resolving_to_one_executable_are_an_error() {
+    let err = matrix_labels(&[
+        probe_at("/usr/bin/python3.12", (3, 12, 4), true),
+        probe_at("/usr/bin/python3.11", (3, 11, 4), true),
+        probe_at("/usr/bin/python3.12", (3, 12, 4), true),
+    ])
+    .unwrap_err()
+    .to_string();
+    assert!(err.contains("entries 1 and 3"), "{err}");
+    assert!(err.contains("/usr/bin/python3.12"), "{err}");
+}
+
+#[test]
+fn python_list_is_refused_outside_a_test_run() {
+    // Subcommands (explain, migrate-check, ...) resolve one interpreter; a
+    // list must say so instead of failing as an impossible version request.
+    let err = resolve_policy(Path::new("."), Some("3.10,3.12"))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("only applies to a test run"), "{err}");
 }

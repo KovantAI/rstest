@@ -13,6 +13,7 @@ mod dispatch;
 mod gates;
 mod incremental;
 mod lazy;
+mod matrix;
 mod monorepo;
 mod plugin_reports;
 mod quarantine;
@@ -786,6 +787,13 @@ fn run_pipeline(
     {
         return Ok(code);
     }
+    // `--python 3.10,3.12,3.13t`: one child run per interpreter. A replay pins
+    // one recorded schedule, so it keeps the single-interpreter refusal.
+    if let Some(entries) = cli.python.as_deref().and_then(discover::split_matrix) {
+        if pinned.is_none() {
+            return matrix::execute_matrix(cli, &args, &entries, &run_uid, sink);
+        }
+    }
     // --cache-pull: warm the local cache from the remote BEFORE anything reads
     // it (scheduling, selection, the regression baseline). Placed after the
     // monorepo guard so a monorepo run is rejected rather than pulling into the
@@ -1339,6 +1347,17 @@ fn maybe_dispatch_monorepo(
     }
     if let Some(ratio) = cli.durations_regress {
         gates::validate_regress_ratio(ratio)?;
+    }
+    if cli
+        .python
+        .as_deref()
+        .and_then(discover::split_matrix)
+        .is_some()
+    {
+        anyhow::bail!(
+            "a --python list at a monorepo root is not supported yet; run it inside \
+             one project"
+        );
     }
     monorepo::execute_monorepo(cli, args, &cwd, projects, run_uid, sink).map(ControlFlow::Break)
 }

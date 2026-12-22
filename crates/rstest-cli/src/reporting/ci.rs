@@ -15,6 +15,17 @@ fn mono_prefix() -> Option<String> {
         .filter(|p| !p.is_empty())
 }
 
+/// ` [py3.12]` when this run is one cell of a `--python` list (the parent
+/// sets `RSTEST_MATRIX_LABEL`), so the same test failing on two interpreters
+/// gives two annotations that tell them apart.
+fn matrix_tag() -> String {
+    std::env::var("RSTEST_MATRIX_LABEL")
+        .ok()
+        .filter(|l| !l.is_empty())
+        .map(|l| format!(" [{l}]"))
+        .unwrap_or_default()
+}
+
 /// The repo root CI resolves annotation paths from: `GITHUB_WORKSPACE`
 /// (GitHub Actions) or `BUILD_SOURCESDIRECTORY` (Azure Pipelines) when it
 /// contains `rootdir`, else the nearest ancestor of `rootdir` holding a `.git`
@@ -114,6 +125,7 @@ fn print_annotations(
     run: &report::Run,
     a: &dyn Annotator,
     prefix: &Option<String>,
+    tag: &str,
 ) {
     let prefix = prefix.clone();
     // A module that failed to import has no test entries, so without its own
@@ -125,7 +137,7 @@ fn print_annotations(
         } else {
             source_path(path, &prefix)
         };
-        let title = format!("{path} (collection error)");
+        let title = format!("{path} (collection error){tag}");
         let msg = if longrepr.trim().is_empty() {
             "collection error"
         } else {
@@ -165,7 +177,7 @@ fn print_annotations(
         // Azure's single-line form is `<title>: <exception line>`, and the
         // exception line comes from the example's traceback, so the title
         // must not repeat it.
-        let title = format!("{} tests, one cause", g.count);
+        let title = format!("{} tests, one cause{tag}", g.count);
         sink.out_line(&a.error_line(&title, &file, lineno, &msg));
         grouped.extend(g.nodeids.iter().cloned());
     }
@@ -175,10 +187,11 @@ fn print_annotations(
         }
         let file = source_path(nodeid, &prefix);
         let msg = entry.longrepr.as_deref().unwrap_or("test failed");
+        let title = format!("{nodeid}{tag}");
         let line = if entry.quarantined {
-            a.quarantined_line(nodeid, &file, entry.lineno, msg)
+            a.quarantined_line(&title, &file, entry.lineno, msg)
         } else {
-            a.error_line(nodeid, &file, entry.lineno, msg)
+            a.error_line(&title, &file, entry.lineno, msg)
         };
         sink.out_line(&line);
     }
@@ -189,7 +202,8 @@ fn print_annotations(
             continue;
         };
         let file = source_path(nodeid, &prefix);
-        sink.out_line(&a.warning_line(nodeid, &file, entry.lineno, *attempts));
+        let title = format!("{nodeid}{tag}");
+        sink.out_line(&a.warning_line(&title, &file, entry.lineno, *attempts));
     }
 }
 
@@ -287,11 +301,11 @@ impl Annotator for Azure {
 }
 
 pub(crate) fn print_github_annotations(sink: &mut Sink, run: &report::Run) {
-    print_annotations(sink, run, &Github, &annotation_prefix());
+    print_annotations(sink, run, &Github, &annotation_prefix(), &matrix_tag());
 }
 
 pub(crate) fn print_azure_annotations(sink: &mut Sink, run: &report::Run) {
-    print_annotations(sink, run, &Azure, &annotation_prefix());
+    print_annotations(sink, run, &Azure, &annotation_prefix(), &matrix_tag());
 }
 
 /// Azure logissue property value: `;` and `]` would end the property list /
