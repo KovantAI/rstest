@@ -84,6 +84,7 @@ from gates.incremental import (
     gate_since_green_sharded,
     gate_what_changed_since_green,
 )
+from gates.matrix import gate_python_matrix
 from gates.misc import (
     gate_basics,
     gate_collection_error_semantics,
@@ -201,6 +202,7 @@ SHARD_OF_MODULE = {
     "gates.dispatch": "a",
     "gates.flaky": "a",
     "gates.monorepo": "a",
+    "gates.matrix": "a",
     "gates.serve_watch": "a",
     "gates.plugins": "b",
     "gates.coverage": "b",
@@ -334,6 +336,7 @@ def main():
         gate_durations,
         gate_doctest_modules,
         gate_monorepo,
+        gate_python_matrix,
         gate_warnings,
         gate_doctor,
         gate_fixture_times,

@@ -106,3 +106,36 @@ fn request_display_roundtrips() {
     );
     assert_eq!(parse_request("==3.11.4").unwrap().to_string(), "3.11.4");
 }
+
+#[test]
+fn split_matrix_lists_plain_versions_and_keeps_ranges_single() {
+    use super::split_matrix;
+    assert_eq!(
+        split_matrix("3.10,3.12,3.13t").unwrap(),
+        vec!["3.10", "3.12", "3.13t"]
+    );
+    assert_eq!(
+        split_matrix(" 3.10, pypy@3.10 ").unwrap(),
+        vec!["3.10", "pypy@3.10"]
+    );
+    assert_eq!(
+        split_matrix("pypy@3.10,3.11").unwrap(),
+        vec!["pypy@3.10", "3.11"]
+    );
+    // One interpreter, as before: single tokens, ranges, empty tokens.
+    for single in [
+        "3.12",
+        "3.13t",
+        ">=3.12,<3.13",
+        "pypy@>=3.10,<3.12",
+        "3.12,",
+        "",
+    ] {
+        assert_eq!(split_matrix(single), None, "{single}");
+    }
+    // An existing path with a comma in it stays a path.
+    let dir = std::env::temp_dir().join(format!("rstest-a,b-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(split_matrix(&dir.to_string_lossy()), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}

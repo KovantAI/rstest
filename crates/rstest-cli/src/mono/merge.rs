@@ -4,10 +4,12 @@ use std::path::Path;
 
 /// Merge per-project report-json files into one document. Test keys become
 /// ROOT-relative nodeids (as pytest would name them from the root);
-/// `meta.projects` carries per-project exit/skip status. Additive to schema 2.
+/// `meta.<meta_key>` (`projects`, or `interpreters` for a `--python` list)
+/// carries per-part exit/skip status. Additive to schema 2.
 pub fn merge_reports(
     parts: &[(String, Option<std::path::PathBuf>, Option<i32>, bool)],
     run_meta: &crate::reporting::report::RunMeta,
+    meta_key: &str,
     out: &Path,
 ) -> anyhow::Result<()> {
     let mut tests = serde_json::Map::new();
@@ -73,11 +75,11 @@ pub fn merge_reports(
             "started_at_epoch": run_meta.started_at_epoch,
             "workers": run_meta.workers,
             "argv": run_meta.argv,
-            "projects": projects,
         },
         "collect_errors": collect_errors,
         "tests": tests,
     });
+    doc["meta"][meta_key] = projects.into();
     // Optional, as in a single-project report: only when a project had one.
     if !collect_error_reprs.is_empty() {
         doc["collect_error_reprs"] = collect_error_reprs.into();
@@ -128,6 +130,7 @@ mod merge_tests {
                 warm: None,
                 shard: None,
             },
+            "projects",
             &out,
         )
         .unwrap();
@@ -150,5 +153,39 @@ mod merge_tests {
             doc["collect_error_reprs"]["libs/b/broken.py"],
             "ImportError: nope"
         );
+    }
+
+    #[test]
+    fn interpreter_parts_land_under_meta_interpreters() {
+        let dir = std::env::temp_dir().join(format!("rstest-merge-py-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.json");
+        std::fs::write(
+            &a,
+            r#"{"meta":{"counts":{"failed":1}},"tests":{"tests/test_x.py::t":{"call":"failed"}}}"#,
+        )
+        .unwrap();
+        let out = dir.join("merged.json");
+        merge_reports(
+            &[("py3.12".into(), Some(a), Some(1), false)],
+            &crate::reporting::report::RunMeta {
+                exitstatus: 1,
+                duration_seconds: 1.0,
+                started_at_epoch: 0,
+                workers: 2,
+                argv: vec![],
+                warm: None,
+                shard: None,
+            },
+            "interpreters",
+            &out,
+        )
+        .unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
+        assert_eq!(doc["meta"]["interpreters"]["py3.12"]["exitstatus"], 1);
+        assert!(doc["meta"].get("projects").is_none());
+        assert_eq!(doc["tests"]["py3.12/tests/test_x.py::t"]["call"], "failed");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

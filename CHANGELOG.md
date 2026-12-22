@@ -7,6 +7,15 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **`--python 3.10,3.12,3.13t` runs a Python version matrix in one
+  invocation.** Each interpreter runs the suite at the same time, sharing
+  one `-n` budget, with its own cache dir (`.rstest_cache/matrix/<label>`).
+  One summary gives a verdict per interpreter, the exit code is the worst,
+  `--report-json` is merged (keys `py3.12/<nodeid>`, per-label status under
+  `meta.interpreters`), and `--junitxml` / `--html` get one file per label.
+  Entries must already have rstest and the project's deps installed. Ranges
+  like `>=3.12,<3.13` still mean one interpreter. See
+  [`--python`](docs/reference/cli.md#-python-path-or-version).
 - **`shared-fixtures = ["django_db_setup"]`: migrate once, clone per
   worker.** One worker migrates a template test database and every worker
   clones it (Postgres `CREATE DATABASE ... TEMPLATE`, a file copy for
