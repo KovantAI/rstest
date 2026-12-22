@@ -277,11 +277,8 @@ pub fn run_lazy_pool(
     // keyed by nodeid, so `rstest replay` can re-pin this schedule on the
     // eager pool. A one-worker run has no parallel schedule to reproduce.
     let journaling = journal_dist.is_some() && n >= 2 && crate::replay::journaling_enabled();
-    let mut recorder: Vec<Vec<String>> = if journaling {
-        vec![Vec::new(); n]
-    } else {
-        Vec::new()
-    };
+    let mut recorder =
+        crate::timeline::Recorder::new(if journaling { n } else { 0 }, pr.spawn_start);
     // Keep only the FIRST attempt of a rerun/redistributed id: replay runs
     // with reruns off, so a duplicate entry would run the test twice.
     let mut journaled: HashSet<String> = HashSet::new();
@@ -297,7 +294,14 @@ pub fn run_lazy_pool(
             &mut states,
             |_, s| s.running.clone(),
         ) {
-            Next::Event(idx, event) => (idx, event),
+            Next::Event(idx, event) => {
+                recorder.seen(idx);
+                // A crash or pytest.exit() ends the test in flight.
+                if matches!(event, Err(_) | Ok(Event::SessionExit { .. })) {
+                    recorder.done(idx);
+                }
+                (idx, event)
+            }
             Next::Timeout => {
                 pr.tick(sink, &mut states);
                 continue;
@@ -438,12 +442,17 @@ pub fn run_lazy_pool(
                 states[idx].running = Some(id.clone());
                 states[idx].running_since = Some(std::time::Instant::now());
                 states[idx].running_watchdog = orchestrator::watchdog_for(worker_timeout, timeout);
-                if journaling && journaled.insert(id.clone()) {
-                    recorder[idx].push(id.clone());
+                if journaling {
+                    if journaled.insert(id.clone()) {
+                        recorder.start(idx, id.clone());
+                    } else {
+                        recorder.untracked();
+                    }
                 }
                 pr.prog.item_started(sink, idx, id);
             }
             Ok(Event::ItemDoneId { id }) => {
+                recorder.done(idx);
                 on_item_done_id(
                     idx,
                     id,
@@ -649,7 +658,8 @@ pub fn run_lazy_pool(
     // collection hash: lazy never agrees on one ordered nodeid list, so replay's
     // drift check falls back to the collected count (when it is complete).
     if let (true, Some(dist)) = (journaling, journal_dist) {
-        crate::replay::write(&crate::replay::Journal::record(
+        let (recorder, timeline) = recorder.finish();
+        let mut journal = crate::replay::Journal::record(
             worker_env.run_uid.clone(),
             n,
             dist.to_string(),
@@ -662,7 +672,9 @@ pub fn run_lazy_pool(
                 0
             },
             recorder,
-        ));
+        );
+        journal.timeline = Some(timeline);
+        crate::replay::write(&journal);
     }
     let workers = states.into_iter().map(|s| s.worker).collect();
     let mut out = pr.finish(workers, reruns, collect_aborted);

@@ -173,16 +173,32 @@ pub(crate) enum Command {
     /// (`.rstest_cache/history.msgpack`) without running anything: failing and
     /// flaky tests per run, test time per run, the flaky ranking, the slowest
     /// tests, duration drift and the runs. Needs no interpreter.
+    /// With `--timeline`, print instead when each worker of one parallel run
+    /// was busy, from its replay journal; with `--cost`, what the runs cost.
+    #[command(group(clap::ArgGroup::new("report_mode").args(["timeline", "cost"])))]
     Report {
         /// Where to write it (default `.rstest_cache/report.html`).
-        #[arg(long, value_name = "PATH", conflicts_with = "cost")]
+        #[arg(long, value_name = "PATH", conflicts_with = "report_mode")]
         out: Option<PathBuf>,
+        /// Print a per-worker timeline of one parallel run (busy, idle,
+        /// startup) from its replay journal, instead of the HTML dashboard.
+        #[arg(long)]
+        timeline: bool,
+        /// Which run to draw: a run-uid (a journal under
+        /// `.rstest_cache/replay/`). Omit for the most recent parallel run.
+        #[arg(value_name = "RUN_ID", requires = "timeline")]
+        run_id: Option<String>,
+        /// Read a journal FILE (a downloaded CI artifact) instead of the local
+        /// cache. Takes precedence over RUN_ID.
+        #[arg(long, value_name = "FILE", requires = "timeline")]
+        journal: Option<PathBuf>,
         /// Print what the recorded runs cost instead, per runner size: wall,
         /// billed core-minutes, idle workers and a right-sizing `-n`.
         #[arg(long)]
         cost: bool,
-        /// With `--cost`: emit it as JSON (schema-stamped) to stdout.
-        #[arg(long, requires = "cost")]
+        /// With `--timeline` or `--cost`: emit it as JSON (schema-stamped) to
+        /// stdout.
+        #[arg(long, requires = "report_mode")]
         json: bool,
     },
 

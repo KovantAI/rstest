@@ -3,8 +3,7 @@
 The 100 most-downloaded pytest plugins (30-day PyPI counts via
 [pythontest.com/top-pytest-plugins](https://pythontest.com/top-pytest-plugins/),
 Aug–Sep 2026), each classified for how it behaves under rstest's parallel pool.
-Ranks 1–50 are runtime-verified except pytest-env and pytest-repeat
-(marked `i`: no e2e gate or corpus suite loads them yet); ranks 51–100 are
+Ranks 1–50 are all runtime-verified; ranks 51–100 are
 classified by category, with the code-touched and genuinely-risky ones
 (pytest-mypy, the report aggregators), the plugins a corpus suite loads in
 parallel, and the plugins whose own test suites pass `rstest plugin-check`
@@ -42,12 +41,12 @@ plugin's row from its own test suite
 | 7 | pytest-rerunfailures | 79.1M | 🟦 Native | V | [Unregistered in the pool](../concepts/xdist-hooks.md#when-self-provisioning-cant-apply-pytest-rerunfailures); rstest owns reruns (`--reruns`, `@mark.flaky`). |
 | 8 | hypothesis | 48.3M | ✅ Works | V | Vetted; property-based per worker. Known gap: shared `.hypothesis` DB untested past `-n 8`. |
 | 9 | pytest-metadata | 35.2M | ➖ N/A | V | Session metadata for report plugins; plugin active on workers, no parallel hazard (e2e gate). |
-| 10 | pytest-env | 24.0M | ✅ Works | i | Env vars set on every worker (its hook runs in each worker session). No gate yet. |
+| 10 | pytest-env | 24.0M | ✅ Works | V | Env vars set on every worker (its hook runs in each worker session; e2e gate). |
 | 11 | pytest-httpx | 22.9M | ✅ Works | V | Per-test httpx mock fixture; works under the pool (e2e gate runs one test at `-n 2`, so per-worker isolation itself isn't exercised). |
 | 12 | pytest-html | 21.8M | ✅ Works | V | Its writer runs only on the xdist controller; at `-n ≥ 2` rstest replays the workers' reports into one controller-side session, so its report covers the whole suite (e2e gate). A command-line `--html` is rstest's native report; pytest-html's own takes `--html` from `addopts` or after `--`. |
 | 13 | pytest-django | 21.6M | ✅ Works | V\* | Per-worker test DB suffixed by `workerid`. [Verified on SQLite only](corpus-plugins.md#what-pytest-djangos-evidence-covers). |
 | 14 | pytest-split | 21.0M | 🟦 Native | V | Group selection is deselection (honored under the pool: e2e gate); rstest sharding is native `--shard K/N`. |
-| 15 | pytest-repeat | 15.5M | ✅ Works | i | `@mark.repeat(N)` expands at collection, so the copies distribute across workers. No gate yet. |
+| 15 | pytest-repeat | 15.5M | ✅ Works | V | `@mark.repeat(N)` and `--count` expand at collection, so the copies distribute across workers, each run exactly once (e2e gate). |
 | 16 | pytest-json-report | 15.0M | ✅ Works | V | Report aggregator, replayed controller-side at `-n ≥ 2`: every test, a crashed one as failed, a `--reruns` attempt as a rerun (e2e gate). |
 | 17 | pytest-benchmark | 14.2M | ⚠️ Caveat | V | With a measuring flag (`--benchmark-only`, `--benchmark-json`, `--benchmark-autosave`, ...) benchmark tests run alone on one worker after the parallel phase, so the numbers are real; the table prints in the run's summary. Without one it stays auto-disabled (target runs once). `--benchmark-compare-fail` fails the run at any `-n`. e2e gate: JSON, autosave, `--benchmark-only` and `--benchmark-compare-fail` at `-n 2`, each benchmark after every plain test. |
 | 18 | pytest-socket | 13.9M | ✅ Works | V | Loads under the pool in the langchain and urllib3 corpus suites at `-n auto`; `--allow-hosts` fails a hidden call on every worker, alongside `--doctor` (e2e `pytest-socket` gate); `--disable-socket` is not exercised. The recommended way to fail the calls doctor's NETWORK ACCESS lists. |
@@ -62,20 +61,20 @@ plugin's row from its own test suite
 | 27 | pytest-sugar | 8.2M | 🔶 `-n 0` | V | Terminal-rendering; sugar itself paints at `-n 0` only (rstest owns the terminal). Under the pool, use `--output bar` (the default on a live terminal at `-n ≥ 2`), rstest's parallel equivalent; `--force-sugar` at `-n ≥ 2` warns. Corpus-flagged as a benign silent/terminal case. |
 | 28 | allure-pytest | 8.1M | ✅ Works | V | Writes one result file per test to a results dir: one file per test across workers (e2e gate). |
 | 29 | pytest-custom-exit-code | 7.9M | ✅ Works | V | rstest applies `--suppress-tests-failed-exit-code` and `--suppress-no-test-exit-code` to the merged exit status, from the command line or `addopts` (e2e gate). A failure from an rstest gate (`--durations-regress`, `--fail-on-leak`, `--doctor-fail-on`, diff coverage) still fails the run. |
-| 30 | pytest-instafail | 7.3M | 🔶 `-n 0` | V | Inline failure printing is terminal-owned; coexists under the pool (e2e gate). rstest streams failures natively (live progress). |
+| 30 | pytest-instafail | 7.3M | 🟦 Native | V | Coexists under the pool (e2e gate); its inline failure printing is terminal-owned, and rstest streams failures natively (live progress). |
 | 31 | pytest-postgresql | 6.6M | ✅ Works | V | Per-worker DB instance on a free port (e2e `plugin-services` gate). |
 | 32 | pytest-recording | 6.1M | ✅ Works | V | VCR cassettes are per-test files; record and replay both parallel-safe. Corpus: langchain (`libs/langchain_v1` unit tests) VCR replay at `-n auto`. |
 | 33 | pytest-order | 6.1M | ✅ Works | V | Ordered tests run as one chain on one worker, in the plugin's order, under every `--dist` mode (e2e gate); `--order-scope` gives one chain per module or class. Order relative to unmarked tests (`last` after everything else) holds only at `-n 0`. Chain members are not rerun. |
 | 34 | pytest-aiohttp | 6.0M | ✅ Works | V | Vetted; per-test aiohttp loop. |
 | 35 | pytest-dotenv | 5.5M | ✅ Works | V | `.env` loaded per worker (e2e gate). |
 | 36 | pytest-subtests | 4.9M | ✅ Works | V | Sub-results ride the normal report hook; failing subtests attributed per worker (e2e gate). |
-| 37 | pytest-testmon | 4.8M | 🔶 `-n 0` / 🟦 | V | Shared `.testmondata` isn't concurrency-safe; runs at `-n 0` (e2e gate). rstest has native `--incremental` / coverage-skip. |
+| 37 | pytest-testmon | 4.8M | 🟦 Native | V | Prefer rstest's native `--incremental` / coverage-skip. The plugin's shared `.testmondata` isn't concurrency-safe, so run it at `-n 0` if you keep it (e2e gate). |
 | 38 | pytest-check | 4.0M | ➖ N/A | V | Soft multi-assert per test; all soft failures survive the merge (e2e gate). |
 | 39 | pytest-httpserver | 3.9M | ✅ Works | V | Per-test server fixture works under the pool (e2e gate with one test). |
 | 40 | pytest-timeouts | 3.7M | 🟦 Native | V | Phase timeouts; loads and coexists under the pool (e2e gate, which doesn't set its timeout options). rstest has native `--timeout` / `--worker-timeout`. |
 | 41 | pytest-github-actions-annotate-failures | 3.7M | 🟦 Native | V | Coexists under the pool; rstest emits GitHub `::error` annotations natively via `--output github` (e2e gate). |
 | 42 | pytest-bdd | 3.6M | ✅ Works | V | Generates items from `.feature` at collection; scenario runs under the pool (e2e gate). |
-| 43 | pytest-durations | 3.5M | 🔶 `-n 0` / 🟦 | V | Duration summary is terminal-owned; coexists under the pool (e2e gate, without the plugin's own flag). rstest has `--durations` and `--doctor`. |
+| 43 | pytest-durations | 3.5M | 🟦 Native | V | Coexists under the pool (e2e gate, without the plugin's own flag); its duration summary is terminal-owned. Prefer rstest's `--durations` and `--doctor`. |
 | 44 | pytest-memray | 2.9M | ⚠️ Caveat | V | `@limit_memory` is enforced per worker process: same pass/fail under the pool as at `-n 0` (e2e gate). The `--memray` report prints in the run's summary, one per worker (e2e gate). Caveat: `--most-allocations` ranks within each worker, not across the suite. |
 | 45 | pytest-codspeed | 2.9M | ⚠️ Caveat | V | The `benchmark` fixture + `@mark.benchmark` coexist under the pool, and `--codspeed` measures at any `-n` with each worker's results table in the run's summary (e2e gate). Caveat: benchmarks share the machine with the parallel tests; measure at `-n 0` for stable numbers. |
 | 46 | pytest-random-order | 2.8M | ✅ Works | V | rstest seeds the `workerinput["random_order_seed"]` its `pytest_configure` reads unconditionally: without it the plugin KeyError'd every `-n ≥ 2` run (a dead controller path, now closed; e2e gate). All workers share the seed; global execution order still follows rstest's duration-first dispatch, so use `-n 0` or native `--shuffle` for a strict end-to-end shuffle. |
@@ -153,14 +152,14 @@ Python 3.14, pytest 9.2.0 (2026-12-22).
 
 ## Summary by verdict (ranks 1–50)
 
-- **✅ Works, 30:** the majority need nothing (json-ctrf, html, json-report, asyncio, mock, hypothesis, env, httpx, django, repeat, socket, syrupy, base-url, randomly, playwright, homeassistant, allure, custom-exit-code, postgresql, recording, aiohttp, dotenv, subtests, httpserver, bdd, factoryboy, snapshot, retry, random-order, dependency).
-- **🟦 Native, 6:** rstest has a first-class replacement (cov, timeout, rerunfailures, split, timeouts, github-actions-annotate).
-- **🔶 `-n 0`, 4:** terminal features want single-worker (sugar, instafail, testmon, durations).
-- **⚠️ Caveat, 5:** works with a limit (benchmark, order, ordering, memray, codspeed).
+- **✅ Works, 32:** the majority need nothing (json-ctrf, html, json-report, asyncio, mock, hypothesis, env, httpx, django, repeat, socket, syrupy, base-url, randomly, playwright, homeassistant, allure, custom-exit-code, postgresql, recording, order, ordering, aiohttp, dotenv, subtests, httpserver, bdd, factoryboy, snapshot, retry, random-order, dependency).
+- **🟦 Native, 9:** rstest has a first-class replacement (cov, timeout, rerunfailures, split, instafail, testmon, timeouts, durations, github-actions-annotate).
+- **🔶 `-n 0`, 1:** terminal painting wants single-worker (sugar).
+- **⚠️ Caveat, 3:** works with a limit (benchmark, memray, codspeed).
 - **➖ N/A, 5:** no parallel interaction (xdist neutralized, metadata, unordered, icdiff, check).
 
-**41 of 50 run unchanged, via a native flag, or are unaffected; 5 more work
-with a caveat; the remaining 4 want `-n 0` for one terminal feature.** None of them crash under the pool.
+**46 of 50 run unchanged, via a native flag, or are unaffected; 3 more work
+with a caveat; the last, pytest-sugar, wants `-n 0` for its terminal painting.** None of them crash under the pool.
 
 The recurring fault line: a plugin that reads xdist-**controller**-injected
 `workerinput` keys, aggregates from a single controller, or paints the terminal.

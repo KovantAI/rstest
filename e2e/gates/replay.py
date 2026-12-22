@@ -292,3 +292,51 @@ def gate_replay_side_effects(g, args, binary):
     )
     check("replay: RSTEST_NO_REPLAY_JOURNAL=0 keeps journaling", latest.exists())
     shutil.rmtree(d, ignore_errors=True)
+
+
+_TIMELINE_FILE = """import time
+import pytest
+
+@pytest.mark.parametrize("i", range(4))
+def test_short(i):
+    time.sleep(0.05)
+
+def test_long():
+    time.sleep(0.4)
+"""
+
+
+def gate_replay_timeline(g, args, binary):
+    print("== replay: journal timeline (report --timeline) ==")
+    d = _project({"test_a.py": _TIMELINE_FILE, "test_b.py": _TIMELINE_FILE})
+    latest = d / ".rstest_cache" / "replay" / "latest.json"
+    for mode in ("full", "lazy"):
+        latest.unlink(missing_ok=True)
+        r = g.run("-n", "2", "--collect", mode, cwd=str(d))
+        j = json.loads(latest.read_text(encoding="utf-8")) if latest.exists() else {}
+        tl = j.get("timeline") or {}
+        spans = tl.get("spans", [])
+        problems = [
+            f"gw{w}: {len(ss)} spans for {len(ids)} tests"
+            for w, (ids, ss) in enumerate(zip(j.get("assignment", []), spans, strict=False))
+            if len(ids) != len(ss)
+        ]
+        for w, ss in enumerate(spans):
+            for k, (a, b) in enumerate(ss):
+                if not a <= b <= tl["pool_ms"]:
+                    problems.append(f"gw{w}[{k}] {a}..{b} outside 0..{tl['pool_ms']}")
+                if k and a < ss[k - 1][1]:
+                    problems.append(f"gw{w}[{k}] overlaps the test before it")
+        check(
+            f"timeline: one span per journaled test, ordered, inside the pool ({mode})",
+            bool(spans) and len(spans) == j["workers"] and not problems,
+            (str(problems) or r.stdout[-300:])[:400],
+        )
+        r = g.run("report", "--timeline", "--json", cwd=str(d))
+        try:
+            doc = json.loads(r.stdout)
+        except ValueError:
+            doc = {}
+        drawn = sum(w["tests"] for w in doc.get("workers_detail", []))
+        check(f"timeline: --json draws all 10 tests ({mode})", drawn == 10, r.stdout[-300:])
+    shutil.rmtree(d, ignore_errors=True)

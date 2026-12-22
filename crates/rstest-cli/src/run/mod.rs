@@ -1161,6 +1161,13 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
         Command::Explain { nodeid, json } => crate::explain::run_explain(&mut sink, nodeid, *json),
         Command::Flaky { top, json } => crate::flaky::run_flaky(&mut sink, *top, *json),
         Command::Report {
+            timeline: true,
+            run_id,
+            journal,
+            json,
+            ..
+        } => crate::timeline::run_timeline(&mut sink, run_id.as_deref(), journal.as_deref(), *json),
+        Command::Report {
             cost: true, json, ..
         } => crate::cost::run_cost(&mut sink, *json),
         Command::Report { out, .. } => crate::dashboard::run_report(&mut sink, out.as_deref()),

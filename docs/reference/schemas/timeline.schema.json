@@ -1,0 +1,123 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TimelineDoc",
+  "description": "`rstest report --timeline --json`.",
+  "type": "object",
+  "properties": {
+    "pool_seconds": {
+      "description": "Pool wall time: spawn to the end of the run.",
+      "type": "number",
+      "format": "double"
+    },
+    "run_uid": {
+      "description": "The recorded run's uid.",
+      "type": "string"
+    },
+    "schema": {
+      "description": "Document schema version.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "untracked": {
+      "description": "Rerun attempts and redistributed tests the journal does not time;\ntheir time shows as idle.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "workers": {
+      "description": "Worker count.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "workers_detail": {
+      "description": "One row per worker.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/WorkerRow"
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "run_uid",
+    "workers",
+    "pool_seconds",
+    "untracked",
+    "workers_detail"
+  ],
+  "definitions": {
+    "Span": {
+      "description": "One drawn test.",
+      "type": "object",
+      "properties": {
+        "nodeid": {
+          "description": "The test's nodeid.",
+          "type": "string"
+        },
+        "start": {
+          "description": "Seconds since the pool spawned.",
+          "type": "number",
+          "format": "double"
+        },
+        "stop": {
+          "description": "Seconds since the pool spawned.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "nodeid",
+        "start",
+        "stop"
+      ]
+    },
+    "WorkerRow": {
+      "description": "One worker's row.",
+      "type": "object",
+      "properties": {
+        "busy_seconds": {
+          "description": "Seconds spent inside tests.",
+          "type": "number",
+          "format": "double"
+        },
+        "idle_tail_seconds": {
+          "description": "Seconds from its last test's end to the end of the run.",
+          "type": "number",
+          "format": "double"
+        },
+        "ready_seconds": {
+          "description": "Seconds from spawn to the worker's first event.",
+          "type": "number",
+          "format": "double"
+        },
+        "spans": {
+          "description": "Its tests in run order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Span"
+          }
+        },
+        "tests": {
+          "description": "Tests drawn on this row.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "worker": {
+          "description": "Slot name, `gw0`, `gw1`, ...",
+          "type": "string"
+        }
+      },
+      "required": [
+        "worker",
+        "ready_seconds",
+        "busy_seconds",
+        "idle_tail_seconds",
+        "tests",
+        "spans"
+      ]
+    }
+  }
+}

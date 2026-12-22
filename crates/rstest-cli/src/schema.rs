@@ -105,6 +105,12 @@ fn outputs() -> Vec<Output> {
             schema: schema_of::<crate::flaky::FlakyReport>(),
         },
         Output {
+            name: "timeline",
+            title: "Timeline",
+            source: "`report --timeline --json`",
+            schema: schema_of::<crate::timeline::TimelineDoc>(),
+        },
+        Output {
             name: "cost",
             title: "Cost",
             source: "`report --cost --json`",

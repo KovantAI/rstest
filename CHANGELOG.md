@@ -7,6 +7,14 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **`rstest report --timeline` draws when each worker was busy.** One row
+  per worker of a parallel run: startup, busy and idle time as a text
+  gantt, then each worker's busy share, test count, idle tail and the
+  longest test. It reads the replay journal, which now also records each
+  test's start and stop, so `--journal latest.json` draws a CI run too;
+  `--json` gives the same data. See
+  [`report --timeline`](docs/reference/cli-commands.md#report-timeline).
+
 - **`rstest plugin-check`: a compatibility row from a plugin's own suite.**
   Run inside a pytest plugin's repo, it runs the plugin's test suite under
   pytest, under rstest in a pool and, when the pool differs, at `-n 0`, then

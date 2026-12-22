@@ -980,6 +980,50 @@ runner's runs. Each test keeps only its newest `RSTEST_HISTORY_RUNS` runs, so
 runs older than a test's oldest kept entry would undercount; the page leaves
 them out and says how many.
 
+#### `report --timeline`
+
+With `--timeline`, print when each worker of one parallel run was busy, from that run's
+[replay journal](../guides/replay.md), instead of writing the dashboard. It
+shows what the [doctor's](../guides/doctor.md) efficiency number hides: a slow
+start, a long tail where one worker runs a long test while the rest sit idle,
+or a worker that got far less work.
+
+```console
+$ rstest report --timeline
+run 2a9b1b4f6b734ef3a1a80c1488222ddf: 2 workers, 2.8s pool wall time, one column = 0.04s
+gw0 |..+###############################################################|
+gw1 |..+#############################################                  |
+
+gw0  95% busy     2 tests  ready 0.1s  idle tail 0.0s
+gw1  68% busy     8 tests  ready 0.1s  idle tail 0.8s
+longest test: 2.5s on gw0: tests/test_a.py::test_long
+```
+
+Each column is a slice of the run: `#` the worker spent at least half of it
+inside tests, `+` some of it, `.` it was still starting (before its first
+event), blank it was idle. Below the rows: each worker's share of the run
+spent in tests, its test count, when it was ready and how long it sat idle
+after its last test, then the longest test.
+
+```console
+$ rstest report --timeline                      # the latest parallel run
+$ rstest report --timeline 2a9b1b4f…            # one run by uid
+$ rstest report --timeline --journal ci.json    # a downloaded CI journal
+$ rstest report --timeline --json               # the same data as JSON
+```
+
+`RUN_ID` and `--journal FILE` pick the journal as
+[`replay`](#replay) does, so the `latest.json` CI already uploads for replay
+draws too. `--json` writes `{schema, run_uid, workers, pool_seconds,
+untracked, workers_detail}` with each test's start and stop in seconds since
+the pool spawned. Field reference: [Timeline JSON](output-schemas.md#timeline).
+
+Only runs that write a journal have a timeline: `-n 2` or more, not
+`--dist each`, `--shard` or a replay. A journal from before rstest 0.16 has
+none; the command says so and exits `0`. The journal times only a test's
+first attempt, so a rerun or a test moved to another worker after a crash
+shows as idle; the last line counts them.
+
 #### What runs cost: `--cost`
 
 `rstest report --cost` prints what the recorded runs cost instead of writing

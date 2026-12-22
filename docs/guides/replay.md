@@ -125,6 +125,11 @@ for the schedule that broke CI, as long as the failing test isn't in the
 quarantine file. If it is, check the summary line shows no `quarantined`
 count.
 
+The same journal also times the run: `rstest report --timeline --journal
+ci-replay/latest.json` draws when each CI worker was busy, which shows what
+ran next to the failing test on the other workers
+([`report --timeline`](../reference/cli-commands.md#report-timeline)).
+
 ## Keeping a journal portable
 
 - **Run from the same directory as CI.** Nodeids are relative to the rootdir,
