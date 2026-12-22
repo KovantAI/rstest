@@ -44,7 +44,7 @@ The plugin under test, from the probe.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `entry_points` | array of string | yes | Its `pytest11` entry points (`name = module`); empty when it has none, in which case workers load it only through the suite's own conftest. |
-| `name` | string | yes | `[project].name` from `./pyproject.toml`, else the cwd's name. |
+| `name` | string | yes | The distribution installed from the cwd, else `[project].name` from `./pyproject.toml`, else the cwd's name; PEP 503-normalized. |
 | `version` | string or null | no | The installed distribution's version; absent when it isn't installed. |
 
 ### Verdict

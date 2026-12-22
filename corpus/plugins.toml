@@ -1,0 +1,82 @@
+# Plugin sweep: top-100 plugins whose row is still inferred (`i`), run through
+# `rstest plugin-check` on their own test suites.
+# Reproduce: python3 corpus/plugin_sweep.py  (SHAs lock to corpus/plugins.lock.json)
+#
+# Table key = the plugin's name in docs/reference/top-100-plugins.md.
+# Same keys as suites.toml: install (default: the extras chain), args
+# (forwarded to every plugin-check leg), env. Unlike a corpus suite, give
+# `install` whenever the test deps live in an extra or a group: uv accepts a
+# missing `.[test]` extra, so the fallback chain stops at its first step.
+#
+# Left out, broken under plain pytest 9.2 / Python 3.14 (not rstest):
+# pytest-freezegun and pytest-harvest (import distutils), pytest-cases
+# (IdMaker signature change in pytest 9), pytest-clarity (its own tests are
+# ward tests), pytest-alembic (tests need pytest-mock-resources databases).
+
+[pytest-vcr]
+repo = "https://github.com/ktosiek/pytest-vcr"
+
+[pytest-lazy-fixtures]
+repo = "https://github.com/dev-petrov/pytest-lazy-fixtures"
+install = ["--group dev -e ."]
+# tests/conftest.py loads the plugin itself; with the entry point too, pytest
+# raises "Plugin already registered" (plain pytest as well).
+env = { PYTEST_DISABLE_PLUGIN_AUTOLOAD = "1" }
+# ...which also turns off pytest-deadfixtures, that file's own dependency.
+args = ["--ignore", "tests/test_deadfixtures_support.py"]
+
+[pytest-flakefinder]
+repo = "https://github.com/dropbox/pytest-flakefinder"
+
+[pytest-datadir]
+repo = "https://github.com/gabrielcnr/pytest-datadir"
+
+[pytest-test-groups]
+repo = "https://github.com/mark-adams/pytest-test-groups"
+
+[pytest-flask]
+repo = "https://github.com/pytest-dev/pytest-flask"
+
+[pytest-freezer]
+repo = "https://github.com/pytest-dev/pytest-freezer"
+
+[pytest-opentelemetry]
+repo = "https://github.com/chrisguidry/pytest-opentelemetry"
+install = ["--group dev -e ."]
+
+[pytest-describe]
+repo = "https://github.com/pytest-dev/pytest-describe"
+
+[pytest-sftpserver]
+repo = "https://github.com/ulope/pytest-sftpserver"
+
+[pytest-regressions]
+repo = "https://github.com/ESSS/pytest-regressions"
+install = ["-e .[dev]"]
+
+[pytest-find-dependencies]
+repo = "https://github.com/mrbean-bremen/pytest-find-dependencies"
+
+[pytest-picked]
+repo = "https://github.com/anapaulagomes/pytest-picked"
+
+[pytest-race]
+repo = "https://github.com/idlesign/pytest-race"
+
+[pytest-assume]
+repo = "https://github.com/astraw38/pytest-assume"
+
+[pytest-doctestplus]
+repo = "https://github.com/scientific-python/pytest-doctestplus"
+
+[pytest-mpl]
+repo = "https://github.com/matplotlib/pytest-mpl"
+
+[pytest-variables]
+repo = "https://github.com/pytest-dev/pytest-variables"
+
+[pytest-examples]
+repo = "https://github.com/pydantic/pytest-examples"
+
+[pytest-subprocess]
+repo = "https://github.com/aklajnert/pytest-subprocess"

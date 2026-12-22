@@ -152,7 +152,7 @@ fn fake_python(dir: &std::path::Path, stdout: &str) -> std::path::PathBuf {
     let p = dir.join("python");
     crate::test_env::write_executable(
         &p,
-        &format!("#!/bin/sh\nprintf '%s\\n' \"$3\" > \"$0.arg\"\ncat <<'EOF'\n{stdout}\nEOF\n"),
+        &format!("#!/bin/sh\nprintf '%s\\n%s\\n' \"$3\" \"$4\" > \"$0.arg\"\ncat <<'EOF'\n{stdout}\nEOF\n"),
     );
     p
 }
@@ -165,17 +165,18 @@ fn probe_reads_version_and_entry_points() {
     let dir = tmpdir("probe");
     let py = fake_python(
         &dir,
-        r#"{"version": "1.2.3", "eps": ["foo = pytest_foo.plugin", 7]}"#,
+        r#"{"name": "pytest_foo", "version": "1.2.3", "eps": ["foo = pytest_foo.plugin", 7]}"#,
     );
-    let (v, eps) = probe(&py, "pytest-foo");
+    let (name, v, eps) = probe(&py, std::path::Path::new("/repo"), "pytest-foo");
+    assert_eq!(name.as_deref(), Some("pytest_foo"));
     assert_eq!(v.as_deref(), Some("1.2.3"));
     // Non-string entries are dropped rather than failing the probe.
     assert_eq!(eps, vec!["foo = pytest_foo.plugin".to_string()]);
     let arg = std::fs::read_to_string(dir.join("python.arg")).unwrap();
     assert_eq!(
-        arg.trim(),
-        "pytest-foo",
-        "the dist name is the script's argv[1]"
+        arg.lines().collect::<Vec<_>>(),
+        ["pytest-foo", "/repo"],
+        "the dist name and the cwd are the script's argv[1] and argv[2]"
     );
 }
 
@@ -186,9 +187,15 @@ fn probe_is_empty_when_not_installed_or_unreadable() {
     let _held = crate::test_env::lock();
     let dir = tmpdir("probe-empty");
     // Not installed: the script prints `{}`.
-    assert_eq!(probe(&fake_python(&dir, "{}"), "x"), (None, vec![]));
+    assert_eq!(
+        probe(&fake_python(&dir, "{}"), &dir, "x"),
+        (None, None, vec![])
+    );
     // Garbage on stdout.
-    assert_eq!(probe(&fake_python(&dir, "Traceback"), "x"), (None, vec![]));
+    assert_eq!(
+        probe(&fake_python(&dir, "Traceback"), &dir, "x"),
+        (None, None, vec![])
+    );
     // No interpreter at all.
-    assert_eq!(probe(&dir.join("missing"), "x"), (None, vec![]));
+    assert_eq!(probe(&dir.join("missing"), &dir, "x"), (None, None, vec![]));
 }

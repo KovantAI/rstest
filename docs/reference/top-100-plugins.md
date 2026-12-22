@@ -6,8 +6,9 @@ Aug–Sep 2026), each classified for how it behaves under rstest's parallel pool
 Ranks 1–50 are runtime-verified except pytest-env and pytest-repeat
 (marked `i`: no e2e gate or corpus suite loads them yet); ranks 51–100 are
 classified by category, with the code-touched and genuinely-risky ones
-(pytest-mypy, the report aggregators) and the plugins a corpus suite loads in
-parallel also runtime-`V`.
+(pytest-mypy, the report aggregators), the plugins a corpus suite loads in
+parallel, and the plugins whose own test suites pass `rstest plugin-check`
+also runtime-`V`.
 
 **Verdicts**
 
@@ -19,8 +20,9 @@ parallel also runtime-`V`.
 | 🔶 `-n 0` | Run single-worker for this plugin's feature (terminal painting, benchmarks, ordering). |
 | ➖ N/A | Unaffected by parallelism (assertion / fixture / format helpers). |
 
-**Verified** column: **V** = exercised by an e2e gate or loaded by a
-corpus suite (per-plugin notes are in the
+**Verified** column: **V** = exercised by an e2e gate, loaded by a
+corpus suite, or the plugin's own test suite identical to pytest under the
+pool ([plugin sweep](#plugin-sweep)) (per-plugin notes are in the
 [tested-compat table](../guides/plugins.md#tested-compatibility); the runtime inventory is in
 [Plugins exercised by the corpus](corpus-plugins.md)); **i** = inferred from the
 plugin's category, not yet runtime-verified.
@@ -82,61 +84,72 @@ plugin's row from its own test suite
 | 49 | pytest-snapshot | 2.6M | ✅ Works | V | Asserts parallel-safe; `--snapshot-update` runs in one process automatically, asserts under the pool (e2e gate). |
 | 50 | pytest-retry | 2.6M | ✅ Works | V | [Each worker runs its own report server](../concepts/xdist-hooks.md#numprocesses-visibility), with or without pytest-xdist (e2e gate, langgraph corpus). Native reruns also available. |
 | 51 | pytest-docker | 2.4M | ⚠️ Caveat | V | Session docker-compose fixture → one stack **per worker**. Fine if the service is per-worker; for one stack per run set [`shared-fixtures = ["@docker"]`](../guides/parallel-safety.md#share-one-session-fixture-across-workers) (e2e gate, Linux). |
-| 52 | pytest-vcr | 2.3M | ✅ Works | i | Per-test VCR cassette files; record/replay parallel-safe (same class as pytest-recording #32). |
-| 53 | pytest-lazy-fixtures | 2.2M | ➖ N/A | i | Resolves fixture *values* inside `parametrize`; no parallel interaction. |
-| 54 | pytest-flakefinder | 2.1M | ✅ Works | i | Multiplies each item N× at collection; the copies distribute across workers like any parametrization. |
+| 52 | pytest-vcr | 2.3M | ✅ Works | V | Per-test VCR cassette files; record/replay parallel-safe (same class as pytest-recording #32). Own suite: 21 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
+| 53 | pytest-lazy-fixtures | 2.2M | ➖ N/A | V | Resolves fixture *values* inside `parametrize`; no parallel interaction. Own suite: 43 tests identical to pytest at `-n 4` ([plugin sweep](#plugin-sweep)). |
+| 54 | pytest-flakefinder | 2.1M | ✅ Works | V | Multiplies each item N× at collection; the copies distribute across workers like any parametrization. Own suite: 16 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
 | 55 | pytest-profiling | 1.9M | 🔶 `-n 0` | i | Per-test `.prof` files written per worker; the combined svg/call graph + summary are terminal/aggregate: read at `-n 0`. |
 | 56 | pytest-celery | 1.9M | ⚠️ Caveat | i | Its broker, backend and worker containers are per test (function-scoped, parametrized), so there is nothing to share. celery's own `celery_session_app` / `celery_session_worker` run per worker and are refused in [`shared-fixtures`](../guides/parallel-safety.md#share-one-session-fixture-across-workers); for one broker per run, list your own session fixture that returns its URL. |
 | 57 | pytest-watcher | 1.8M | 🟦 Native | i | External file-watch rerun wrapper around the pytest process; rstest has native watch (`rstest --watch`). |
-| 58 | pytest-datadir | 1.8M | ✅ Works | i | Per-test copied data-dir fixture; isolated per test/worker. |
+| 58 | pytest-datadir | 1.8M | ✅ Works | V | Per-test copied data-dir fixture; isolated per test/worker. Own suite: 17 tests identical to pytest at `-n 3` ([plugin sweep](#plugin-sweep)). |
 | 59 | pytest-docker-tools | 1.7M | ⚠️ Caveat | V | Session-scoped fixtures (images, `scope="session"` containers) run **per worker**; [`shared-fixtures = ["@docker"]`](../guides/parallel-safety.md#share-one-session-fixture-across-workers) shares them all, Docker client included (e2e gate, Linux). |
-| 60 | pytest-test-groups | 1.6M | 🟦 Native | i | `--test-group`/`--test-group-count` selection is deselection (honored under the pool); rstest sharding is native `--shard K/N`. |
+| 60 | pytest-test-groups | 1.6M | 🟦 Native | V | `--test-group`/`--test-group-count` selection is deselection (honored under the pool); rstest sharding is native `--shard K/N`. Own suite: 17 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
 | 61 | pytest-testinfra | 1.5M | ✅ Works | i | Per-test host/connection fixtures (ssh/docker/local); isolated per test. |
-| 62 | pytest-flask | 1.5M | ✅ Works | i | `live_server` binds an ephemeral port per worker; app/client fixtures are per-test. |
+| 62 | pytest-flask | 1.5M | ✅ Works | V | `live_server` binds an ephemeral port per worker; app/client fixtures are per-test. Own suite: 35 tests identical to pytest at `-n 6` ([plugin sweep](#plugin-sweep)). |
 | 63 | pytest-freezegun | 1.4M | ✅ Works | i | In-process time freeze per worker (see the freezegun note in [Tested compatibility](../guides/plugins.md#tested-compatibility): don't put `now()` in parametrize IDs). |
-| 64 | pytest-freezer | 1.4M | ✅ Works | i | Same in-process time-freeze model as pytest-freezegun. |
+| 64 | pytest-freezer | 1.4M | ✅ Works | V | Same in-process time-freeze model as pytest-freezegun. Own suite: 6 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
 | 65 | pytest-alembic | 1.3M | ✅ Works | i | Migration tests; per-worker test DB (pytest-django class). |
 | 66 | pytest-pretty | 1.2M | 🔶 `-n 0` | i | Rich terminal painting; rstest owns the terminal at `-n ≥ 2`. Corpus-loaded only at `-n 0` (pydantic), so no parallel evidence yet. |
-| 67 | pytest-opentelemetry | 1.2M | ✅ Works | i | Emits a span per test on each worker; aggregate at the collector (per-worker exporters, no shared controller state). |
+| 67 | pytest-opentelemetry | 1.2M | ✅ Works | V | Emits a span per test on each worker; aggregate at the collector (per-worker exporters, no shared controller state). Own suite: 122 tests identical to pytest at `-n 14` ([plugin sweep](#plugin-sweep)). |
 | 68 | pytest-qt | 1.2M | ✅ Works | i | Per-worker Qt app / `qtbot` fixture (needs a display or xvfb, as under any runner). |
-| 69 | pytest-describe | 1.2M | ✅ Works | i | Generates items from `describe`/`it` blocks at collection; distribute normally. |
-| 70 | pytest-sftpserver | 1.1M | ✅ Works | i | Per-test SFTP server fixture on its own port (pytest-httpserver class #39). |
-| 71 | pytest-regressions | 1.0M | ✅ Works | i | Data-file regression asserts are parallel-safe; `--force-regen` runs in one process automatically (no same-file write races, snapshot class #49). |
+| 69 | pytest-describe | 1.2M | ✅ Works | V | Generates items from `describe`/`it` blocks at collection; distribute normally. Own suite: 58 tests identical to pytest at `-n 12` ([plugin sweep](#plugin-sweep)). |
+| 70 | pytest-sftpserver | 1.1M | ✅ Works | V | Per-test SFTP server fixture on its own port (pytest-httpserver class #39). Own suite: 49 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
+| 71 | pytest-regressions | 1.0M | ✅ Works | V | Data-file regression asserts are parallel-safe; `--force-regen` runs in one process automatically (no same-file write races, snapshot class #49). Own suite: 155 tests identical to pytest at `-n 9` ([plugin sweep](#plugin-sweep)). |
 | 72 | pytest-deadfixtures | 1.0M | ✅ Works | V | `--dead-fixtures` is a whole-suite static scan; rstest runs it in one process with pytest's own output automatically (e2e gate). |
 | 73 | pytest-cases | 1.0M | ➖ N/A | i | Case collection/parametrization at collection time; no parallel hazard. |
 | 74 | pytest-reportportal | 1.0M | ✅ Works | V | One launch for the run: rstest starts a controller session before the pool for `--reportportal` ([live controller](../guides/plugins.md#live-controller-pytest-reportportal)). |
 | 75 | pytest-ansible | 983K | ✅ Works | i | Per-test ansible host/inventory fixtures. |
-| 76 | pytest-find-dependencies | 983K | ✅ Works | i | `--find-dependencies` reorders the whole suite to detect inter-test coupling; rstest runs it in one process with pytest's own output automatically. |
+| 76 | pytest-find-dependencies | 983K | ✅ Works | V | `--find-dependencies` reorders the whole suite to detect inter-test coupling; rstest runs it in one process with pytest's own output automatically. Own suite: 35 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
 | 77 | pytest-watch | 946K | 🟦 Native | i | External rerun wrapper (`ptw`); rstest has native watch. |
 | 78 | pytest-azurepipelines | 858K | ✅ Works | V | Under Azure Pipelines (`TF_BUILD`) a pool run replays its reports controller-side, so the `##vso[results.publish` line and its NUnit file cover the whole suite (e2e gate). |
-| 79 | pytest-picked | 819K | 🟦 Native | i | Runs tests from git-changed files (selection = deselection); rstest has native changed-based selection. |
+| 79 | pytest-picked | 819K | 🟦 Native | V | Runs tests from git-changed files (selection = deselection); rstest has native changed-based selection. Own suite: 39 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
 | 80 | pytest-anyio | 809K | ✅ Works | i | anyio async tests per worker. The `anyio` package's own built-in plugin is corpus-loaded in parallel (7 suites); this separate distribution is not. |
 | 81 | pytest-reportlog | 802K | ✅ Works | V | `--report-log` at `-n ≥ 2`: one file with every test, replayed controller-side after the run (e2e gate). |
-| 82 | pytest-race | 793K | ✅ Works | i | `--race` runs one test concurrently in threads to surface races; per-test, in-process. |
-| 83 | pytest-assume | 790K | ➖ N/A | i | Soft multi-assert; all assumptions ride the normal report (pytest-check class #38). |
+| 82 | pytest-race | 793K | ✅ Works | V | `--race` runs one test concurrently in threads to surface races; per-test, in-process. Own suite: 1 test identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
+| 83 | pytest-assume | 790K | ➖ N/A | V | Soft multi-assert; all assumptions ride the normal report (pytest-check class #38). Own suite: 42 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
 | 84 | pytest-md | 737K | ✅ Works | V | `--md` at `-n ≥ 2`: the whole-suite report, replayed controller-side after the run (e2e gate). |
 | 85 | pytest-harvest | 731K | 🔶 `-n 0` | i | Collects fixture/test results into a whole-session store; cross-worker aggregation needs `-n 0`. |
 | 86 | pytest-cache | 688K | ➖ N/A | i | Legacy backport of the now-core `cacheprovider`; inert alongside rstest's cache. |
-| 87 | pytest-doctestplus | 678K | ✅ Works | i | Enhanced doctests collected at collection time; rstest also has native `--doctest-modules`. |
-| 88 | pytest-mpl | 677K | ✅ Works | i | Per-test matplotlib image compare; `--mpl-generate-path` / `--mpl-generate-hash-library` run in one process automatically. |
-| 89 | pytest-variables | 661K | ✅ Works | i | `--variables <file>` delivered to every worker as a fixture (pytest-base-url class #21). |
+| 87 | pytest-doctestplus | 678K | ✅ Works | V | Enhanced doctests collected at collection time; rstest also has native `--doctest-modules`. Own suite: 71 tests identical to pytest at `-n 3` ([plugin sweep](#plugin-sweep)). |
+| 88 | pytest-mpl | 677K | ✅ Works | V | Per-test matplotlib image compare; `--mpl-generate-path` / `--mpl-generate-hash-library` run in one process automatically. Own suite: 143 tests identical to pytest at `-n 13` ([plugin sweep](#plugin-sweep)). |
+| 89 | pytest-variables | 661K | ✅ Works | V | `--variables <file>` delivered to every worker as a fixture (pytest-base-url class #21). Own suite: 31 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
 | 90 | pytest-clarity | 651K | ➖ N/A | i | Assertion-diff prettifier; the diff reaches worker failure output (pytest-icdiff class #23). |
 | 91 | pytest-nunit | 629K | ✅ Works | V | NUnit XML at `-n ≥ 2`: one file with every test, replayed controller-side after the run (e2e gate). |
 | 92 | pytest-pylint | 616K | ✅ Works | i | Pylint-as-tests collected per file; runs per worker (shared pylint cache is a mild contention caveat). |
 | 93 | pytest-lazy-fixture | 608K | ➖ N/A | i | Legacy `lazy_fixture` (superseded by pytest-lazy-fixtures #53); value-level, no parallel hazard. |
 | 94 | pylint-pytest | 601K | ➖ N/A | i | A **pylint** plugin (lints pytest code), not a pytest runtime plugin, never loaded by the test session. |
-| 95 | pytest-examples | 595K | ✅ Works | i | Code-example / docstring testing. Corpus-loaded only at `-n 0` (pydantic), so no parallel evidence yet. |
+| 95 | pytest-examples | 595K | ✅ Works | V | Code-example / docstring testing. Own suite: 83 tests identical to pytest at `-n 7` ([plugin sweep](#plugin-sweep)). |
 | 96 | pytest-pytestrail | 566K | ✅ Works | V | One TestRail run for the pool run, created and closed by rstest's controller session; a steps case runs on one worker ([pytest-pytestrail](../guides/plugins.md#pytest-pytestrail)). |
 | 97 | pytest-mypy | 557K | ✅ Works | V | **Dead controller path closed.** Its worker branch reads `workerinput["mypy_config_stash_serialized"]`, a key only its xdist controller sets, so merely installing it `KeyError`'d every `-n ≥ 2` run. rstest now seeds a unique per-worker mypy results-cache path; mypy runs lazily per worker (`MypyResults.from_session`), so type errors surface identically at `-n auto` and `-n 0` (e2e gate). |
 | 98 | pytest-csv | 552K | ✅ Works | V | `--csv` at `-n ≥ 2`: one CSV with every test, written once after the workers exit (e2e gate). |
-| 99 | pytest-subprocess | 515K | ✅ Works | i | Per-test `fake_process` fixture; isolated per test. |
+| 99 | pytest-subprocess | 515K | ✅ Works | V | Per-test `fake_process` fixture; isolated per test. Own suite: 311 tests identical to pytest at `-n 11` ([plugin sweep](#plugin-sweep)). |
 | 100 | pytest-flake8 | 506K | ✅ Works | i | flake8-as-tests collected per file; runs per worker (shared flake8 cache is a mild contention caveat). |
 
-`V` = runtime-verified (an e2e gate exercises the feature, or a corpus suite loads
-the plugin at `-n auto`); `V*` = for pytest-django,
+`V` = runtime-verified (an e2e gate exercises the feature, a corpus suite loads
+the plugin at `-n auto`, or the plugin's own suite passes the
+[plugin sweep](#plugin-sweep)); `V*` = for pytest-django,
 [verified only on SQLite](corpus-plugins.md#what-pytest-djangos-evidence-covers); `i` = inferred from
 the plugin's category, not yet runtime-verified. The `i` rows of 51–100 are the
 next verification tranche.
+
+### Plugin sweep
+
+`corpus/plugin_sweep.py` runs [`rstest plugin-check`](cli-commands.md#plugin-check)
+on the plugins listed in `corpus/plugins.toml`, each at a pinned commit with
+pytest pinned to the vendored version. A row it verifies says so in its note:
+the plugin's own suite gave the same per-test outcomes under pytest and in
+rstest's pool. That confirms the plugin coexists with the pool; it does not
+promote 🟦 Native or ➖ N/A, which stay judgment calls. Last run: rstest 0.15.0,
+Python 3.14, pytest 9.2.0 (2026-12-22).
 
 ## Summary by verdict (ranks 1–50)
 

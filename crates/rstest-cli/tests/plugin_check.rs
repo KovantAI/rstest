@@ -131,6 +131,64 @@ fn autoload_disabled_and_red_baseline_get_notes() {
 }
 
 #[test]
+fn plugin_installed_from_cwd_is_found_without_pyproject_name() {
+    let Some(venv) = common::pytest_env("pytest") else {
+        return;
+    };
+    // A setup.py-only checkout whose directory isn't the distribution's name
+    // (python-pytest-cases, a CI workspace): the plugin is the distribution
+    // installed from this directory, found through its PEP 610 direct_url.json.
+    let dir = fresh_dir("setuppy");
+    std::fs::write(dir.join("setup.py"), "").unwrap();
+    std::fs::write(dir.join("test_p.py"), "def test_a():\n    pass\n").unwrap();
+    let site = fresh_dir("setuppy-site");
+    let info = site.join("pytest_pcfake-1.0.dist-info");
+    std::fs::create_dir_all(&info).unwrap();
+    std::fs::write(
+        info.join("METADATA"),
+        "Metadata-Version: 2.1\nName: pytest_pcfake\nVersion: 1.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        info.join("entry_points.txt"),
+        "[pytest11]\npcfake = pcfake_plugin\n",
+    )
+    .unwrap();
+    std::fs::write(
+        info.join("direct_url.json"),
+        format!(
+            "{{\"url\": \"file://{}\", \"dir_info\": {{\"editable\": true}}}}",
+            dir.display()
+        ),
+    )
+    .unwrap();
+    std::fs::write(site.join("pcfake_plugin.py"), "").unwrap();
+    let out_json = dir.join("pc.json");
+    let (code, out, err) = run_env(
+        &venv,
+        &dir,
+        &["--plugin-check-json", out_json.to_str().unwrap()],
+        &[("PYTHONPATH", site.to_str().unwrap())],
+    );
+    let doc = json(&out_json);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&site);
+    assert_eq!(code, 0, "{out}\n{err}");
+    // Named by the distribution (PEP 503-normalized), not the directory.
+    assert!(
+        out.contains("| – | pytest-pcfake | – | ✅ Works |"),
+        "{out}"
+    );
+    assert!(
+        !err.contains("not installed with a pytest11 entry point"),
+        "{err}"
+    );
+    assert_eq!(doc["plugin"]["name"], "pytest-pcfake");
+    assert_eq!(doc["plugin"]["version"], "1.0");
+    assert_eq!(doc["plugin"]["entry_points"][0], "pcfake = pcfake_plugin");
+}
+
+#[test]
 fn pool_only_difference_is_serial_only() {
     let Some(venv) = common::pytest_env("pytest") else {
         return;

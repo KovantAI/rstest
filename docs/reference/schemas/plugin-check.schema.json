@@ -133,7 +133,7 @@
           }
         },
         "name": {
-          "description": "`[project].name` from `./pyproject.toml`, else the cwd's name.",
+          "description": "The distribution installed from the cwd, else `[project].name` from\n`./pyproject.toml`, else the cwd's name; PEP 503-normalized.",
           "type": "string"
         },
         "version": {

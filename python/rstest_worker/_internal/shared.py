@@ -27,6 +27,17 @@ session-scoped pytest-docker-tools fixture (`image`, `build`, `fetch`, and
 a `DockerClient`, which does not pickle: it goes over as a reference, and each
 worker loads it as its own `docker_client`.
 
+`@testcontainers` names every session fixture whose code uses testcontainers
+(a name it reads is a testcontainers module, function or class, or a subclass
+of one). A container crosses like a pytest-docker-tools value: its Docker
+client is the loading worker's own. The owner's Ryuk reaper stays connected
+until the owner retires the fixture, so it removes the container only after
+every worker has let go.
+
+A set member that can't be shared stays per worker instead of failing, with a
+warning: its value does not pickle (a database or Redis client), or it is None
+(its work is a side effect in the worker that ran it, such as an env var).
+
 `django_db_setup` (pytest-django's own) is not pickled across: one worker
 migrates a template database and each worker clones it (`django_db`).
 """
@@ -42,6 +53,7 @@ import os
 import pickle
 import sys
 import time
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +62,7 @@ import pytest
 ENV = "RSTEST_SHARED_FIXTURES"
 _POLL = 0.1
 DOCKER = "@docker"
+TESTCONTAINERS = "@testcontainers"
 
 # Known fixtures whose work is a side effect in the process that runs them, so
 # the shared value carries nothing the other workers need.
@@ -86,6 +99,31 @@ def _docker_fixture(fixturedef: Any) -> bool:
     func = fixturedef.func
     factory = getattr(func, "__globals__", {}).get(f"_{getattr(func, '__name__', '')}", func)
     return getattr(factory, "__module__", "").startswith("pytest_docker_tools.factories.")
+
+
+def _from_testcontainers(obj: Any) -> bool:
+    if inspect.ismodule(obj):
+        mods = [obj.__name__]
+    elif inspect.isclass(obj):
+        mods = [getattr(c, "__module__", "") for c in obj.__mro__]
+    else:
+        mods = [getattr(obj, "__module__", None)]
+    return any(
+        isinstance(m, str) and (m == "testcontainers" or m.startswith("testcontainers."))
+        for m in mods
+    )
+
+
+def _testcontainers_fixture(fixturedef: Any) -> bool:
+    """Whether `@testcontainers` names this fixture: its own code reads a
+    testcontainers name. A fixture that only takes a container fixture as an
+    argument is not one; it runs per worker on top of the shared container."""
+    func = fixturedef.func
+    code = getattr(func, "__code__", None)
+    if code is None:
+        return False
+    names = getattr(func, "__globals__", {})
+    return any(_from_testcontainers(names.get(n)) for n in code.co_names)
 
 
 def _dumps(value: Any) -> bytes:
@@ -248,17 +286,24 @@ def _retire_when_free(home: Path, func: Any, it: Any, finalizers: tuple[Any, ...
         time.sleep(_POLL)
 
 
-def shared_fixture(func: Any, name: str, home: Path, worker: str, pid: int) -> Any:
-    """`func` (a session fixture's function) wrapped to run once per run."""
+def shared_fixture(
+    func: Any, name: str, home: Path, worker: str, pid: int, in_set: bool = False
+) -> Any:
+    """`func` (a session fixture's function) wrapped to run once per run.
+    `in_set`: named by a set, so a value that can't be shared leaves it per
+    worker instead of failing it."""
     is_gen = inspect.isgeneratorfunction(func)
+
+    def plain(kwargs: dict[str, Any]) -> Any:
+        if is_gen:
+            yield from func(**kwargs)
+        else:
+            yield func(**kwargs)
 
     def shared(**kwargs: Any) -> Any:
         if os.getpid() != pid:
             # A forked isolated test's child: a plain session fixture there.
-            if is_gen:
-                yield from func(**kwargs)
-            else:
-                yield func(**kwargs)
+            yield from plain(kwargs)
             return
         # pickle.loads below reads only what this run's workers wrote: the
         # directory is private (0700) under the run's unguessable uid.
@@ -267,6 +312,7 @@ def shared_fixture(func: Any, name: str, home: Path, worker: str, pid: int) -> A
         lock, value_file, users = home / "lock", home / "value", home / "users"
         it = None
         user_fd = None
+        local = None  # why the owner keeps this set member per worker
         finalizers: list[Any] = []
         with _mutex(lock):
             if value_file.exists():
@@ -295,20 +341,52 @@ def shared_fixture(func: Any, name: str, home: Path, worker: str, pid: int) -> A
                     with contextlib.suppress(Exception):
                         _teardown(func, None, tuple(finalizers))
                     raise
+                if in_set and value is None:
+                    local = (
+                        "it returns None, so its work is a side effect in the "
+                        "worker that runs it (an env var, a setting); return the "
+                        "container or its URL to share it"
+                    )
                 try:
                     blob = _dumps((True, value, worker))
                 except Exception as exc:
-                    msg = (
-                        f"shared fixture {name!r} returned a value pickle cannot "
-                        f"serialize, so it cannot be shared across workers: {exc}"
-                    )
-                    _publish(value_file, pickle.dumps((False, (None, msg), worker)))
-                    _teardown(func, it, tuple(finalizers))
-                    pytest.fail(msg, pytrace=False)
-                _publish(value_file, blob)
-                ok = True
+                    if in_set:
+                        local = (
+                            f"its value does not pickle ({exc}); return the "
+                            "container or its URL, and build the client in a "
+                            "fixture on top of it"
+                        )
+                    else:
+                        msg = (
+                            f"shared fixture {name!r} returned a value pickle cannot "
+                            f"serialize, so it cannot be shared across workers: {exc}"
+                        )
+                        _publish(value_file, pickle.dumps((False, (None, msg), worker)))
+                        _teardown(func, it, tuple(finalizers))
+                        pytest.fail(msg, pytrace=False)
+                if local is not None:
+                    # Every worker, this one included, keeps its own.
+                    _publish(value_file, pickle.dumps((False, ("local", local), worker)))
+                else:
+                    _publish(value_file, blob)
+                    ok = True
+        if local is not None:
+            warnings.warn(
+                pytest.PytestWarning(
+                    f"[tool.rstest] shared-fixtures: {name!r} stays per worker: {local}"
+                ),
+                stacklevel=1,
+            )
+            try:
+                yield value
+            finally:
+                _teardown(func, it, tuple(finalizers))
+            return
         if not ok:
             outcome, text = value
+            if outcome == "local":
+                yield from plain(kwargs)
+                return
             if outcome == "skip":
                 pytest.skip(text.split(": ", 1)[-1])
             if outcome == "xfail":
@@ -345,6 +423,7 @@ class SharedFixtures:
     def __init__(self, names: set[str], root: Path, worker: str) -> None:
         self._names = names
         self._docker = DOCKER in names
+        self._testcontainers = TESTCONTAINERS in names
         self._root = root
         self._worker = worker
         self._pid = os.getpid()
@@ -366,10 +445,14 @@ class SharedFixtures:
         # A set member that can't be shared stays per worker, silently: the
         # set names it by kind, not because this suite asked for it.
         in_set = (
-            self._docker
-            and _docker_fixture(fixturedef)
+            (
+                (self._docker and _docker_fixture(fixturedef))
+                or (self._testcontainers and _testcontainers_fixture(fixturedef))
+            )
             and fixturedef.scope == "session"
             and fixturedef.params is None
+            and not inspect.iscoroutinefunction(fixturedef.func)
+            and not inspect.isasyncgenfunction(fixturedef.func)
         )
         if name not in self._names and not in_set:
             return None
@@ -393,5 +476,7 @@ class SharedFixtures:
             problem = "is async; shared fixtures must be sync"
         if problem:
             pytest.fail(f"[tool.rstest] shared-fixtures: fixture {name!r} {problem}", pytrace=False)
-        fixturedef.func = shared_fixture(fixturedef.func, name, home, self._worker, self._pid)
+        fixturedef.func = shared_fixture(
+            fixturedef.func, name, home, self._worker, self._pid, in_set=name not in self._names
+        )
         return None

@@ -19,6 +19,7 @@ CONFTEST = """
 import os
 import time
 import pytest
+from testcontainers.fake import FakeContainer
 
 LOG = os.environ["SHARED_LOG"]
 
@@ -36,9 +37,7 @@ def pytest_collection_finish(session):
     open(f"{LOG}-arrived-{os.environ['WORKER']}", "w").close()
 
 
-@pytest.fixture(scope="session")
-def stack():
-    log("setup")
+def wait_for_others():
     # The other workers arrive while this one sets up: wait until they have
     # collected (their next step is to request this fixture), however slow
     # their interpreter start is.
@@ -47,8 +46,41 @@ def stack():
         while not os.path.exists(f"{LOG}-arrived-{w}") and time.monotonic() < deadline:
             time.sleep(0.01)
     time.sleep(0.3)
+
+
+@pytest.fixture(scope="session")
+def stack():
+    log("setup")
+    wait_for_others()
     yield {"url": "http://127.0.0.1:1234", "pid": os.getpid()}
     log("teardown")
+
+
+# `@testcontainers` members: their code reads a testcontainers name (a stand-in
+# package written next to this conftest).
+@pytest.fixture(scope="session")
+def tc_url():
+    log("tc setup")
+    wait_for_others()
+    yield FakeContainer().url()
+    log("tc teardown")
+
+
+@pytest.fixture(scope="session")
+def tc_client():
+    log("tc client setup")
+    wait_for_others()
+    yield FakeContainer().client()
+    log("tc client teardown")
+
+
+@pytest.fixture(scope="session")
+def tc_env():
+    log("tc env setup")
+    wait_for_others()
+    os.environ["TC_URL"] = FakeContainer().url()
+    yield
+    log("tc env teardown")
 
 
 @pytest.fixture(scope="session")
@@ -123,6 +155,31 @@ def test_unpicklable(unpicklable):
 
 def test_narrow(narrow):
     pass
+
+
+def test_tc_url(tc_url):
+    log(f"test {tc_url}")
+
+
+def test_tc_client(tc_client):
+    assert tc_client() == os.getpid()
+
+
+def test_tc_env(tc_env):
+    assert os.environ["TC_URL"]
+"""
+
+FAKE_TESTCONTAINERS = """
+import os
+
+
+class FakeContainer:
+    def url(self):
+        return f"postgresql://test@localhost:{os.getpid()}/test"
+
+    def client(self):
+        pid = os.getpid()
+        return lambda: pid  # a live client: never pickles
 """
 
 WORKER = """
@@ -137,6 +194,7 @@ from rstest_worker._internal.shared import SharedFixtures
 root, worker, *args = sys.argv[1:]
 time.sleep(float(os.environ["DELAY"]))
 names = {"stack", "containers", "half_built", "broken", "no_docker", "unpicklable", "narrow"}
+names.add("@testcontainers")
 plugin = SharedFixtures(names, Path(root), worker)
 sys.exit(runner_pytest._pytest_main([*args, "-p", "no:cacheprovider", "-rA"], plugins=[plugin]))
 """
@@ -145,6 +203,9 @@ sys.exit(runner_pytest._pytest_main([*args, "-p", "no:cacheprovider", "-rA"], pl
 def _run_workers(tmp_path: Path, holds: list[float], select: str, stagger: float = 0.0):
     (tmp_path / "conftest.py").write_text(CONFTEST)
     (tmp_path / "test_suite.py").write_text(TESTS)
+    (tmp_path / "testcontainers").mkdir(exist_ok=True)
+    (tmp_path / "testcontainers" / "__init__.py").write_text("")
+    (tmp_path / "testcontainers" / "fake.py").write_text(FAKE_TESTCONTAINERS)
     script = tmp_path / "worker.py"
     script.write_text(WORKER)
     log = tmp_path / "log"
@@ -228,6 +289,32 @@ def test_unpicklable_value_is_torn_down_and_fails(tmp_path):
     assert "1 error" in outs[0]
     assert "returned a value pickle cannot serialize" in outs[0]
     assert ("gw0", "unpicklable teardown") in events
+
+
+@pytest.mark.skipif(os.name == "nt", reason="fcntl locks; msvcrt path untested here")
+def test_testcontainers_set_shares_one_container(tmp_path):
+    outs, events = _run_workers(tmp_path, [0.0, 0.0], "test_tc_url")
+    assert all("1 passed" in out for out in outs), outs
+    assert [m for _, m in events].count("tc setup") == 1, events
+    assert [m for _, m in events].count("tc teardown") == 1, events
+    urls = {m for _, m in events if m.startswith("test ")}
+    assert len(urls) == 1, events  # both workers got the owner's URL
+
+
+@pytest.mark.skipif(os.name == "nt", reason="fcntl locks; msvcrt path untested here")
+@pytest.mark.parametrize(
+    ("select", "why"),
+    [("test_tc_client", "its value does not pickle"), ("test_tc_env", "it returns None")],
+)
+def test_a_set_member_that_cannot_be_shared_stays_per_worker(tmp_path, select, why):
+    # Listed by name it would fail; named by the set it falls back, with a
+    # warning, and every worker sets up and tears down its own.
+    outs, events = _run_workers(tmp_path, [0.0, 0.0], select)
+    assert all("1 passed" in out for out in outs), outs
+    assert sum(f"stays per worker: {why}" in out for out in outs) == 1, outs
+    kind = select.removeprefix("test_").replace("_", " ")
+    assert sorted(w for w, m in events if m == f"{kind} setup") == ["gw0", "gw1"], events
+    assert sorted(w for w, m in events if m == f"{kind} teardown") == ["gw0", "gw1"], events
 
 
 def test_only_session_fixtures_can_be_shared(tmp_path):
@@ -410,3 +497,49 @@ def test_docker_client_crosses_as_the_loading_workers_own(monkeypatch):
     mine = _DockerClient()
     value = shared._loads(shared._dumps(_Container(_DockerClient())), {"docker_client": mine})
     assert value.name == "redis" and value.client is mine
+
+
+def _tc_def(source, argname="db", scope="session", extra=None):
+    namespace = {"pytest": pytest, **(extra or {})}
+    exec(source, namespace)
+    fixturedef = _Def(namespace[argname], argname=argname)
+    fixturedef.scope = scope
+    return fixturedef
+
+
+def test_testcontainers_set_matches_fixtures_whose_code_reads_testcontainers(tmp_path):
+    # Stand-ins carrying testcontainers' module names; nothing is imported.
+    DockerContainer = type("DockerContainer", (), {"__module__": "testcontainers.core.container"})
+
+    class MyContainer(DockerContainer):  # a conftest subclass
+        pass
+
+    def wait_for_logs():
+        pass
+
+    wait_for_logs.__module__ = "testcontainers.core.waiting_utils"
+    tc = {
+        "DockerContainer": DockerContainer,
+        "MyContainer": MyContainer,
+        "wait_for_logs": wait_for_logs,
+        "pg_mod": type(sys)("testcontainers.postgres"),
+        # Only its name looks like testcontainers: not a module.
+        "unrelated": SimpleNamespace(__name__="testcontainers.postgres"),
+    }
+    members = [
+        _tc_def("def db():\n    with DockerContainer('x') as c:\n        yield c", extra=tc),
+        _tc_def("def db():\n    return MyContainer()", extra=tc),
+        _tc_def("def db():\n    return wait_for_logs()", extra=tc),
+        _tc_def("def db():\n    return pg_mod.PostgresContainer()", extra=tc),
+    ]
+    others = [
+        _tc_def("def db(pg):\n    return pg.url", extra=tc),  # on top of a member
+        _tc_def("def db():\n    return unrelated", extra=tc),
+        _tc_def("def db():\n    return DockerContainer()", extra=tc, scope="function"),
+    ]
+    plugin = shared.SharedFixtures({"@testcontainers"}, tmp_path, "gw0")
+    funcs = [d.func for d in others]
+    for d in members + others:
+        plugin.pytest_fixture_setup(d, None)
+    assert all(getattr(d.func, "_rstest_shared", False) for d in members)
+    assert [d.func for d in others] == funcs

@@ -189,8 +189,10 @@ a warning that names your plugin counts. ❓ Differs serially means a pytest
 version difference or an rstest bug, so please file an issue. 🟦 Native and
 ➖ N/A are judgment calls `plugin-check` never makes.
 
-The plugin's name is `[project].name` from `./pyproject.toml`, else the
-directory name. Install the plugin in the interpreter rstest uses
+The plugin is the distribution installed from this directory (so a
+setup.py-only repo, or a checkout under another directory name, is still
+found), else the one named by `[project].name` in `./pyproject.toml`, else
+the directory name. Install the plugin in the interpreter rstest uses
 (`pip install -e .`) so workers load its `pytest11` entry point; without one
 rstest says so, and workers see the plugin only through your conftest or
 pytester. With `PYTEST_DISABLE_PLUGIN_AUTOLOAD` set, neither pytest nor the

@@ -78,7 +78,9 @@ fixture or format helpers) or, like pytest-xdist, is neutralized because
 rstest is the parallel runner.
 
 The **V/i** column matches the top-100 matrix: **V** = runtime-verified (an
-e2e gate or a corpus suite loads the plugin under the parallel pool),
+e2e gate or a corpus suite loads the plugin under the parallel pool, or the
+plugin's own test suite passes the
+[plugin sweep](../reference/top-100-plugins.md#plugin-sweep)),
 **V\*** = partly verified (the note says which part), **i** = inferred from
 the plugin's design with no automated check yet, so confirm an **i** row with
 one `-n 0` and one `-n auto` run on your own suite.

@@ -1989,6 +1989,119 @@ def gate_shared_fixtures_docker(g, args, binary):
     )
 
 
+_TC_CONFTEST = """
+import os
+import time
+import urllib.request
+
+import pytest
+from testcontainers.core.container import DockerContainer
+
+
+@pytest.fixture(scope="session")
+def web():
+    with DockerContainer("nginx:alpine").with_exposed_ports(80) as c:
+        url = f"http://{c.get_container_host_ip()}:{c.get_exposed_port(80)}"
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                urllib.request.urlopen(url)
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.2)
+        yield c
+
+
+@pytest.fixture(scope="session")
+def client(web):
+    # Built on top of the shared container: per worker, never pickled.
+    return lambda: urllib.request.urlopen(
+        f"http://{web.get_container_host_ip()}:{web.get_exposed_port(80)}"
+    )
+
+
+def record(ident):
+    with open(os.environ["TC_GATE_LOG"], "a") as f:
+        f.write(f"{os.environ['PYTEST_XDIST_WORKER']} {ident}\\n")
+"""
+
+_TC_TESTS = """
+import time
+
+import pytest
+from conftest import record
+
+
+@pytest.mark.parametrize("hold", [0.2, 0.5, 1.0, 2.5])
+def test_web(web, client, hold):
+    time.sleep(hold)
+    web.reload()  # through this worker's own client; NotFound if removed early
+    assert web.status == "running"
+    assert client().status == 200
+    record(web.get_container_id())
+"""
+
+
+def gate_shared_fixtures_testcontainers(g, args, binary):
+    print("== shared-fixtures @testcontainers (testcontainers-python) ==")
+    # `shared-fixtures = ["@testcontainers"]` starts one container for the run:
+    # both workers see the same container id, reach it through their own
+    # Docker client, and it is gone after. Before: no set matched testcontainers
+    # fixtures, so each worker started its own.
+    if not _services_enabled():
+        print("  skip: set RSTEST_GATE_SERVICES=1 to run (needs a Docker daemon)")
+        return
+    running = _docker_running()
+    check("testcontainers: daemon available (Linux containers)", running)
+    if not running:
+        return
+    gt = _plugin_gate(binary, args, "-testcontainers", ["testcontainers"])
+    gt.write("tc/pyproject.toml", '[tool.rstest]\nshared-fixtures = ["@testcontainers"]\n')
+    gt.write("tc/tests/conftest.py", _TC_CONFTEST)
+    gt.write("tc/tests/test_web.py", _TC_TESTS)
+    log = gt.tmp / "tc" / "log"
+
+    def run():
+        log.unlink(missing_ok=True)
+        r = gt.run(
+            "tests",
+            "-n",
+            "2",
+            cwd=gt.tmp / "tc",
+            env_extra={"TC_GATE_LOG": str(log)},
+            timeout=300,
+        )
+        rows = [line.split() for line in log.read_text().splitlines()] if log.exists() else []
+        return r, {c for _, c in rows}, {w for w, _ in rows}
+
+    r, seen, workers = run()
+    check(
+        "testcontainers: 4 passed at -n 2 with @testcontainers",
+        "4 passed" in r.stdout,
+        r.stdout[-600:] + r.stderr[-600:],
+    )
+    check(
+        "testcontainers: one container shared by both workers",
+        len(seen) == 1 and len(workers) == 2,
+        f"{seen} on {workers}",
+    )
+    left = subprocess.run(
+        ["docker", "ps", "-aq", "--no-trunc"], capture_output=True, text=True
+    ).stdout.split()
+    check("testcontainers: shared container removed after the run", not (seen & set(left)), left)
+
+    # Control: without the set each worker starts its own.
+    gt.write("tc/pyproject.toml", "[tool.rstest]\n")
+    r, seen, workers = run()
+    check(
+        "testcontainers: without @testcontainers, one container per worker",
+        "4 passed" in r.stdout and len(seen) == 2,
+        f"{seen} {r.stdout[-300:]}",
+    )
+
+
 def gate_pytest_custom_exit_code(g, args, binary):
     print("== pytest-custom-exit-code (flags apply to rstest's merged exit status) ==")
     # The plugin rewrites each worker's session status, never the merged one

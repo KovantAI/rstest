@@ -50,6 +50,14 @@ between 0.x releases and are listed here.
   `[tool.rstest]` value, `PYTEST_ADDOPTS` and source findings are left as
   reported. The JSON report gains a `fixed` field per finding. See
   [`--fix`](docs/reference/cli-commands.md#-fix).
+- **`shared-fixtures = ["@testcontainers"]`: one container per run.** The
+  `@testcontainers` set shares every session fixture whose code uses
+  testcontainers, without listing names. Each worker gets the container bound
+  to its own Docker client. A member whose value can't be shared (a client
+  that does not pickle, or `None` from a fixture that sets an env var) now
+  stays per worker with a warning instead of failing; this applies to
+  `@docker` members too. See
+  [Share one session fixture](docs/guides/parallel-safety.md#share-one-session-fixture-across-workers).
 - **`shared-fixtures = ["@docker"]`: one Docker stack per run.** The `@docker`
   set shares pytest-docker's `docker_services` and every session-scoped
   pytest-docker-tools fixture, without listing names. pytest-docker-tools

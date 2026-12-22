@@ -61,7 +61,8 @@ fn verdict(pool_identical: bool, serial_identical: Option<bool>, dead_master: bo
 #[derive(Serialize, Default)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PluginInfo {
-    /// `[project].name` from `./pyproject.toml`, else the cwd's name.
+    /// The distribution installed from the cwd, else `[project].name` from
+    /// `./pyproject.toml`, else the cwd's name; PEP 503-normalized.
     pub name: String,
     /// The installed distribution's version; absent when it isn't installed.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -127,23 +128,46 @@ fn names_plugin(line: &str, name: &str) -> bool {
     normalize(line).starts_with(&format!("rstest: warning: {} ", normalize(name)))
 }
 
-/// The installed distribution's version and `pytest11` entry points.
-fn probe(python: &Path, name: &str) -> (Option<String>, Vec<String>) {
-    const SCRIPT: &str = "import json, sys\n\
-        from importlib import metadata as m\n\
-        try:\n    d = m.distribution(sys.argv[1])\n\
-        except m.PackageNotFoundError:\n    print('{}'); sys.exit()\n\
-        print(json.dumps({'version': d.version, 'eps': \
-        [f'{e.name} = {e.value}' for e in d.entry_points if e.group == 'pytest11']}))";
+/// The installed distribution's name, version and `pytest11` entry points.
+/// The distribution installed from `cwd` wins (PEP 610 `direct_url.json`, so
+/// `pip install -e .` from a setup.py-only repo or a checkout whose directory
+/// isn't the distribution's name is still found); else the one named `name`.
+fn probe(python: &Path, cwd: &Path, name: &str) -> (Option<String>, Option<String>, Vec<String>) {
+    const SCRIPT: &str = r#"
+import json, sys
+from importlib import metadata as m
+from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import url2pathname
+
+def here(d):
+    try:
+        url = json.loads(d.read_text("direct_url.json") or "{}").get("url", "")
+        path = Path(url2pathname(urlparse(url).path)).resolve()
+        return url.startswith("file:") and path == Path(sys.argv[2]).resolve()
+    except Exception:
+        return False
+
+d = next((d for d in m.distributions() if here(d)), None)
+try:
+    d = d or m.distribution(sys.argv[1])
+except m.PackageNotFoundError:
+    print("{}")
+    sys.exit()
+eps = [f"{e.name} = {e.value}" for e in d.entry_points if e.group == "pytest11"]
+print(json.dumps({"name": d.metadata["Name"], "version": d.version, "eps": eps}))
+"#;
     let doc: Option<serde_json::Value> = std::process::Command::new(python)
         .args(["-c", SCRIPT, name])
+        .arg(cwd)
         .stderr(std::process::Stdio::null())
         .output()
         .ok()
         .and_then(|o| serde_json::from_slice(&o.stdout).ok());
-    let version = doc
-        .as_ref()
-        .and_then(|d| d.get("version")?.as_str().map(str::to_string));
+    let field = |k: &str| {
+        doc.as_ref()
+            .and_then(|d| d.get(k)?.as_str().map(str::to_string))
+    };
     let eps = doc
         .as_ref()
         .and_then(|d| d.get("eps")?.as_array().cloned())
@@ -151,7 +175,7 @@ fn probe(python: &Path, name: &str) -> (Option<String>, Vec<String>) {
         .iter()
         .filter_map(|e| e.as_str().map(str::to_string))
         .collect();
-    (version, eps)
+    (field("name"), field("version"), eps)
 }
 
 /// The top-100 table header (columns: #, Plugin, ~Downloads, Verdict, V, Note).
@@ -230,7 +254,8 @@ pub fn run_plugin_check(
             .as_deref(),
         &dir,
     );
-    let (version, entry_points) = probe(python, &name);
+    let (dist, version, entry_points) = probe(python, &cwd, &name);
+    let name = normalize(&dist.unwrap_or(name));
     if entry_points.is_empty() {
         sink.warn(&format!(
             "rstest plugin-check: note: {name} is not installed with a pytest11 entry point \

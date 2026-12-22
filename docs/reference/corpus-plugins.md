@@ -4,7 +4,7 @@ This maps every pytest plugin that **actually loads** during a
 compatibility-corpus (`corpus/` in the repo) run to the suite(s) that load it.
 It is the runtime-evidence half of the
 [top-100 plugin matrix](top-100-plugins.md): where that table classifies plugins
-(52 verified: 47 `V` and 5 `V*`; 48 inferred `i`), this table records the ones a real suite
+(79 verified: 78 `V` and 1 `V*`; 21 inferred `i`), this table records the ones a real suite
 loads *and still meets the corpus parity floor under rstest*.
 
 ## What "exercised" means here, and doesn't
