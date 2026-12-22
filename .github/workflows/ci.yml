@@ -326,9 +326,10 @@ jobs:
       # (pytest-postgresql + psycopg, pytest-playwright + `playwright install
       # chromium`, the Home Assistant test stack) and self-skips if provisioning
       # fails, so a red here is a real regression, not a flaky download.
-      - name: postgresql / playwright / homeassistant / docker gates
+      - name: postgresql / django / playwright / homeassistant / docker gates
         run: |
           python e2e/gate.py --binary target/release/rstest --only pytest_postgresql
+          python e2e/gate.py --binary target/release/rstest --only django_db_clone
           python e2e/gate.py --binary target/release/rstest --only pytest_playwright
           python e2e/gate.py --binary target/release/rstest --only pytest_homeassistant
           python e2e/gate.py --binary target/release/rstest --only shared_fixtures_docker

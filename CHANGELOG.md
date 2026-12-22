@@ -7,6 +7,14 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **`shared-fixtures = ["django_db_setup"]`: migrate once, clone per
+  worker.** One worker migrates a template test database and every worker
+  clones it (Postgres `CREATE DATABASE ... TEMPLATE`, a file copy for
+  SQLite), instead of each worker running `migrate`. The template is kept
+  and reused while the migration files are unchanged. Listing
+  pytest-django's `django_db_setup` was refused before; an override of it in
+  a conftest still is. See
+  [Migrate a Django test database once](docs/guides/parallel-safety.md#migrate-a-django-test-database-once).
 - **`shared-fixtures = ["@docker"]`: one Docker stack per run.** The `@docker`
   set shares pytest-docker's `docker_services` and every session-scoped
   pytest-docker-tools fixture, without listing names. pytest-docker-tools
