@@ -162,7 +162,7 @@ fn report_routes_out_to_clap() {
     let cli = Cli::parse_from(&own);
     assert!(matches!(
         cli.command,
-        Some(Command::Report { out: Some(ref p) }) if p == std::path::Path::new("r.html")
+        Some(Command::Report { out: Some(ref p), .. }) if p == std::path::Path::new("r.html")
     ));
 }
 

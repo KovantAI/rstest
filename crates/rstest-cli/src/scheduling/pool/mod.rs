@@ -436,11 +436,8 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
         && dist != Dist::Each
         && shard.is_none()
         && crate::replay::journaling_enabled();
-    let mut recorder: Vec<Vec<String>> = if journaling {
-        vec![Vec::new(); n]
-    } else {
-        Vec::new()
-    };
+    let mut recorder =
+        crate::timeline::Recorder::new(if journaling { n } else { 0 }, pr.spawn_start);
     // Indices already journaled: a --reruns retry (same or another worker)
     // re-announces item_start, but the journal keeps only the FIRST attempt,
     // the one whose schedule produced the failure. Replay runs with reruns off,
@@ -462,7 +459,14 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
         let (idx, event) = match pr.next(wait, sink, &mut states, |w, s| {
             s.running.map(|i| report_nodeid(&ids_store, dist, w, i))
         }) {
-            Next::Event(idx, event) => (idx, event),
+            Next::Event(idx, event) => {
+                recorder.seen(idx);
+                // A crash or pytest.exit() ends the test in flight.
+                if matches!(event, Err(_) | Ok(Event::SessionExit { .. })) {
+                    recorder.done(idx);
+                }
+                (idx, event)
+            }
             Next::Timeout => {
                 if seed_round_open
                     && seed_round_due(
@@ -708,9 +712,11 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                 let resolved = nodeid_at(&ids_store, index).map(str::to_string);
                 // Journal the emergent schedule: worker `idx` started this
                 // nodeid, in order. Recorded per worker so replay can re-pin it.
-                if journaling && journaled.insert(index) {
-                    if let Some(id) = &resolved {
-                        recorder[idx].push(id.clone());
+                if journaling {
+                    match &resolved {
+                        Some(id) if journaled.insert(index) => recorder.start(idx, id.clone()),
+                        Some(_) => recorder.untracked(),
+                        None => {}
                     }
                 }
                 let nodeid = resolved.unwrap_or_else(|| format!("<item #{index}>"));
@@ -739,6 +745,7 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                 }
             }
             Ok(Event::ItemDone { index }) => {
+                recorder.done(idx);
                 on_item_done(
                     idx,
                     index,
@@ -1037,7 +1044,8 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
     // Persist the schedule for `rstest replay`. Best-effort; a write failure
     // never affects the run's outcome.
     if journaling {
-        crate::replay::write(&crate::replay::Journal::record(
+        let (assignment, timeline) = recorder.finish();
+        let mut journal = crate::replay::Journal::record(
             worker_env.run_uid.clone(),
             n,
             dist_name(dist).to_string(),
@@ -1045,8 +1053,10 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
             args.to_vec(),
             collection_hash.clone(),
             collection_size,
-            std::mem::take(&mut recorder),
-        ));
+            assignment,
+        );
+        journal.timeline = Some(timeline);
+        crate::replay::write(&journal);
     }
     let workers = states.into_iter().map(|s| s.worker).collect();
     let mut out = pr.finish(workers, reruns, false);

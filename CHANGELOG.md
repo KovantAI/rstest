@@ -7,6 +7,14 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **`rstest report --timeline` draws when each worker was busy.** One row
+  per worker of a parallel run: startup, busy and idle time as a text
+  gantt, then each worker's busy share, test count, idle tail and the
+  longest test. It reads the replay journal, which now also records each
+  test's start and stop, so `--journal latest.json` draws a CI run too;
+  `--json` gives the same data. See
+  [`report --timeline`](docs/reference/cli-commands.md#report-timeline).
+
 - **`--python 3.10,3.12,3.13t` runs a Python version matrix in one
   invocation.** Each interpreter runs the suite at the same time, sharing
   one `-n` budget, with its own cache dir (`.rstest_cache/matrix/<label>`).

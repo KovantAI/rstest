@@ -166,10 +166,27 @@ pub(crate) enum Command {
     /// (`.rstest_cache/history.msgpack`) without running anything: failing and
     /// flaky tests per run, test time per run, the flaky ranking, the slowest
     /// tests, duration drift and the runs. Needs no interpreter.
+    /// With `--timeline`, print instead when each worker of one parallel run
+    /// was busy, from its replay journal.
     Report {
         /// Where to write it (default `.rstest_cache/report.html`).
-        #[arg(long, value_name = "PATH")]
+        #[arg(long, value_name = "PATH", conflicts_with = "timeline")]
         out: Option<PathBuf>,
+        /// Print a per-worker timeline of one parallel run (busy, idle,
+        /// startup) from its replay journal, instead of the HTML dashboard.
+        #[arg(long)]
+        timeline: bool,
+        /// Which run to draw: a run-uid (a journal under
+        /// `.rstest_cache/replay/`). Omit for the most recent parallel run.
+        #[arg(value_name = "RUN_ID", requires = "timeline")]
+        run_id: Option<String>,
+        /// Read a journal FILE (a downloaded CI artifact) instead of the local
+        /// cache. Takes precedence over RUN_ID.
+        #[arg(long, value_name = "FILE", requires = "timeline")]
+        journal: Option<PathBuf>,
+        /// Emit the timeline as JSON (schema-stamped) to stdout.
+        #[arg(long, requires = "timeline")]
+        json: bool,
     },
 
     /// What changed since the last green run, without running tests: commits,

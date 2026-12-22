@@ -167,6 +167,7 @@ from gates.replay import (
     gate_replay_journal_validation,
     gate_replay_serial,
     gate_replay_side_effects,
+    gate_replay_timeline,
 )
 from gates.reporting import (
     gate_collect_only_discovery_json,
@@ -320,6 +321,7 @@ def main():
         gate_replay_crash,
         gate_replay_journal_validation,
         gate_replay_side_effects,
+        gate_replay_timeline,
         gate_lf,
         gate_junitxml,
         gate_html_report,

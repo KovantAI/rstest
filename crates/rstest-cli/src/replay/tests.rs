@@ -35,6 +35,7 @@ fn journal(uid: &str, assignment: Vec<Vec<&str>>) -> Journal {
             .into_iter()
             .map(|w| w.into_iter().map(String::from).collect())
             .collect(),
+        timeline: None,
     }
 }
 
