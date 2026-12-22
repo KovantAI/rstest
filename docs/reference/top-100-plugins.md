@@ -25,6 +25,10 @@ corpus suite (per-plugin notes are in the
 [Plugins exercised by the corpus](corpus-plugins.md)); **i** = inferred from the
 plugin's category, not yet runtime-verified.
 
+Plugin authors: `rstest plugin-check` in your plugin's repo prints your
+plugin's row from its own test suite
+([`plugin-check`](cli-commands.md#plugin-check)).
+
 | # | Plugin | ~Downloads | Verdict | V | Note |
 |---|---|---|---|---|---|
 | 1 | pytest-asyncio | 275.9M | ✅ Works | V | Per-test event loop; vetted (rstest provides the worker context it sniffs). |

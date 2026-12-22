@@ -984,3 +984,24 @@ fn help_json_subcommand_lists_are_what_clap_accepts() {
         }
     }
 }
+
+#[test]
+fn plugin_check_is_a_subcommand_with_an_owned_json_flag() {
+    use clap::Parser;
+    let (own, session) = split_args(v(&[
+        "plugin-check",
+        "--plugin-check-json",
+        "out.json",
+        "-k",
+        "foo",
+        "tests/",
+    ]));
+    assert_eq!(
+        own,
+        v(&["rstest", "plugin-check", "--plugin-check-json", "out.json"])
+    );
+    assert_eq!(session, v(&["-k", "foo", "tests/"]));
+    let cli = Cli::parse_from(&own);
+    assert_eq!(cli.command, Some(Command::PluginCheck));
+    assert_eq!(cli.plugin_check_json, Some(PathBuf::from("out.json")));
+}

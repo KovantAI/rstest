@@ -7,6 +7,13 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **`rstest plugin-check`: a compatibility row from a plugin's own suite.**
+  Run inside a pytest plugin's repo, it runs the plugin's test suite under
+  pytest, under rstest in a pool and, when the pool differs, at `-n 0`, then
+  prints one row in the top-100 table format: ✅ Works, ⚠️ Caveat, 🔶 `-n 0`
+  or ❓ Differs serially. `--plugin-check-json` writes it for CI. Exit `0`
+  for Works, `1` otherwise, `2` with no verdict. See
+  [`plugin-check`](docs/reference/cli-commands.md#plugin-check).
 - **`shared-fixtures = ["@docker"]`: one Docker stack per run.** The `@docker`
   set shares pytest-docker's `docker_services` and every session-scoped
   pytest-docker-tools fixture, without listing names. pytest-docker-tools

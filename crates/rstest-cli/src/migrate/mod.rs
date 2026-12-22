@@ -12,6 +12,7 @@ pub(crate) mod bisect;
 pub(crate) mod check;
 mod classify;
 mod evaluate;
+pub(crate) mod plugin_check;
 mod try_cmd;
 pub(crate) mod xdist_removal;
 mod xdist_scan;
@@ -20,6 +21,7 @@ pub use audit::{not_run_doc as audit_not_run_doc, run_audit};
 pub use bisect::{run_bisect, write_error_json as write_bisect_error_json};
 pub use check::run_migrate_check;
 pub use evaluate::run_evaluate;
+pub use plugin_check::run_plugin_check;
 pub use try_cmd::run_try;
 pub use xdist_removal::run_xdist_removal_check;
 

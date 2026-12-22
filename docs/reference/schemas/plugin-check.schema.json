@@ -1,0 +1,178 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PluginCheckDoc",
+  "description": "The `--plugin-check-json` document (schema 1). Written only when there is\na verdict; a run with none removes a stale file instead.",
+  "type": "object",
+  "properties": {
+    "dead_master": {
+      "description": "The dead-master-path warnings from the pool run, verbatim.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "legs": {
+      "description": "The legs that ran, baseline first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Leg"
+      }
+    },
+    "meta": {
+      "description": "Envelope: producer, document kind (`\"plugin-check\"`) and schema version.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/MigrateMeta"
+        }
+      ]
+    },
+    "plugin": {
+      "description": "The plugin under test.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/PluginInfo"
+        }
+      ]
+    },
+    "row": {
+      "description": "The top-100 table row, as printed.",
+      "type": "string"
+    },
+    "verdict": {
+      "description": "The verdict.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Verdict"
+        }
+      ]
+    }
+  },
+  "required": [
+    "meta",
+    "plugin",
+    "verdict",
+    "legs",
+    "dead_master",
+    "row"
+  ],
+  "definitions": {
+    "Leg": {
+      "description": "One leg's result.",
+      "type": "object",
+      "properties": {
+        "differ": {
+          "description": "Tests that differ from the pytest baseline (outcome, or present on one\nside only). Absent for the baseline itself.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "label": {
+          "description": "`pytest`, `rstest` (the pool) or `rstest -n 0`.",
+          "type": "string"
+        },
+        "n": {
+          "description": "The `-n` it ran at (`–` for pytest).",
+          "type": "string"
+        },
+        "tests": {
+          "description": "Tests recorded.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "wall": {
+          "description": "Wall time, seconds.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "label",
+        "n",
+        "tests",
+        "wall"
+      ]
+    },
+    "MigrateMeta": {
+      "description": "Envelope metadata shared by the migrate documents.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Constant discriminator: the producing subcommand (`\"migrate-check\"`,\n`\"xdist-removal-check\"`).",
+          "type": "string"
+        },
+        "runner": {
+          "description": "Constant producer tag: always `\"rstest\"`.",
+          "type": "string"
+        },
+        "schema": {
+          "description": "Document schema version.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "runner",
+        "schema"
+      ]
+    },
+    "PluginInfo": {
+      "description": "The plugin under test, from the probe.",
+      "type": "object",
+      "properties": {
+        "entry_points": {
+          "description": "Its `pytest11` entry points (`name = module`); empty when it has none,\nin which case workers load it only through the suite's own conftest.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "description": "`[project].name` from `./pyproject.toml`, else the cwd's name.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The installed distribution's version; absent when it isn't installed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "entry_points"
+      ]
+    },
+    "Verdict": {
+      "description": "The compatibility verdict, a subset of the top-100 marks: 🟦 Native and\n➖ N/A are judgment calls this command never makes.",
+      "oneOf": [
+        {
+          "description": "Identical to pytest in the pool, and no controller-gated code found.",
+          "type": "string",
+          "const": "works"
+        },
+        {
+          "description": "Identical to pytest in the pool, but the dead-master scan flagged code\nthat waits for an xdist controller: check that path by hand.",
+          "type": "string",
+          "const": "caveat"
+        },
+        {
+          "description": "Differs in the pool, identical at `-n 0`: run single-worker.",
+          "type": "string",
+          "const": "n0"
+        },
+        {
+          "description": "Differs at `-n 0` too: a pytest version difference or an rstest bug.",
+          "type": "string",
+          "const": "differs-serially"
+        }
+      ]
+    }
+  }
+}
