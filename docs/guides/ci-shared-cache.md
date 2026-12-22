@@ -410,14 +410,16 @@ a shard that falls back partitions differently from its siblings, so gate
 such a matrix with [`shard-verify`](sharding.md#verify-no-test-was-dropped). A
 cold, empty remote is not a failure: the pull succeeds with nothing to merge.
 
-**Upgrade every machine that shares a cache together.** rstest 0.13.0 stores
-`history.msgpack` in a new format (schema 3) that adds each run's fixture
-times and that rstest 0.12.x and older can't read, as rstest 0.11.0's schema 2
-couldn't be read by 0.10.x: an older build treats a local file as corrupt and
-starts it over, and fails to pull a shared cache base that a newer build
-compacted. Move every CI job and developer machine that pulls the same remote
-to the newer release in one step. Schema 1 and 2 files are read as they are
-(a schema 2 run just has no fixture times), so upgrading needs no cleanup.
+**Upgrade every machine that shares a cache together.** rstest 0.16.0 stores
+`history.msgpack` in a new format (schema 4) that adds each run's wall time,
+worker count, core count and per-worker busy time, and that rstest 0.15.x and
+older can't read, as 0.13.0's schema 3 couldn't be read by 0.12.x: an older
+build treats a local file as corrupt and starts it over, and fails to pull a
+shared cache base that a newer build compacted. Move every CI job and
+developer machine that pulls the same remote to the newer release in one
+step. Schema 1, 2 and 3 files are read as they are (an older run just has no
+cost data, and a schema 2 run no fixture times), so upgrading needs no
+cleanup.
 
 ## One prefix per suite, interpreter, and project
 

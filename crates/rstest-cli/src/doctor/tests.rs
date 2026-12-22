@@ -1114,6 +1114,7 @@ mod timeout_tests {
                 commit: None,
                 env: String::new(),
                 fixtures: Vec::new(),
+                cost: None,
             });
         }
         for (id, secs, runs) in tests {
@@ -1168,6 +1169,7 @@ mod timeout_tests {
                 commit: None,
                 env: String::new(),
                 fixtures: Vec::new(),
+                cost: None,
             });
             for (id, secs) in [
                 ("t.py::creep", 0.4 + 0.05 * seq as f32),
@@ -1218,6 +1220,7 @@ mod timeout_tests {
                     fx("t::busy", 1 + seq as u32, 0.5 * (1 + seq) as f32),
                     fx("t::gone", 1, 0.1 + 0.2 * seq as f32),
                 ],
+                cost: None,
             });
         }
         let mut run = Run::default();

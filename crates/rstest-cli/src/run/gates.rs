@@ -1093,7 +1093,15 @@ fn save_run_records(
             Some(_) => crate::run::new_run_uid(),
             None => run_uid.to_string(),
         };
-        history::slice(&outcome.run, id, started_epoch, history_commit, env_fp)
+        history::slice(
+            &outcome.run,
+            id,
+            started_epoch,
+            history_commit,
+            env_fp,
+            n,
+            start.elapsed().as_secs_f64(),
+        )
     };
     if let Some(slice) = &history_slice {
         history.record(slice.clone());

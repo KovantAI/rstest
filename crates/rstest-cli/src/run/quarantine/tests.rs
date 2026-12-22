@@ -30,6 +30,7 @@ fn history_of(tests: &[(&str, &[&str])]) -> crate::reporting::history::History {
             commit: Some("c".into()),
             env: String::new(),
             fixtures: Vec::new(),
+            cost: None,
         });
     }
     for (id, outcomes) in tests {

@@ -86,6 +86,12 @@ between 0.x releases and are listed here.
   run, workers report into it, and every step of a steps case runs on one
   worker, in order. See
   [pytest-pytestrail](docs/guides/plugins.md#pytest-pytestrail).
+- **The run history records what each run cost.** Every run now stores its
+  wall time, worker count, the runner's core count, each worker's busy time
+  and, when measured, the tests' CPU time. The history file moves to schema
+  4: share a cache only between machines on this release or later. See
+  [Reliability](docs/guides/ci-shared-cache.md#reliability) in the shared-cache
+  guide.
 
 ### Fixes
 
