@@ -132,6 +132,7 @@ fn bare_spec<'a>(
         require_baseline: false,
         incremental: false,
         fork_pool: None,
+        shard: None,
     }
 }
 
@@ -376,7 +377,7 @@ fn write_merged_report_warns_when_the_write_fails() {
     let out = &blocker.join("merged.json");
     let parts = vec![("libs-a".to_string(), None, Some(0), false)];
     let mut buf = Vec::new();
-    super::write_merged_report(&mut buf, &parts, &meta, out);
+    super::write_merged_report(&mut buf, &parts, &meta, "projects", out);
     assert!(String::from_utf8(buf)
         .unwrap()
         .contains("failed to write merged report"));
@@ -401,7 +402,7 @@ fn write_merged_report_succeeds_and_removes_parts() {
     let out = dir.join(format!("rstest-mono-merged-{}.json", std::process::id()));
     let parts = vec![("libs-a".to_string(), Some(part.clone()), Some(0), false)];
     let mut buf = Vec::new();
-    super::write_merged_report(&mut buf, &parts, &meta, &out);
+    super::write_merged_report(&mut buf, &parts, &meta, "projects", &out);
     assert!(
         buf.is_empty(),
         "unexpected warning: {:?}",
@@ -410,4 +411,29 @@ fn write_merged_report_succeeds_and_removes_parts() {
     assert!(out.exists(), "merged report not written");
     assert!(!part.exists(), "temp part not cleaned up");
     std::fs::remove_file(&out).ok();
+}
+
+#[test]
+fn matrix_child_gets_its_interpreter_shard_and_labelled_outputs() {
+    let cli = root_cli(&[
+        "--python",
+        "3.10,3.12",
+        "--junitxml",
+        "out/junit.xml",
+        "--shard",
+        "2/3",
+    ]);
+    let root = Path::new("/repo");
+    let spec = ChildSpec {
+        cli_python: Some("/envs/312/bin/python"),
+        ..ChildSpec::from_cli(&cli, 2, root, "py3.12", "uid", None)
+    };
+    let a = build_child_args(&spec);
+    assert_eq!(val_after(&a, "--python"), Some("/envs/312/bin/python"));
+    assert_eq!(val_after(&a, "--shard"), Some("2/3"));
+    assert_eq!(val_after(&a, "-n"), Some("2"));
+    assert_eq!(
+        val_after(&a, "--junitxml").map(PathBuf::from),
+        Some(root.join("out/junit.py3.12.xml"))
+    );
 }

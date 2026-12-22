@@ -255,7 +255,8 @@ pub struct Cli {
 
     /// Python interpreter to run workers with: a path, or a version request
     /// (`3.12`, `>=3.12,<3.13`, `pypy@3.10`, `3.13t`). Defaults to the active
-    /// venv / a discovered `.venv` / `.python-version` / PATH.
+    /// venv / a discovered `.venv` / `.python-version` / PATH. A comma list
+    /// (`3.10,3.12,3.13t`) runs the suite once per interpreter, in parallel.
     #[arg(long, global = true)]
     pub(crate) python: Option<String>,
 
