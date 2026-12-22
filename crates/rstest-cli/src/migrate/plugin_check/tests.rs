@@ -149,20 +149,19 @@ fn no_verdict_explains_removes_stale_json_and_exits_2() {
 /// A fake interpreter: a shell script that prints `stdout` and records argv.
 #[cfg(unix)]
 fn fake_python(dir: &std::path::Path, stdout: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let p = dir.join("python");
-    std::fs::write(
+    crate::test_env::write_executable(
         &p,
-        format!("#!/bin/sh\nprintf '%s\\n' \"$3\" > \"$0.arg\"\ncat <<'EOF'\n{stdout}\nEOF\n"),
-    )
-    .unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        &format!("#!/bin/sh\nprintf '%s\\n' \"$3\" > \"$0.arg\"\ncat <<'EOF'\n{stdout}\nEOF\n"),
+    );
     p
 }
 
 #[cfg(unix)]
 #[test]
 fn probe_reads_version_and_entry_points() {
+    // The fake runs `cat` via PATH, which sibling tests swap under the lock.
+    let _held = crate::test_env::lock();
     let dir = tmpdir("probe");
     let py = fake_python(
         &dir,
@@ -183,6 +182,8 @@ fn probe_reads_version_and_entry_points() {
 #[cfg(unix)]
 #[test]
 fn probe_is_empty_when_not_installed_or_unreadable() {
+    // The fake runs `cat` via PATH, which sibling tests swap under the lock.
+    let _held = crate::test_env::lock();
     let dir = tmpdir("probe-empty");
     // Not installed: the script prints `{}`.
     assert_eq!(probe(&fake_python(&dir, "{}"), "x"), (None, vec![]));
