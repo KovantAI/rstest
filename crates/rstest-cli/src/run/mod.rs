@@ -1177,7 +1177,11 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
             migrate::run_plugin_check(&py, args, cli.plugin_check_json.as_deref(), &mut sink)
         }),
         // Parallel-readiness preflight: its own collect-twice path, not a run.
-        Command::MigrateCheck => python().and_then(|py| {
+        Command::MigrateCheck { fix: true } => Err(anyhow::anyhow!(
+            "migrate-check has no --fix: its findings are code changes. The config fixes \
+             come from `rstest xdist-removal-check --fix`"
+        )),
+        Command::MigrateCheck { fix: false } => python().and_then(|py| {
             migrate::run_migrate_check(
                 &py,
                 args,
@@ -1187,13 +1191,14 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
             )
         }),
         // Uninstall-pytest-xdist readiness: static scan, optional trial run.
-        Command::XdistRemovalCheck => python().and_then(|py| {
+        Command::XdistRemovalCheck { fix } => python().and_then(|py| {
             migrate::run_xdist_removal_check(
                 &py,
                 args,
                 cli.xdist_removal_json.as_deref(),
                 &migrate_allow,
                 cli.xdist_trial,
+                *fix,
                 &mut sink,
             )
         }),
@@ -1235,8 +1240,8 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
         Command::Try
             | Command::Evaluate
             | Command::PluginCheck
-            | Command::MigrateCheck
-            | Command::XdistRemovalCheck
+            | Command::MigrateCheck { .. }
+            | Command::XdistRemovalCheck { .. }
             | Command::Audit
             | Command::Bisect { .. }
     );
@@ -1277,14 +1282,14 @@ fn record_verdict_error(cli: &Cli, command: &crate::cli::Command, e: &anyhow::Er
                 let _ = std::fs::remove_file(path);
             }
         }
-        Command::MigrateCheck => {
+        Command::MigrateCheck { .. } => {
             if let Some(path) = cli.migrate_check_json.as_deref() {
                 let _ = std::fs::remove_file(path);
             }
         }
         // A stale `"ready": true` would let a CI gate uninstall pytest-xdist
         // on the strength of a run that never happened.
-        Command::XdistRemovalCheck => {
+        Command::XdistRemovalCheck { .. } => {
             if let Some(path) = cli.xdist_removal_json.as_deref() {
                 let _ = std::fs::remove_file(path);
             }

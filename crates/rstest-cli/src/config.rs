@@ -384,15 +384,22 @@ fn parse_pyproject(text: &str, path: &Path, err: &mut dyn Write) -> Option<Proje
 /// double quotes honor `\"` / `\\` escapes, and a bare backslash escapes the
 /// next character. An unterminated quote runs to the end.
 pub(crate) fn shell_split(s: &str) -> Vec<String> {
+    shell_split_spans(s).into_iter().map(|(w, _)| w).collect()
+}
+
+/// [`shell_split`] that also gives each word's byte range in `s`, quotes
+/// included, so a caller can delete one word and leave the rest of the text
+/// byte-identical (`xdist-removal-check --fix`).
+pub(crate) fn shell_split_spans(s: &str) -> Vec<(String, std::ops::Range<usize>)> {
     let mut out = Vec::new();
     let mut cur = String::new();
-    let mut in_word = false;
-    let mut chars = s.chars();
-    while let Some(c) = chars.next() {
+    let mut start: Option<usize> = None;
+    let mut chars = s.char_indices();
+    while let Some((i, c)) = chars.next() {
         match c {
             '\'' => {
-                in_word = true;
-                for q in chars.by_ref() {
+                start.get_or_insert(i);
+                for (_, q) in chars.by_ref() {
                     if q == '\'' {
                         break;
                     }
@@ -400,11 +407,11 @@ pub(crate) fn shell_split(s: &str) -> Vec<String> {
                 }
             }
             '"' => {
-                in_word = true;
-                while let Some(q) = chars.next() {
+                start.get_or_insert(i);
+                while let Some((_, q)) = chars.next() {
                     match q {
                         '"' => break,
-                        '\\' => match chars.next() {
+                        '\\' => match chars.next().map(|(_, e)| e) {
                             Some(e @ ('"' | '\\' | '$' | '`')) => cur.push(e),
                             Some(e) => {
                                 cur.push('\\');
@@ -417,25 +424,24 @@ pub(crate) fn shell_split(s: &str) -> Vec<String> {
                 }
             }
             '\\' => {
-                in_word = true;
-                if let Some(e) = chars.next() {
+                start.get_or_insert(i);
+                if let Some((_, e)) = chars.next() {
                     cur.push(e);
                 }
             }
             c if c.is_whitespace() => {
-                if in_word {
-                    out.push(std::mem::take(&mut cur));
-                    in_word = false;
+                if let Some(st) = start.take() {
+                    out.push((std::mem::take(&mut cur), st..i));
                 }
             }
             c => {
-                in_word = true;
+                start.get_or_insert(i);
                 cur.push(c);
             }
         }
     }
-    if in_word {
-        out.push(cur);
+    if let Some(st) = start {
+        out.push((cur, st..s.len()));
     }
     out
 }
@@ -676,160 +682,168 @@ impl SettingsCheck<'_> {
     }
 }
 
-pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
+/// The `pyproject.toml` that [`rstest_settings`] reads `[tool.rstest]` from:
+/// the nearest one up from `start` that parses (a malformed one is noted on
+/// `err` and skipped). `xdist-removal-check --fix` writes to the same file.
+pub(crate) fn settings_pyproject(
+    start: &Path,
+    err: &mut dyn Write,
+) -> Option<(PathBuf, toml::Value)> {
     let start = start.canonicalize().unwrap_or_else(|_| start.to_path_buf());
     for dir in start.ancestors() {
         let path = dir.join("pyproject.toml");
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let doc = match toml::from_str::<toml::Value>(&text) {
-            Ok(doc) => doc,
-            Err(e) => {
-                note_malformed(err, &path, &e);
-                continue;
-            }
-        };
-        let Some(section) = doc.get("tool").and_then(|t| t.get("rstest")) else {
-            // pyproject exists but has no [tool.rstest]: stop at the
-            // nearest pyproject (project boundary), like pytest does.
-            return RstestSettings::default();
-        };
-        let mut check = SettingsCheck { path: &path, err };
-        let Some(tool) = section.as_table() else {
-            check.warn(format!(
-                "ignoring [tool.rstest] = {section} (expected a table)"
-            ));
-            return RstestSettings::default();
-        };
-        for key in tool.keys() {
-            if !SETTINGS_KEYS.contains(&key.as_str()) {
-                let kebab = key.replace('_', "-");
-                let hint = if SETTINGS_KEYS.contains(&kebab.as_str()) {
-                    format!(" (did you mean `{kebab}`?)")
-                } else {
-                    String::new()
-                };
-                check.warn(format!("ignoring unknown [tool.rstest] key `{key}`{hint}"));
-            }
+        match toml::from_str::<toml::Value>(&text) {
+            Ok(doc) => return Some((path, doc)),
+            Err(e) => note_malformed(err, &path, &e),
         }
-        return RstestSettings {
-            numprocesses: match tool.get("numprocesses") {
-                None => None,
-                // Reject negatives; a `-3` typo must not become the literal "-3".
-                Some(toml::Value::Integer(n)) if *n >= 0 => Some(n.to_string()),
-                // A string must still be a worker count: `"four"` / `"4 "` would
-                // otherwise reach the run as an unparseable `-n`.
-                Some(toml::Value::String(s)) if is_valid_numprocesses(s) => Some(s.clone()),
-                Some(v) => check.invalid("numprocesses", v, NUMPROCESSES_EXPECTED),
-            },
-            dist: check.string(tool, "dist"),
-            // `try_from` rejects negatives instead of wrapping to a huge budget.
-            reruns: check.uint(tool, "reruns"),
-            reruns_only_known_flaky: match tool.get("reruns-only-known-flaky") {
-                None => None,
-                Some(toml::Value::Boolean(b)) => Some(*b),
-                Some(v) => check.invalid("reruns-only-known-flaky", v, "true or false"),
-            },
-            worker_timeout: check.uint(tool, "worker-timeout"),
-            deadline: match tool.get("deadline") {
-                None => None,
-                Some(v) => {
-                    let spec = match v {
-                        toml::Value::String(s) => Some(s.trim().to_string()),
-                        toml::Value::Integer(n) => Some(n.to_string()),
-                        _ => None,
-                    };
-                    match spec {
-                        Some(spec)
-                            if crate::run::parse_duration_secs(&spec).is_ok_and(|n| n > 0) =>
-                        {
-                            Some(spec)
-                        }
-                        _ => check.invalid(
-                            "deadline",
-                            v,
-                            "a duration such as \"25m\", or whole seconds, more than 0",
-                        ),
-                    }
-                }
-            },
-            projects: match tool.get("projects") {
-                None => None,
-                Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
-                    items
-                        .iter()
-                        .filter_map(|i| i.as_str().map(String::from))
-                        .collect(),
-                ),
-                Some(v) => check.invalid("projects", v, "a list of glob strings"),
-            },
-            collect: check.string(tool, "collect"),
-            order: check.string(tool, "order"),
-            output: check.string(tool, "output"),
-            quarantine: check.string(tool, "quarantine").map(|q| dir.join(q)),
-            auto_quarantine: check.uint(tool, "auto-quarantine"),
-            network_allow: match tool.get("network-allow") {
-                None => None,
-                Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
-                    items
-                        .iter()
-                        .filter_map(|i| i.as_str().map(String::from))
-                        .collect(),
-                ),
-                Some(v) => check.invalid("network-allow", v, "a list of hostnames or CIDRs"),
-            },
-            shared_fixtures: match tool.get("shared-fixtures") {
-                None => None,
-                Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
-                    items
-                        .iter()
-                        .filter_map(|i| i.as_str())
-                        .filter(|name| {
-                            // `@docker` names a set (`rstest_worker._internal.shared`).
-                            let known = !name.starts_with('@') || *name == "@docker";
-                            if !known {
-                                check.warn(format!(
-                                    "ignoring [tool.rstest] shared-fixtures entry \"{name}\" \
-                                     (the only fixture set is \"@docker\")"
-                                ));
-                            }
-                            known
-                        })
-                        .map(String::from)
-                        .collect(),
-                ),
-                Some(v) => check.invalid("shared-fixtures", v, "a list of fixture names"),
-            },
-            fail_on_leak: match tool.get("fail-on-leak") {
-                None => None,
-                Some(toml::Value::Boolean(b)) => Some(*b),
-                Some(v) => check.invalid("fail-on-leak", v, "true or false"),
-            },
-            xleak: match tool.get("xleak") {
-                None => None,
-                Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
-                    items
-                        .iter()
-                        .filter_map(|i| i.as_str().map(String::from))
-                        .collect(),
-                ),
-                Some(v) => check.invalid("xleak", v, "a list of nodeid globs"),
-            },
-            xleak_strict: match tool.get("xleak-strict") {
-                None => None,
-                Some(toml::Value::Boolean(b)) => Some(*b),
-                Some(v) => check.invalid("xleak-strict", v, "true or false"),
-            },
-            auto_quarantine_max: match tool.get("auto-quarantine-max") {
-                Some(v @ toml::Value::Integer(n)) if !(0..=100).contains(n) => {
-                    check.invalid("auto-quarantine-max", v, "a percent from 0 to 100")
-                }
-                _ => check.uint(tool, "auto-quarantine-max"),
-            },
-        };
     }
-    RstestSettings::default()
+    None
+}
+
+pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
+    let Some((path, doc)) = settings_pyproject(start, err) else {
+        return RstestSettings::default();
+    };
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let Some(section) = doc.get("tool").and_then(|t| t.get("rstest")) else {
+        // pyproject exists but has no [tool.rstest]: stop at the
+        // nearest pyproject (project boundary), like pytest does.
+        return RstestSettings::default();
+    };
+    let mut check = SettingsCheck { path: &path, err };
+    let Some(tool) = section.as_table() else {
+        check.warn(format!(
+            "ignoring [tool.rstest] = {section} (expected a table)"
+        ));
+        return RstestSettings::default();
+    };
+    for key in tool.keys() {
+        if !SETTINGS_KEYS.contains(&key.as_str()) {
+            let kebab = key.replace('_', "-");
+            let hint = if SETTINGS_KEYS.contains(&kebab.as_str()) {
+                format!(" (did you mean `{kebab}`?)")
+            } else {
+                String::new()
+            };
+            check.warn(format!("ignoring unknown [tool.rstest] key `{key}`{hint}"));
+        }
+    }
+    RstestSettings {
+        numprocesses: match tool.get("numprocesses") {
+            None => None,
+            // Reject negatives; a `-3` typo must not become the literal "-3".
+            Some(toml::Value::Integer(n)) if *n >= 0 => Some(n.to_string()),
+            // A string must still be a worker count: `"four"` / `"4 "` would
+            // otherwise reach the run as an unparseable `-n`.
+            Some(toml::Value::String(s)) if is_valid_numprocesses(s) => Some(s.clone()),
+            Some(v) => check.invalid("numprocesses", v, NUMPROCESSES_EXPECTED),
+        },
+        dist: check.string(tool, "dist"),
+        // `try_from` rejects negatives instead of wrapping to a huge budget.
+        reruns: check.uint(tool, "reruns"),
+        reruns_only_known_flaky: match tool.get("reruns-only-known-flaky") {
+            None => None,
+            Some(toml::Value::Boolean(b)) => Some(*b),
+            Some(v) => check.invalid("reruns-only-known-flaky", v, "true or false"),
+        },
+        worker_timeout: check.uint(tool, "worker-timeout"),
+        deadline: match tool.get("deadline") {
+            None => None,
+            Some(v) => {
+                let spec = match v {
+                    toml::Value::String(s) => Some(s.trim().to_string()),
+                    toml::Value::Integer(n) => Some(n.to_string()),
+                    _ => None,
+                };
+                match spec {
+                    Some(spec) if crate::run::parse_duration_secs(&spec).is_ok_and(|n| n > 0) => {
+                        Some(spec)
+                    }
+                    _ => check.invalid(
+                        "deadline",
+                        v,
+                        "a duration such as \"25m\", or whole seconds, more than 0",
+                    ),
+                }
+            }
+        },
+        projects: match tool.get("projects") {
+            None => None,
+            Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
+                items
+                    .iter()
+                    .filter_map(|i| i.as_str().map(String::from))
+                    .collect(),
+            ),
+            Some(v) => check.invalid("projects", v, "a list of glob strings"),
+        },
+        collect: check.string(tool, "collect"),
+        order: check.string(tool, "order"),
+        output: check.string(tool, "output"),
+        quarantine: check.string(tool, "quarantine").map(|q| dir.join(q)),
+        auto_quarantine: check.uint(tool, "auto-quarantine"),
+        network_allow: match tool.get("network-allow") {
+            None => None,
+            Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
+                items
+                    .iter()
+                    .filter_map(|i| i.as_str().map(String::from))
+                    .collect(),
+            ),
+            Some(v) => check.invalid("network-allow", v, "a list of hostnames or CIDRs"),
+        },
+        shared_fixtures: match tool.get("shared-fixtures") {
+            None => None,
+            Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
+                items
+                    .iter()
+                    .filter_map(|i| i.as_str())
+                    .filter(|name| {
+                        // `@docker` names a set (`rstest_worker._internal.shared`).
+                        let known = !name.starts_with('@') || *name == "@docker";
+                        if !known {
+                            check.warn(format!(
+                                "ignoring [tool.rstest] shared-fixtures entry \"{name}\" \
+                                     (the only fixture set is \"@docker\")"
+                            ));
+                        }
+                        known
+                    })
+                    .map(String::from)
+                    .collect(),
+            ),
+            Some(v) => check.invalid("shared-fixtures", v, "a list of fixture names"),
+        },
+        fail_on_leak: match tool.get("fail-on-leak") {
+            None => None,
+            Some(toml::Value::Boolean(b)) => Some(*b),
+            Some(v) => check.invalid("fail-on-leak", v, "true or false"),
+        },
+        xleak: match tool.get("xleak") {
+            None => None,
+            Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
+                items
+                    .iter()
+                    .filter_map(|i| i.as_str().map(String::from))
+                    .collect(),
+            ),
+            Some(v) => check.invalid("xleak", v, "a list of nodeid globs"),
+        },
+        xleak_strict: match tool.get("xleak-strict") {
+            None => None,
+            Some(toml::Value::Boolean(b)) => Some(*b),
+            Some(v) => check.invalid("xleak-strict", v, "true or false"),
+        },
+        auto_quarantine_max: match tool.get("auto-quarantine-max") {
+            Some(v @ toml::Value::Integer(n)) if !(0..=100).contains(n) => {
+                check.invalid("auto-quarantine-max", v, "a percent from 0 to 100")
+            }
+            _ => check.uint(tool, "auto-quarantine-max"),
+        },
+    }
 }
 
 #[cfg(test)]

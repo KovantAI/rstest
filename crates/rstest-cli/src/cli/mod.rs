@@ -47,7 +47,12 @@ pub(crate) enum Command {
     /// unstable ids, then run in parallel and classify any parallel-only failure
     /// (polluter bisected). Exits non-zero on any such finding. Combine with
     /// `--migrate-check-json` / `--migrate-allow`.
-    MigrateCheck,
+    MigrateCheck {
+        /// Not supported: migrate-check's findings are code changes. The
+        /// config fixes come from `xdist-removal-check --fix`.
+        #[arg(long)]
+        fix: bool,
+    },
 
     /// Readiness check for uninstalling pytest-xdist: scan the pytest config,
     /// `PYTEST_ADDOPTS`, the project's sources and the installed plugins for
@@ -56,7 +61,14 @@ pub(crate) enum Command {
     /// `hasplugin("xdist")` gates), with the fix per finding. Exits non-zero on
     /// any blocking finding. `--xdist-trial` also runs the suite with xdist
     /// hidden; `--xdist-removal-json` writes the findings for CI.
-    XdistRemovalCheck,
+    XdistRemovalCheck {
+        /// Rewrite the pytest config in place first: drop the xdist flags
+        /// from `addopts` (carrying `-n` / `--dist` over to `[tool.rstest]`),
+        /// `pytest-xdist` from `required_plugins`, and xdist's ini keys.
+        /// Source findings and `PYTEST_ADDOPTS` are left as reported.
+        #[arg(long)]
+        fix: bool,
+    },
 
     /// Auto parallel-safety audit: run the suite in parallel (repeat with
     /// `--audit-repeat` to catch probabilistic flakes), diff against the -n 0

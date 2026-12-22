@@ -55,6 +55,9 @@ pub struct RemovalFinding {
     pub blocking: bool,
     /// The suggested fix.
     pub fix: String,
+    /// Whether `--fix` rewrote the config to fix it (always `false` without
+    /// `--fix`). A fixed finding no longer counts against `ready`.
+    pub fixed: bool,
     /// Finding kind: `addopts_flag`, `addopts_ignored`, `required_plugin`,
     /// `ini_key`, `import`, `hook`, `hasplugin_gate`, `importorskip` (also a
     /// skip under a guarded `import xdist`), `plugin_import`, or `plugin_gate`.
@@ -204,12 +207,14 @@ fn probe(python: &Path) -> Option<Probe> {
 /// blocking finding (or a failed trial). An `Err` is an rstest error, which
 /// the dispatcher turns into exit 2 like the other verdict commands. `allow`
 /// holds location substrings that are reported but don't fail the gate.
+/// `fix` rewrites the config findings in place first (see `xdist_fix`).
 pub fn run_xdist_removal_check(
     python: &Path,
     args: &[String],
     json_path: Option<&Path>,
     allow: &[String],
     trial: bool,
+    fix: bool,
     sink: &mut Sink,
 ) -> Result<i32> {
     let cwd = std::env::current_dir()?;
@@ -224,11 +229,27 @@ pub fn run_xdist_removal_check(
         .as_deref()
         .map(|p| rel(&root, p))
         .unwrap_or_else(|| "config".to_string());
-    findings.extend(scan_addopts(
+    let is_allowed = |loc: &str| allow.iter().any(|p| loc.contains(p.as_str()));
+    let mut hits = scan_addopts_hits(
         &project.addopts,
         &format!("{ini_name} addopts"),
         settings.dist.as_deref(),
-    ));
+    );
+    let mut ini_findings = scan_ini_keys(&project.extra, &ini_name);
+    let fixed = if fix {
+        Some(super::xdist_fix::fix_config(
+            &cwd,
+            &project,
+            &settings,
+            &mut hits,
+            &mut ini_findings,
+            &is_allowed,
+            &ini_name,
+        )?)
+    } else {
+        None
+    };
+    findings.extend(hits.into_iter().map(|h| h.finding));
     if let Ok(env) = std::env::var("PYTEST_ADDOPTS") {
         findings.extend(scan_addopts(
             &config::shell_split(&env),
@@ -236,7 +257,7 @@ pub fn run_xdist_removal_check(
             settings.dist.as_deref(),
         ));
     }
-    findings.extend(scan_ini_keys(&project.extra, &ini_name));
+    findings.extend(ini_findings);
     let sources: Vec<(PathBuf, String)> = project_py_files(&root)
         .into_iter()
         .filter_map(|f| std::fs::read_to_string(&f).ok().map(|t| (f, t)))
@@ -275,7 +296,7 @@ pub fn run_xdist_removal_check(
         }
     }
     for f in &mut findings {
-        f.allowed = allow.iter().any(|p| f.location.contains(p.as_str()));
+        f.allowed = is_allowed(&f.location);
     }
     // Blocking first, then in scan order (config, sources, plugins).
     findings.sort_by_key(|f| !f.blocking);
@@ -291,7 +312,11 @@ pub fn run_xdist_removal_check(
                 .to_string()
         }
     });
-    render(&findings, sink);
+    if let Some(report) = &fixed {
+        render_fix(report, sink);
+    }
+    let left: Vec<RemovalFinding> = findings.iter().filter(|f| !f.fixed).cloned().collect();
+    render(&left, sink);
 
     let trial_report = if trial {
         // An unprobed interpreter may well have xdist: run the baseline then too.
@@ -305,7 +330,7 @@ pub fn run_xdist_removal_check(
         None
     };
 
-    let blocking = findings.iter().filter(|f| f.blocking && !f.allowed).count();
+    let blocking = left.iter().filter(|f| f.blocking && !f.allowed).count();
     let ready = blocking == 0 && trial_report.as_ref().is_none_or(TrialReport::passed);
     if ready {
         sink.out_line(match (&probed, &xdist_version) {
@@ -348,6 +373,22 @@ pub fn run_xdist_removal_check(
         crate::reporting::write_output(path, serde_json::to_string_pretty(&doc)?)?;
     }
     Ok(if ready { 0 } else { 1 })
+}
+
+/// What `--fix` changed and what it left, before the remaining findings.
+fn render_fix(report: &super::xdist_fix::FixReport, sink: &mut Sink) {
+    if report.changes.is_empty() {
+        sink.out_line("--fix: nothing to change in the config.");
+    } else {
+        sink.out_line("--fix: rewrote the config (review it with `git diff`):");
+        for c in &report.changes {
+            sink.out_line(&format!("    {c}"));
+        }
+    }
+    for n in &report.notes {
+        sink.out_line(&format!("    note: {n}"));
+    }
+    sink.out_line("");
 }
 
 /// The human report: findings grouped by kind, one fix line each.
@@ -740,8 +781,43 @@ const GONE: &str = "a pytest usage error (exit 4, `unrecognized arguments`) once
 /// options. `tool_dist` is `[tool.rstest] dist`, to tell a mode that is
 /// already carried over from one that is silently lost.
 fn scan_addopts(tokens: &[String], source: &str, tool_dist: Option<&str>) -> Vec<RemovalFinding> {
+    scan_addopts_hits(tokens, source, tool_dist)
+        .into_iter()
+        .map(|h| h.finding)
+        .collect()
+}
+
+/// What `--fix` does with one `addopts` finding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum AddoptsEdit {
+    /// Drop the tokens.
+    Drop,
+    /// Drop the tokens and set `[tool.rstest] <key> = <value>`, unless it is
+    /// already set to something else (then keep them: a conflict).
+    Set(&'static str, String),
+    /// `--dist no`: serial, so `numprocesses = 0`, unless the same `addopts`
+    /// has `-n` (then xdist's `load`, rstest's default: just drop it).
+    DistNo,
+    /// Leave it as reported (a value rstest can't carry over).
+    Keep,
+}
+
+/// One `addopts` finding, with the tokens it covers and its `--fix` edit.
+#[derive(Debug, Clone)]
+pub(super) struct AddoptsHit {
+    pub finding: RemovalFinding,
+    pub tokens: std::ops::Range<usize>,
+    pub edit: AddoptsEdit,
+}
+
+pub(super) fn scan_addopts_hits(
+    tokens: &[String],
+    source: &str,
+    tool_dist: Option<&str>,
+) -> Vec<AddoptsHit> {
     let finding = |kind: &str, text: String, why: &str, fix: String| RemovalFinding {
         allowed: false,
+        fixed: false,
         blocking: true,
         fix,
         kind: kind.to_string(),
@@ -750,6 +826,13 @@ fn scan_addopts(tokens: &[String], source: &str, tool_dist: Option<&str>) -> Vec
         why: why.to_string(),
     };
     let mut out = Vec::new();
+    let mut hit = |kind: &str, i: usize, used: usize, why: &str, fix: String, edit| {
+        out.push(AddoptsHit {
+            finding: finding(kind, tokens[i..i + used].join(" "), why, fix),
+            tokens: i..i + used,
+            edit,
+        });
+    };
     let mut i = 0;
     while i < tokens.len() {
         let tok = tokens[i].as_str();
@@ -767,21 +850,32 @@ fn scan_addopts(tokens: &[String], source: &str, tool_dist: Option<&str>) -> Vec
             (flag.len() == 2 && !rest.is_empty()).then_some((Some(rest), 1))
         };
         if let Some((v, used)) = value_of("-n").or_else(|| value_of("--numprocesses")) {
-            let v = v.unwrap_or("auto");
+            // xdist's `logical` (logical cores) is what rstest's `auto` counts.
+            let v = match v.unwrap_or("auto") {
+                "logical" => "auto",
+                v => v,
+            };
             let key = if v.parse::<u32>().is_ok() {
                 v.to_string()
             } else {
                 format!("\"{v}\"")
             };
-            out.push(finding(
+            let edit = if config::is_valid_numprocesses(v) {
+                AddoptsEdit::Set("numprocesses", v.to_string())
+            } else {
+                AddoptsEdit::Keep
+            };
+            hit(
                 "addopts_ignored",
-                tokens[i..i + used].join(" "),
+                i,
+                used,
                 "rstest never reads `-n` from addopts (it picks the worker count itself), and \
                  it becomes a pytest usage error (exit 4) once pytest-xdist is gone",
                 format!(
                     "drop it; pass `rstest -n {v}` or set `[tool.rstest] numprocesses = {key}`"
                 ),
-            ));
+                edit,
+            );
             i += used;
             continue;
         }
@@ -797,6 +891,14 @@ fn scan_addopts(tokens: &[String], source: &str, tool_dist: Option<&str>) -> Vec
                 }
                 _ => format!("drop it and set `[tool.rstest] dist = \"{v}\"`"),
             };
+            let edit = match v {
+                "load" | "worksteal" => AddoptsEdit::Drop,
+                "no" => AddoptsEdit::DistNo,
+                "loadfile" | "loadscope" | "loadgroup" | "each" => {
+                    AddoptsEdit::Set("dist", v.to_string())
+                }
+                _ => AddoptsEdit::Keep,
+            };
             let why = if matches!(v, "loadgroup" | "loadscope" | "loadfile") && tool_dist != Some(v)
             {
                 "rstest never reads `--dist` from addopts, so this run already uses `load` and \
@@ -806,42 +908,41 @@ fn scan_addopts(tokens: &[String], source: &str, tool_dist: Option<&str>) -> Vec
                 "rstest never reads `--dist` from addopts, and it becomes a pytest usage error \
                  (exit 4) once pytest-xdist is gone"
             };
-            out.push(finding(
-                "addopts_ignored",
-                tokens[i..i + used].join(" "),
-                why,
-                fix,
-            ));
+            hit("addopts_ignored", i, used, why, fix, edit);
             i += used;
             continue;
         }
         if let Some((Some(v), used)) = value_of("-p") {
             if v == "xdist" || v.starts_with("xdist.") {
-                out.push(finding(
+                hit(
                     "addopts_flag",
-                    tokens[i..i + used].join(" "),
+                    i,
+                    used,
                     "pytest can't load the plugin once pytest-xdist is gone, and stops before \
                      collecting",
                     "drop it".to_string(),
-                ));
+                    AddoptsEdit::Drop,
+                );
             }
             i += used;
             continue;
         }
         let mut matched = false;
         for (flag, takes_value, fix) in XDIST_ONLY {
-            let hit = if *takes_value {
+            let used = if *takes_value {
                 value_of(flag).map(|(_, used)| used)
             } else {
                 (tok == *flag).then_some(1)
             };
-            if let Some(used) = hit {
-                out.push(finding(
+            if let Some(used) = used {
+                hit(
                     "addopts_flag",
-                    tokens[i..i + used].join(" "),
+                    i,
+                    used,
                     GONE,
                     (*fix).to_string(),
-                ));
+                    AddoptsEdit::Drop,
+                );
                 i += used;
                 matched = true;
                 break;
@@ -856,7 +957,10 @@ fn scan_addopts(tokens: &[String], source: &str, tool_dist: Option<&str>) -> Vec
 
 /// Scan the rest of the pytest config section: `required_plugins` naming
 /// pytest-xdist, and xdist's own ini keys.
-fn scan_ini_keys(extra: &[(String, Vec<String>)], ini_name: &str) -> Vec<RemovalFinding> {
+pub(super) fn scan_ini_keys(
+    extra: &[(String, Vec<String>)],
+    ini_name: &str,
+) -> Vec<RemovalFinding> {
     let mut out = Vec::new();
     for (key, values) in extra {
         match key.as_str() {
@@ -866,6 +970,7 @@ fn scan_ini_keys(extra: &[(String, Vec<String>)], ini_name: &str) -> Vec<Removal
                     if name.eq_ignore_ascii_case("pytest-xdist") {
                         out.push(RemovalFinding {
                             allowed: false,
+                            fixed: false,
                             blocking: true,
                             fix: "remove `pytest-xdist` from `required_plugins`".to_string(),
                             kind: "required_plugin".to_string(),
@@ -880,6 +985,7 @@ fn scan_ini_keys(extra: &[(String, Vec<String>)], ini_name: &str) -> Vec<Removal
             }
             "rsyncdirs" | "rsyncignore" | "looponfailroots" => out.push(RemovalFinding {
                 allowed: false,
+                fixed: false,
                 blocking: false,
                 fix: format!("remove `{key}`: rstest has no equivalent"),
                 kind: "ini_key".to_string(),

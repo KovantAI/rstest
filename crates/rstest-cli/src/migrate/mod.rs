@@ -14,6 +14,7 @@ mod classify;
 mod evaluate;
 pub(crate) mod plugin_check;
 mod try_cmd;
+mod xdist_fix;
 pub(crate) mod xdist_removal;
 mod xdist_scan;
 
