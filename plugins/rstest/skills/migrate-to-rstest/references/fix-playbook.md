@@ -178,7 +178,9 @@ assigned port), the standard xdist-safe pattern; pytest-asyncio's
 worker. The other two classic collisions: one shared test database ->
 pytest-postgresql or pytest-django (both give each worker its own), or a
 `worker_id` suffix on the name; a shared `~/.config` / `HOME` -> pytest-home's
-`tmp_home_dir`. `audit` and `migrate-check` print a `CAUSE:` line naming the
+`tmp_home_dir`. When every worker running pytest-django's `migrate` is the
+slow part, `shared-fixtures = ["django_db_setup"]` migrates once and clones
+per worker (Postgres, file SQLite). `audit` and `migrate-check` print a `CAUSE:` line naming the
 fix when the error text shows the collision.
 
 **Stopgap.** `@pytest.mark.serial` if the resource is truly single-instance, or

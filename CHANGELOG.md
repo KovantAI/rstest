@@ -14,6 +14,14 @@ between 0.x releases and are listed here.
   or ❓ Differs serially. `--plugin-check-json` writes it for CI. Exit `0`
   for Works, `1` otherwise, `2` with no verdict. See
   [`plugin-check`](docs/reference/cli-commands.md#plugin-check).
+- **`shared-fixtures = ["django_db_setup"]`: migrate once, clone per
+  worker.** One worker migrates a template test database and every worker
+  clones it (Postgres `CREATE DATABASE ... TEMPLATE`, a file copy for
+  SQLite), instead of each worker running `migrate`. The template is kept
+  and reused while the migration files are unchanged. Listing
+  pytest-django's `django_db_setup` was refused before; an override of it in
+  a conftest still is. See
+  [Migrate a Django test database once](docs/guides/parallel-safety.md#migrate-a-django-test-database-once).
 - **Plugins' terminal summaries show under the pool.** At `-n ≥ 2` worker
   stdout is not the terminal, so whatever a plugin or conftest wrote from
   `pytest_terminal_summary` (pytest-memray's report, a custom section) or
@@ -79,6 +87,10 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **No false `--benchmark-compare-fail` warning under the pool.** rstest
+  warned that a pytest-benchmark regression fails the run only at `-n 0`. It
+  already failed a pool run too (exit 1, `ERROR <session:
+  PerformanceRegression>`); the warning is gone.
 - **A shared fixture's `request.addfinalizer` teardown waits for every
   worker.** It ran when the worker that set the fixture up ended its session,
   so a shared pytest-docker-tools container was removed while other workers
