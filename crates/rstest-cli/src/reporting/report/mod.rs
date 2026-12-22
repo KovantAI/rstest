@@ -542,6 +542,9 @@ pub struct Run {
     /// Leak check: wide fixtures that leaked past their scope end, by
     /// (fixture, scope), summed over the workers: (threads, fds).
     pub fixture_leaks: BTreeMap<(String, String), (i64, i64)>,
+    /// Plugins' `pytest_terminal_summary` sections from the workers, in
+    /// arrival order; a section several workers sent alike is kept once.
+    pub terminal_summaries: Vec<String>,
     /// `--incremental`: what the workers saw the project read, list and spawn
     /// (see [`proto::Inputs`]), over the whole run.
     pub inputs: SeenInputs,
@@ -651,6 +654,12 @@ impl Run {
             let e = self.fixture_leaks.entry((l.fixture, l.scope)).or_default();
             e.0 += l.threads;
             e.1 += l.fds;
+        }
+    }
+
+    pub fn add_terminal_summary(&mut self, text: String) {
+        if !self.terminal_summaries.contains(&text) {
+            self.terminal_summaries.push(text);
         }
     }
 

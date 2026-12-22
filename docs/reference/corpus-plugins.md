@@ -44,7 +44,7 @@ corpus parity floor under rstest.
 | hypothesis | 6 | anyio, attrs, packaging, pandas, pydantic, python-dateutil | ✅ parallel |
 | pytest-asyncio | 6 | aiohttp, django-allauth, langchain, langgraph, pretix, structlog | ✅ parallel |
 | pytest-timeout | 6 | aiohttp, anyio, fastapi, jinja2, urllib3, werkzeug | ✅ parallel |
-| pytest-codspeed | 4 | aiohttp, fastapi, langchain, pydantic | ⚠️ loaded only (the corpus never passes `--codspeed`); when enabled it measures under the pool but prints results only at `-n 0` |
+| pytest-codspeed | 4 | aiohttp, fastapi, langchain, pydantic | ⚠️ loaded only (the corpus never passes `--codspeed`); when enabled it measures under the pool and prints each worker's results table |
 | inline-snapshot | 2 | fastapi, pydantic | ✅ parallel (fastapi `-n auto`) |
 | langsmith | 2 | langchain, langgraph | ✅ parallel |
 | pytest-benchmark | 2 | langchain, pydantic | ⚠️ loaded only; measuring flags gated by e2e, not the corpus |
@@ -81,8 +81,7 @@ corpus parity floor under rstest.
   `pytest-pretty`; their sole corpus carrier (pydantic) runs at `-n 0`.
 - **Loaded but feature inert or unreported under the pool**:
   `pytest-benchmark` (no measuring flag in the corpus), `pytest-codspeed`
-  (inactive without `--codspeed`; when enabled, its results table is not
-  printed under the pool), `pytest-sugar` (terminal
+  (inactive without `--codspeed`), `pytest-sugar` (terminal
   plugin, paints at `-n 0`; `--output bar` is the parallel equivalent). Coexistence is proven; the *feature* is `-n 0`-only by
   the plugin's own design.
 

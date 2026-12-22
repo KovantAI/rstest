@@ -7,6 +7,14 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **Plugins' terminal summaries show under the pool.** At `-n ≥ 2` worker
+  stdout is not the terminal, so whatever a plugin or conftest wrote from
+  `pytest_terminal_summary` (pytest-memray's report, a custom section) or
+  printed at session finish (pytest-codspeed's results table) was lost.
+  Workers now send that output to rstest, which prints it in the run's
+  summary where pytest does: one section per worker, a section every worker
+  sent alike once. pytest-benchmark's table moves there from stderr. See
+  [Hook coverage](docs/guides/plugins.md#hook-coverage).
 - **`rstest xdist-removal-check --fix` rewrites the pytest config for you.**
   It drops the xdist flags from `addopts` and moves `-n` / `--dist` to
   `[tool.rstest]` (`--dist no` becomes `numprocesses = 0`). It also removes

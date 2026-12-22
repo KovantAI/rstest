@@ -512,6 +512,7 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
             | Event::ScopeCosts { .. }
             | Event::FixtureTimes { .. }
             | Event::FixtureLeaks { .. }
+            | Event::TerminalSummary { .. }
             | Event::JunitCase { .. }
             | Event::JunitSuite { .. }
             | Event::Warnings { .. }
