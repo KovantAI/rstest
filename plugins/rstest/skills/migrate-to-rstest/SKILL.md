@@ -71,12 +71,14 @@ may need the upgrade steps in `docs/guides/upgrade-to-pytest9.md`.
    speedup.
 5. **Drop pytest-xdist** (if the project uses it). rstest is the parallel
    runner, so the package is dead weight once no CI job falls back to it. Run
-   `rstest xdist-removal-check --xdist-trial`: it scans config, sources and
+   `rstest xdist-removal-check --fix --xdist-trial`: it scans config, sources and
    installed plugins for what breaks without it (`-n` / `--dist` in
    `addopts`, `pytest-xdist` in `required_plugins`, `import xdist`, xdist hooks
    not marked `optionalhook=True`, `hasplugin("xdist")` gates), then runs the
-   suite with xdist hidden. Fix each `BLOCKS` finding with its `FIX` line
-   (`-n` / `--dist` go to `[tool.rstest]` or the rstest command line), review
+   suite with xdist hidden. `--fix` rewrites the config findings itself
+   (xdist flags out of `addopts`, `-n` / `--dist` into `[tool.rstest]`,
+   `pytest-xdist` out of `required_plugins`); show the user the `git diff`.
+   Fix each remaining `BLOCKS` finding with its `FIX` line, review
    the `CHANGES` ones, and re-run until it prints **ready**. Tests it lists as
    flaky failed for another reason and don't block. Then remove pytest-xdist
    from every dependency list (`pyproject.toml`, requirements files, the lock

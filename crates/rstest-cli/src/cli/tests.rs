@@ -556,11 +556,36 @@ fn split_accepts_options_before_the_subcommand() {
     );
     assert!(session.is_empty(), "session={session:?}");
     let cli = Cli::parse_from(&own);
-    assert_eq!(cli.command, Some(Command::MigrateCheck));
+    assert_eq!(cli.command, Some(Command::MigrateCheck { fix: false }));
     assert_eq!(cli.python.as_deref(), Some("py3"));
     // A consume-all subcommand still takes everything after it.
     let (own, _) = split_args(v(&["-vv", "explain", "t.py::test_a"]));
     assert_eq!(own, v(&["rstest", "explain", "t.py::test_a"]));
+}
+
+#[test]
+fn fix_belongs_to_xdist_removal_check_and_is_forwarded_elsewhere() {
+    let (own, session) = split_args(v(&["xdist-removal-check", "-q", "--fix", "--xdist-trial"]));
+    assert_eq!(
+        own,
+        v(&["rstest", "xdist-removal-check", "--fix", "--xdist-trial"])
+    );
+    assert_eq!(session, v(&["-q"]));
+    let cli = Cli::parse_from(&own);
+    assert_eq!(cli.command, Some(Command::XdistRemovalCheck { fix: true }));
+    // migrate-check takes it too, to say where the fixes are.
+    let (own, _) = split_args(v(&["migrate-check", "--fix"]));
+    assert_eq!(
+        Cli::parse_from(&own).command,
+        Some(Command::MigrateCheck { fix: true })
+    );
+    // A plain run, another subcommand or after `--`: a pytest plugin's flag.
+    let (_, session) = split_args(v(&["--fix", "tests/"]));
+    assert_eq!(session, v(&["--fix", "tests/"]));
+    let (_, session) = split_args(v(&["try", "--fix"]));
+    assert_eq!(session, v(&["--fix"]));
+    let (_, session) = split_args(v(&["xdist-removal-check", "--", "--fix"]));
+    assert_eq!(session, v(&["--fix"]));
 }
 
 #[test]

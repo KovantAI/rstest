@@ -35,6 +35,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
 toml = "1.1"
+# `xdist-removal-check --fix` edits pytest config in place, keeping comments
+# and layout. Already in the tree (0.25); `toml` can only re-serialize.
+toml_edit = "0.25"
 notify = "9"
 sha2 = "0.11"
 ureq = { version = "3", optional = true }
