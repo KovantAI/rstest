@@ -221,7 +221,9 @@ worker's session ends.
 - **Postgres and file-backed SQLite only.** Any other engine (MySQL, Oracle),
   an in-memory SQLite test database, a `TEST: {"MIRROR": ...}` alias or two
   aliases on one database fall back to pytest-django's own per-worker setup,
-  with a warning naming the reason.
+  with a warning naming the reason. The corpus suites only test in-memory
+  SQLite, so they don't cover this path
+  ([what pytest-django's evidence covers](../reference/corpus-plugins.md#what-pytest-djangos-evidence-covers)).
 - **A crash mid-migrate leaves no template.** It is built under
   `<template>_building` and renamed only once `migrate` succeeds.
 
