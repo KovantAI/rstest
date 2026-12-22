@@ -876,6 +876,47 @@ def gate_pytest_base_url(g, args, binary):
     check("base-url: fixture delivered to every worker", "1 passed" in r.stdout, r.stdout[-300:])
 
 
+def gate_pytest_env(g, args, binary):
+    print("== pytest-env (ini env applied per worker) ==")
+    # Its pytest_load_initial_conftests hook must run in every worker session,
+    # so the ini-set var is visible on whichever worker runs the test.
+    ge = _plugin_gate(binary, args, "-env", ["pytest-env"])
+    ge.write("pe/pytest.ini", "[pytest]\nenv =\n    PYTEST_ENV_MARKER=hello123\n")
+    ge.write(
+        "pe/test_env.py",
+        "import os\n"
+        "def test_a():\n    assert os.environ.get('PYTEST_ENV_MARKER') == 'hello123'\n"
+        "def test_b():\n    assert os.environ.get('PYTEST_ENV_MARKER') == 'hello123'\n",
+    )
+    r = ge.run(".", "-n", "2", cwd=ge.tmp / "pe")
+    check("env: ini env set on every worker", "2 passed" in r.stdout, r.stdout[-300:])
+
+
+def gate_pytest_repeat(g, args, binary):
+    print("== pytest-repeat (copies distribute, none lost or doubled) ==")
+    # @mark.repeat(3) wins over --count 2 for test_a; test_b gets 2 copies.
+    # Each copy records its nodeid, so a drop or a double run shows up.
+    gr = _plugin_gate(binary, args, "-repeat", ["pytest-repeat"])
+    seen = gr.tmp / "rp-seen"
+    seen.mkdir(exist_ok=True)
+    gr.write(
+        "rp/test_rp.py",
+        "import os, uuid, pytest\n"
+        "def _rec(request):\n"
+        "    d = os.environ['RP_SEEN']\n"
+        "    with open(os.path.join(d, uuid.uuid4().hex), 'w') as f:\n"
+        "        f.write(request.node.nodeid)\n"
+        "@pytest.mark.repeat(3)\n"
+        "def test_a(request):\n    _rec(request)\n"
+        "def test_b(request):\n    _rec(request)\n",
+    )
+    r = gr.run("rp", "-n", "2", "--count", "2", env_extra={"RP_SEEN": str(seen)})
+    ids = sorted(p.read_text().split("::")[-1] for p in seen.iterdir())
+    want = ["test_a[1-3]", "test_a[2-3]", "test_a[3-3]", "test_b[1-2]", "test_b[2-2]"]
+    check("repeat: 5 copies pass under pool", "5 passed" in r.stdout, r.stdout[-300:])
+    check("repeat: each copy ran exactly once", ids == want, f"{ids}")
+
+
 def gate_pytest_httpx(g, args, binary):
     print("== pytest-httpx (per-test httpx mock) ==")
     # httpx_mock is function-scoped; each test's mocked transport must be isolated
