@@ -36,6 +36,13 @@ pub(crate) enum Command {
     /// per-test parity against pytest, ready to paste. Costs all of those runs.
     Evaluate,
 
+    /// Plugin compatibility row, run inside a pytest plugin's repo: run the
+    /// plugin's own test suite under pytest, under rstest in a real pool and,
+    /// when the pool differs, at -n 0, then print one row in the top-100
+    /// compatibility table format. Exits 0 when it works as-is, 1 for any other
+    /// verdict, 2 with no verdict. `--plugin-check-json` writes the result.
+    PluginCheck,
+
     /// Parallel-readiness preflight: collect twice and report tests with
     /// unstable ids, then run in parallel and classify any parallel-only failure
     /// (polluter bisected). Exits non-zero on any such finding. Combine with
@@ -342,6 +349,11 @@ pub struct Cli {
     /// gating. Used with the `audit` subcommand.
     #[arg(long, global = true)]
     pub(crate) audit_json: Option<PathBuf>,
+
+    /// Write the `plugin-check` result (verdict, legs, table row) as JSON for
+    /// CI. Used with the `plugin-check` subcommand.
+    #[arg(long, global = true)]
+    pub(crate) plugin_check_json: Option<PathBuf>,
 
     /// How many times `audit` repeats the parallel run; a parallel flake is
     /// probabilistic, so more repeats catch more of them. [default: 1]

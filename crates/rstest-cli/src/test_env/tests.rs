@@ -91,3 +91,32 @@ fn var_guard_restores_on_panic() {
     let _held = lock();
     assert!(std::env::var_os(key).is_none());
 }
+
+/// Test code must plant executables through `write_executable`: a
+/// `fs::write` + `set_permissions(0o7..)` stand-in races sibling spawns into
+/// ETXTBSY on Linux (plugin_check's fake python failed CI this way).
+#[test]
+fn test_code_plants_executables_only_through_write_executable() {
+    fn walk(dir: &Path, bad: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, bad);
+                continue;
+            }
+            let is_test = p.file_name().is_some_and(|n| n == "tests.rs")
+                || p.components().any(|c| c.as_os_str() == "tests");
+            if is_test
+                && !p.ends_with("test_env/tests.rs")
+                && std::fs::read_to_string(&p)
+                    .unwrap()
+                    .contains("from_mode(0o7")
+            {
+                bad.push(p.display().to_string());
+            }
+        }
+    }
+    let mut bad = Vec::new();
+    walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut bad);
+    assert!(bad.is_empty(), "use test_env::write_executable in: {bad:?}");
+}

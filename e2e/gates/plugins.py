@@ -27,6 +27,7 @@ from _harness import (
     make_venv,
     read_hook_log,
     venv_bin,
+    write_file,
 )
 
 
@@ -595,6 +596,96 @@ def gate_pytest_pin_warning(g, args, binary):
             r.stderr.count(needle) == 1 and "vendored pytest 9.2.0" in r.stderr,
             r.stderr[-400:],
         )
+
+
+_TOYPLUG_PYPROJECT = """[project]
+name = "pytest-toyplug"
+version = "0.1"
+
+[project.entry-points.pytest11]
+toyplug = "pytest_toyplug"
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+"""
+
+# The toy plugin's own suite: its fixture directly, and through pytester both
+# inline (a nested session in the worker) and as a subprocess.
+_TOYPLUG_TESTS = {
+    "pytest_toyplug/__init__.py": (
+        "import pytest\n@pytest.fixture\ndef toy_value():\n    return 42\n"
+    ),
+    "tests/conftest.py": 'pytest_plugins = ["pytester"]\n',
+    "tests/test_fixture.py": "".join(
+        f"def test_fixture_{i}(toy_value):\n    assert toy_value == 42\n" for i in range(6)
+    ),
+    "tests/test_pytester.py": (
+        "INNER = 'def test_a(toy_value):\\n    assert toy_value == 42\\n'\n"
+        "def test_inline(pytester):\n"
+        "    pytester.makepyfile(INNER)\n"
+        "    pytester.runpytest().assert_outcomes(passed=1)\n"
+        "def test_subprocess(pytester):\n"
+        "    pytester.makepyfile(INNER)\n"
+        "    pytester.runpytest_subprocess().assert_outcomes(passed=1)\n"
+    ),
+}
+
+
+def _toyplug_repo(root, extra=None):
+    """A checkout of the toy plugin's repo at `root` (pyproject, package, tests)."""
+    write_file(root / "pyproject.toml", _TOYPLUG_PYPROJECT)
+    for rel, text in {**_TOYPLUG_TESTS, **(extra or {})}.items():
+        write_file(root / rel, text)
+    return root
+
+
+def gate_plugin_check(g, args, binary):
+    print("== plugin-check (a plugin's own suite as a compatibility row) ==")
+    clean = _toyplug_repo(Path(args.venv + "-toyplug-src").resolve())
+    gp = _plugin_gate(binary, args, "-toyplug", [str(clean)])
+    out = gp.tmp / "plugin-check.json"
+    r = gp.run("plugin-check", "--plugin-check-json", str(out), cwd=str(clean), timeout=300)
+    doc = json.loads(out.read_text()) if out.exists() else {}
+    check(
+        "plugin-check: clean plugin exits 0 with a Works row",
+        r.returncode == 0 and "| \u2013 | pytest-toyplug | \u2013 | ✅ Works | V |" in r.stdout,
+        f"exit {r.returncode}: {r.stdout[-400:]} {r.stderr[-600:]}",
+    )
+    check(
+        "plugin-check: JSON verdict, entry point and both legs",
+        doc.get("verdict") == "works"
+        and doc.get("plugin", {}).get("entry_points") == ["toyplug = pytest_toyplug"]
+        and [leg["label"] for leg in doc.get("legs", [])] == ["pytest", "rstest"]
+        and all(leg["tests"] == 8 for leg in doc["legs"]),
+        json.dumps(doc)[:600],
+    )
+    # One test that only holds outside a worker: differs in the pool, identical
+    # at -n 0 (a standalone -n 0 run sets no PYTEST_XDIST_WORKER).
+    serial = _toyplug_repo(
+        gp.tmp / "toyplug-serial",
+        {
+            "tests/test_env.py": (
+                "import os\n"
+                "def test_no_worker():\n"
+                "    assert 'PYTEST_XDIST_WORKER' not in os.environ\n"
+            )
+        },
+    )
+    r = gp.run("plugin-check", "--plugin-check-json", str(out), cwd=str(serial), timeout=300)
+    doc = json.loads(out.read_text()) if out.exists() else {}
+    check(
+        "plugin-check: worker-only difference exits 1 with a -n 0 row",
+        r.returncode == 1 and "| 🔶 `-n 0` | V |" in r.stdout,
+        f"exit {r.returncode}: {r.stdout[-400:]} {r.stderr[-600:]}",
+    )
+    check(
+        "plugin-check: JSON verdict n0 with the -n 0 leg identical",
+        doc.get("verdict") == "n0"
+        and [(leg["label"], leg.get("differ")) for leg in doc.get("legs", [])]
+        == [("pytest", None), ("rstest", 1), ("rstest -n 0", 0)],
+        json.dumps(doc)[:600],
+    )
 
 
 def gate_pytest_memray_limit_memory(g, args, binary):

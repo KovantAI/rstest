@@ -69,10 +69,32 @@ fn rstest_leg_turns_on_the_dead_master_scan() {
     let cmd = rstest_leg(
         std::path::Path::new("rstest"),
         std::path::Path::new("python3"),
+        "auto",
         &["tests/".to_string()],
         std::path::Path::new("r.json"),
     );
     assert!(cmd.get_args().any(|a| a == "--warn-on-dead-master-path"));
+}
+
+#[test]
+fn rstest_leg_passes_the_worker_count_through() {
+    let n_of = |n: &str| {
+        let cmd = rstest_leg(
+            std::path::Path::new("rstest"),
+            std::path::Path::new("python3"),
+            n,
+            &[],
+            std::path::Path::new("r.json"),
+        );
+        let args: Vec<_> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let i = args.iter().position(|a| a == "-n").expect("-n present");
+        args[i + 1].clone()
+    };
+    assert_eq!(n_of("auto"), "auto");
+    assert_eq!(n_of("3"), "3");
 }
 
 #[test]

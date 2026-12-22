@@ -7,6 +7,13 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **`rstest plugin-check`: a compatibility row from a plugin's own suite.**
+  Run inside a pytest plugin's repo, it runs the plugin's test suite under
+  pytest, under rstest in a pool and, when the pool differs, at `-n 0`, then
+  prints one row in the top-100 table format: ✅ Works, ⚠️ Caveat, 🔶 `-n 0`
+  or ❓ Differs serially. `--plugin-check-json` writes it for CI. Exit `0`
+  for Works, `1` otherwise, `2` with no verdict. See
+  [`plugin-check`](docs/reference/cli-commands.md#plugin-check).
 - **`--python 3.10,3.12,3.13t` runs a Python version matrix in one
   invocation.** Each interpreter runs the suite at the same time, sharing
   one `-n` budget, with its own cache dir (`.rstest_cache/matrix/<label>`).

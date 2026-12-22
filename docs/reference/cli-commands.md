@@ -10,7 +10,7 @@ or a pytest option's value (`rstest -k foo try`) is a usage error that says
 to put the subcommand first, unless a file or directory of that name exists. `try`,
 `migrate-check`, `audit`, `bisect` and `replay` (and `xdist-removal-check`
 with `--xdist-trial`) do run pytest sessions, but as their
-own analysis, not as a normal test run; so does `evaluate`. The flags that only apply to a
+own analysis, not as a normal test run; so do `evaluate` and `plugin-check`. The flags that only apply to a
 subcommand are documented with it; everything else is on
 [CLI flags](cli.md).
 
@@ -22,12 +22,12 @@ After a subcommand, rstest accepts only that subcommand's own flags plus a
 small shared set: `--python`, `--cache-remote`, `--cache-compact-threshold`
 and the subcommands' JSON and tuning flags (`--migrate-check-json`,
 `--migrate-allow`, `--xdist-removal-json`, `--xdist-trial`, `--audit-json`,
-`--audit-repeat`, `--bisect-json`). Any other run flag there, such as `-n` or
+`--audit-repeat`, `--bisect-json`, `--plugin-check-json`). Any other run flag there, such as `-n` or
 `--cache-push`, is a usage error (exit `2`): `rstest try --doctor` prints
 `unexpected argument '--doctor' found`. `rstest <COMMAND> --help` lists
 what each one accepts.
 
-- **Adoption and parallel safety:** [`try`](#try), [`evaluate`](#evaluate), [`migrate-check`](#migrate-check), [`xdist-removal-check`](#xdist-removal-check), [`audit`](#audit), [`bisect <nodeid>`](#bisect-nodeid), [`replay`](#replay)
+- **Adoption and parallel safety:** [`try`](#try), [`evaluate`](#evaluate), [`plugin-check`](#plugin-check), [`migrate-check`](#migrate-check), [`xdist-removal-check`](#xdist-removal-check), [`audit`](#audit), [`bisect <nodeid>`](#bisect-nodeid), [`replay`](#replay)
 - **CI and the shared cache:** [`shard-verify`](#shard-verify), [`cache-compact`](#cache-compact)
 - **Inspection and integrity:** [`explain`](#explain), [`flaky`](#flaky), [`report`](#report), [`since-green`](#since-green), [`verify-vendor`](#verify-vendor)
 - **Agent skills:** [`install-skills`](#install-skills), [`mcp`](#mcp)
@@ -153,6 +153,74 @@ Exit `0` when both rstest legs match pytest, `1` when either differs (then
 run `migrate-check`), `2` when pytest couldn't run or had nothing to compare,
 or an rstest leg produced no comparable run (the row says why). The xdist row
 is reported but never sets the exit code.
+
+### `plugin-check`
+
+For plugin authors: run inside your plugin's repo to get its row in the
+[top-100 compatibility table](top-100-plugins.md), from your plugin's own
+test suite. It runs the suite up to three ways:
+
+1. pytest, serial: the baseline.
+2. rstest in a real pool of at least 2 workers.
+3. rstest `-n 0`, only when the pool run differs from pytest.
+
+```console
+$ rstest plugin-check
+rstest plugin-check: 1/3 pytest…
+rstest plugin-check: 2/3 rstest -n 14…
+rstest plugin-check: 3/3 rstest -n 0 skipped (pool identical to pytest)
+| # | Plugin | ~Downloads | Verdict | V | Note |
+|---|---|---|---|---|---|
+| – | pytest-toyplug | – | ✅ Works | V | Own suite: 8 tests identical to pytest at -n 14 (rstest 0.15.0, Python 3.14.6, pytest 9.2.0). |
+```
+
+The verdict:
+
+| Pool vs pytest | `-n 0` vs pytest | Verdict |
+|---|---|---|
+| identical | not run | ✅ Works |
+| identical, but the plugin has code that runs only on an xdist controller | not run | ⚠️ Caveat |
+| differs | identical | 🔶 `-n 0` |
+| differs | differs | ❓ Differs serially |
+
+The controller check is the
+[`--warn-on-dead-master-path`](cli.md#-warn-on-dead-master-path) scan; only
+a warning that names your plugin counts. ❓ Differs serially means a pytest
+version difference or an rstest bug, so please file an issue. 🟦 Native and
+➖ N/A are judgment calls `plugin-check` never makes.
+
+The plugin's name is `[project].name` from `./pyproject.toml`, else the
+directory name. Install the plugin in the interpreter rstest uses
+(`pip install -e .`) so workers load its `pytest11` entry point; without one
+rstest says so, and workers see the plugin only through your conftest or
+pytester. With `PYTEST_DISABLE_PLUGIN_AUTOLOAD` set, neither pytest nor the
+workers auto-load that entry point, so the plugin is tested only where the
+suite loads it itself (`-p`, `pytest_plugins`); rstest prints a note. Tests that use `pytester` work in both modes: `runpytest()` runs a
+nested session inside the worker (with rstest's vendored pytest),
+`runpytest_subprocess()` runs the interpreter's own pytest, and both inherit
+`PYTEST_XDIST_WORKER`, as under xdist.
+
+Parity uses the same rules as `try`: `-x`/`--maxfail` lifted, rstest reruns
+off. Arguments after `plugin-check` go to every leg. A pytest baseline that
+was already red is still compared, with a note. Progress and notes go to
+stderr and the table to stdout.
+
+Known limit: a terminal plugin (pytest-sugar, pytest-instafail) usually
+tests its output through pytester, which works, so it can get ✅ Works even
+though its painting is dropped at `-n ≥ 2`.
+
+Exit `0` for ✅ Works, `1` for any other verdict, `2` with no verdict (a run
+that didn't collect cleanly or ran no tests).
+
+#### `--plugin-check-json <path>`
+
+Write the result as a versioned JSON document (schema `1`):
+`{meta, plugin: {name, version, entry_points[]}, verdict, legs[], dead_master[], row}`.
+`verdict` is `works`, `caveat`, `n0` or `differs-serially`; each leg is
+`{label, n, tests, wall, differ}` (`differ` absent for the baseline). With no
+verdict the file is removed, so a CI gate never reads a stale result.
+Field reference: [Plugin-check JSON](output-schemas.md#plugin-check).
+Only read by the `plugin-check` subcommand; on its own it is ignored.
 
 ### `migrate-check`
 

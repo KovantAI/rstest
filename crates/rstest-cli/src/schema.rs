@@ -81,6 +81,12 @@ fn outputs() -> Vec<Output> {
             schema: schema_of::<crate::migrate::audit::AuditDoc>(),
         },
         Output {
+            name: "plugin-check",
+            title: "Plugin-check",
+            source: "`plugin-check --plugin-check-json`",
+            schema: schema_of::<crate::migrate::plugin_check::PluginCheckDoc>(),
+        },
+        Output {
             name: "bisect",
             title: "Bisect",
             source: "`bisect --bisect-json`",
