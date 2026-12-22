@@ -13,6 +13,7 @@ pub(crate) mod check;
 mod classify;
 mod evaluate;
 mod try_cmd;
+mod xdist_fix;
 pub(crate) mod xdist_removal;
 mod xdist_scan;
 

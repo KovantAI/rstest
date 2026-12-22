@@ -154,3 +154,78 @@ fn internal_error_exits_2_and_drops_a_stale_report() {
     assert_eq!(code, 2, "{out}");
     assert!(!stale, "a stale ready report must not survive a failed run");
 }
+
+#[test]
+fn fix_rewrites_the_config_and_the_trial_passes() {
+    let Some(py) = python() else { return };
+    let dir = fresh_dir("fix");
+    std::fs::write(
+        dir.join("pytest.ini"),
+        "[pytest]\n# ours\naddopts = -q -n 2 --dist loadfile -p xdist\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("test_a.py"), "def test_a():\n    pass\n").unwrap();
+    let json = dir.join("out.json");
+    // PYTEST_ADDOPTS is reported, never rewritten.
+    let out = Command::new(env!("CARGO_BIN_EXE_rstest"))
+        .args(["xdist-removal-check", "--python"])
+        .arg(&py)
+        .args(["--fix", "--xdist-trial", "--xdist-removal-json"])
+        .arg(&json)
+        .current_dir(&dir)
+        .env("PYTEST_ADDOPTS", "--maxprocesses 2")
+        .output()
+        .expect("run rstest");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ini = std::fs::read_to_string(dir.join("pytest.ini")).unwrap();
+    let pyproject = std::fs::read_to_string(dir.join("pyproject.toml")).unwrap_or_default();
+    let doc: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&json).unwrap()).unwrap();
+    // Without PYTEST_ADDOPTS: the fixed project is ready, and the trial ran.
+    let (code, again) = run(&py, &dir, &["--fix", "--xdist-trial"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "PYTEST_ADDOPTS still blocks: {text}"
+    );
+    assert!(
+        text.contains("[BLOCKS] PYTEST_ADDOPTS: --maxprocesses 2"),
+        "{text}"
+    );
+    assert_eq!(ini, "[pytest]\n# ours\naddopts = -q\n");
+    assert_eq!(
+        pyproject,
+        "[tool.rstest]\nnumprocesses = 2\ndist = \"loadfile\"\n"
+    );
+    let fixed: Vec<bool> = doc["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["blocking"] == true)
+        .map(|f| f["fixed"].as_bool().unwrap())
+        .collect();
+    assert_eq!(fixed, [true, true, true, false], "{doc}");
+    assert_eq!(code, 0, "{again}");
+    assert!(again.contains("--fix: nothing to change"), "{again}");
+    assert!(again.contains("TRIAL: 1 test(s) ran"), "{again}");
+    assert!(again.contains("==> ready"), "{again}");
+}
+
+#[test]
+fn migrate_check_fix_points_at_xdist_removal_check() {
+    let dir = fresh_dir("mcfix");
+    let out = Command::new(env!("CARGO_BIN_EXE_rstest"))
+        .args(["migrate-check", "--fix"])
+        .current_dir(&dir)
+        .output()
+        .expect("run rstest");
+    let _ = std::fs::remove_dir_all(&dir);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.contains("xdist-removal-check --fix"), "{err}");
+}
