@@ -1375,6 +1375,12 @@ pub(super) fn finalize_output(
         });
         sink.emit_event(envelope);
     }
+    // Machine-readable stdout has no room for plugins' summary sections.
+    if !passthrough && matches!(mode, progress::Mode::Json | progress::Mode::Tap) {
+        for text in &outcome.run.terminal_summaries {
+            let _ = writeln!(sink.err(), "{text}");
+        }
+    }
     if !passthrough && mode == progress::Mode::Json {
         // Pure NDJSON: close the stream with a session-finish envelope
         // (counts + duration + exit status). No human summary/failures.
@@ -1420,6 +1426,11 @@ pub(super) fn finalize_output(
         print_warnings_summary(sink.out(), &outcome.warnings, &palette);
         if let Some((dn, dmin)) = durations {
             outcome.run.print_durations(dn, dmin, very_verbose, sink);
+        }
+        // Plugins' own summary sections, where pytest prints them: after its
+        // built-in sections, before the short test summary.
+        for text in &outcome.run.terminal_summaries {
+            sink.out_line(text);
         }
         // One line per shared cause, above pytest's short test summary.
         outcome.run.print_failure_groups(sink);

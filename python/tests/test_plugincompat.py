@@ -1,7 +1,6 @@
 """Unit tests for third-party-plugin neutralization helpers."""
 
 import zlib
-from typing import Any
 
 from rstest_worker._internal import plugincompat
 from rstest_worker._internal.plugincompat import (
@@ -458,9 +457,6 @@ def _fake_benchmark_module(monkeypatch):
         def handle_saving(self):
             self.saved = True
 
-        def display(self, tr):
-            tr.shown = tr._tw
-
     mod = types.ModuleType("pytest_benchmark.session")
     setattr(mod, "BenchmarkSession", BenchmarkSession)  # noqa: B010
     monkeypatch.setitem(sys.modules, "pytest_benchmark.session", mod)
@@ -468,9 +464,6 @@ def _fake_benchmark_module(monkeypatch):
 
 
 class _BenchConfig:
-    option: Any
-    get_terminal_writer: Any
-
     def __init__(self, **opts):
         self._opts = opts
 
@@ -499,15 +492,10 @@ def test_patch_pytest_benchmark_keeps_auto_disable_without_measuring_flag(monkey
     assert cls(_BenchConfig(benchmark_json="j", benchmark_skip=True)).disabled is True
 
 
-def test_patch_pytest_benchmark_quiet_save_and_table_to_stderr(monkeypatch):
-    import sys
-    from types import SimpleNamespace
-
+def test_patch_pytest_benchmark_quiet_save(monkeypatch):
     cls = _fake_benchmark_module(monkeypatch)
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
     config = _BenchConfig(benchmark_json="j")
-    config.option = SimpleNamespace(color="no", code_highlight="no")
-    config.get_terminal_writer = None
     plugincompat._patch_pytest_benchmark(config)
     bs = cls(config)
     bs.handle_saving()
@@ -515,11 +503,6 @@ def test_patch_pytest_benchmark_quiet_save_and_table_to_stderr(monkeypatch):
     bs.benchmarks = ["x"]
     bs.handle_saving()
     assert bs.saved is True
-    bs.groups = ["g"]
-    tr = SimpleNamespace(_tw="stdout-writer")
-    bs.display(tr)
-    assert tr.shown._file is sys.stderr
-    assert tr._tw == "stdout-writer"
 
 
 def test_pytestrail_workers_use_the_controllers_run(monkeypatch):
@@ -560,3 +543,198 @@ def test_pytestrail_workers_use_the_controllers_run(monkeypatch):
     cfg = Config()
     cfg.close()
     assert (cfg.test_run, calls) == (101, [])
+
+
+def test_adopt_pytestrail_run_noop_without_controllers_key():
+    import types
+
+    plugincompat._adopt_pytestrail_run(types.SimpleNamespace(workerinput={}))
+    plugincompat._adopt_pytestrail_run(types.SimpleNamespace())
+
+
+def test_benchmark_measuring_false_when_disabled_or_skipped():
+    off = _BenchConfig(benchmark_json="j", benchmark_disable=True)
+    assert plugincompat._benchmark_measuring(off) is False
+    on = _BenchConfig(benchmark_json="j", benchmark_disable=True, benchmark_enable=True)
+    assert plugincompat._benchmark_measuring(on)
+    assert (
+        plugincompat._benchmark_measuring(_BenchConfig(benchmark_json="j", benchmark_skip=True))
+        is False
+    )
+    assert plugincompat._benchmark_measuring(
+        _BenchConfig(benchmark_json="j", benchmark_skip=True, benchmark_only=True)
+    )
+
+
+# --- terminal-summary forwarding (worker stdout is /dev/null) ---
+
+
+def test_stdout_is_null_true_when_fd1_is_devnull(monkeypatch):
+    import os
+
+    monkeypatch.setattr(os, "fstat", lambda fd: os.stat(os.devnull))
+    assert plugincompat.stdout_is_null() is True
+
+
+def test_stdout_is_null_false_for_a_real_stdout(monkeypatch, tmp_path):
+    import os
+
+    monkeypatch.setattr(os, "fstat", lambda fd: os.stat(tmp_path))
+    assert plugincompat.stdout_is_null() is False
+
+
+def test_stdout_is_null_false_when_stat_fails(monkeypatch):
+    import os
+
+    real_stat = os.stat
+
+    def stat(path, *a, **kw):
+        if path == os.devnull:
+            raise OSError
+        return real_stat(path, *a, **kw)
+
+    monkeypatch.setattr(os, "stat", stat)
+    assert plugincompat.stdout_is_null() is False
+
+
+def test_captured_stdout_sends_trimmed_text():
+    sent = []
+    with plugincompat.captured_stdout(sent.append):
+        print("\ntable\n")
+    assert sent == ["table"]
+
+
+def test_captured_stdout_sends_nothing_for_blank_output():
+    sent = []
+    with plugincompat.captured_stdout(sent.append):
+        print("   ")
+    assert sent == []
+
+
+def test_captured_stdout_sends_even_when_block_raises():
+    import pytest
+
+    sent = []
+    with pytest.raises(RuntimeError), plugincompat.captured_stdout(sent.append):
+        print("partial")
+        raise RuntimeError
+    assert sent == ["partial"]
+
+
+class _SummaryPlugin:
+    """Third-party pytest_terminal_summary impl: writes via the reporter's
+    TerminalWriter and via plain print()."""
+
+    def pytest_terminal_summary(self, terminalreporter):
+        terminalreporter._tw.line("tw-line")
+        print("printed")
+
+
+def _summary_config(monkeypatch, *plugins, terminalreporter=True):
+    import types
+
+    from _pytest.config import PytestPluginManager
+
+    pm = PytestPluginManager()
+    tr = types.SimpleNamespace(_tw="real-tw") if terminalreporter else None
+    if tr is not None:
+        pm.register(tr, name="terminalreporter")
+    for p in plugins:
+        pm.register(p)
+    config = types.SimpleNamespace(
+        hook=pm.hook,
+        pluginmanager=pm,
+        option=types.SimpleNamespace(color="no", code_highlight="no"),
+    )
+    monkeypatch.setattr(plugincompat, "stdout_is_null", lambda: True)
+    return config, tr
+
+
+def test_forward_terminal_summaries_sends_plugin_output(monkeypatch):
+    config, tr = _summary_config(monkeypatch, _SummaryPlugin())
+    sent = []
+    plugincompat.forward_terminal_summaries(config, sent.append)
+    config.hook.pytest_terminal_summary(terminalreporter=tr, exitstatus=0, config=config)
+    assert sent == ["tw-line\nprinted"]
+    assert tr._tw == "real-tw"  # restored
+
+
+def test_forward_terminal_summaries_restores_writer_when_impl_raises(monkeypatch):
+    import pytest
+
+    class Bad:
+        def pytest_terminal_summary(self, terminalreporter):
+            terminalreporter._tw.line("before")
+            raise ValueError
+
+    config, tr = _summary_config(monkeypatch, Bad())
+    sent = []
+    plugincompat.forward_terminal_summaries(config, sent.append)
+    with pytest.raises(ValueError):
+        config.hook.pytest_terminal_summary(terminalreporter=tr, exitstatus=0, config=config)
+    assert sent == ["before"]
+    assert tr._tw == "real-tw"
+
+
+def test_forward_terminal_summaries_without_terminalreporter(monkeypatch):
+    class P:
+        def pytest_sessionfinish(self, session):
+            print("codspeed table")
+
+    config, _ = _summary_config(monkeypatch, P(), terminalreporter=False)
+    sent = []
+    plugincompat.forward_terminal_summaries(config, sent.append, "pytest_sessionfinish")
+    config.hook.pytest_sessionfinish(session=None, exitstatus=0)
+    assert sent == ["codspeed table"]
+
+
+def test_forward_terminal_summaries_is_idempotent(monkeypatch):
+    config, tr = _summary_config(monkeypatch, _SummaryPlugin())
+    sent = []
+    plugincompat.forward_terminal_summaries(config, sent.append)
+    plugincompat.forward_terminal_summaries(config, sent.append)
+    config.hook.pytest_terminal_summary(terminalreporter=tr, exitstatus=0, config=config)
+    assert sent == ["tw-line\nprinted"]
+
+
+def test_forward_terminal_summaries_skips_wrappers_and_owned_modules(monkeypatch):
+    import pluggy
+
+    hookimpl = pluggy.HookimplMarker("pytest")
+
+    class Wrapper:
+        @hookimpl(wrapper=True)
+        def pytest_terminal_summary(self, terminalreporter):
+            return (yield)
+
+    class OldWrapper:
+        @hookimpl(hookwrapper=True)
+        def pytest_terminal_summary(self, terminalreporter):
+            yield
+
+    class Own:
+        def pytest_terminal_summary(self, terminalreporter):
+            print("pytest's own")
+
+    Own.pytest_terminal_summary.__module__ = "_pytest.terminal"
+
+    class Replayed:
+        def pytest_terminal_summary(self, terminalreporter):
+            print("html")
+
+    Replayed.pytest_terminal_summary.__module__ = "pytest_html.plugin"
+
+    plugins = (Wrapper(), OldWrapper(), Own(), Replayed())
+    config, _ = _summary_config(monkeypatch, *plugins)
+    before = [i.function for i in config.hook.pytest_terminal_summary.get_hookimpls()]
+    plugincompat.forward_terminal_summaries(config, lambda s: None)
+    after = [i.function for i in config.hook.pytest_terminal_summary.get_hookimpls()]
+    assert after == before
+
+
+def test_forward_terminal_summaries_noop_when_stdout_is_real(monkeypatch):
+    config, _ = _summary_config(monkeypatch, _SummaryPlugin())
+    monkeypatch.setattr(plugincompat, "stdout_is_null", lambda: False)
+    before = [i.function for i in config.hook.pytest_terminal_summary.get_hookimpls()]
+    plugincompat.forward_terminal_summaries(config, lambda s: None)
+    assert [i.function for i in config.hook.pytest_terminal_summary.get_hookimpls()] == before

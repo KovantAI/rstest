@@ -362,6 +362,7 @@ pub fn run_lazy_pool(
             | Event::ScopeCosts { .. }
             | Event::FixtureTimes { .. }
             | Event::FixtureLeaks { .. }
+            | Event::TerminalSummary { .. }
             | Event::JunitCase { .. }
             | Event::JunitSuite { .. }
             | Event::Warnings { .. }

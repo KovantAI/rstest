@@ -208,8 +208,9 @@ header line. Check each item against your suite:
   hook, so expect that ordering not to hold in the pool (inferred from the
   mechanism, not verified against a Django suite). Use `-n 0` or an affinity
   `--dist` mode where order matters.
-- [ ] *Custom `pytest_terminal_summary` output is not shown* at `-n ≥ 2`:
-  the hook runs in each worker, but rstest renders one merged terminal.
+- [ ] *Custom `pytest_terminal_summary` output comes once per worker* at
+  `-n ≥ 2`: each worker's section prints in the run's summary, so a
+  whole-suite table appears split by worker.
 - [ ] *pytest-rerunfailures is unregistered in pool workers*; rstest's own
   `--reruns` / `@pytest.mark.flaky` replace it.
 - [ ] *Shared-name flags and `addopts`*: see
