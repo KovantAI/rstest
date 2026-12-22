@@ -494,11 +494,12 @@ def gate_pytest_benchmark_pool(g, args, binary):
         "    benchmark.pedantic(lambda: time.sleep(d), rounds=3, iterations=1)\n",
     )
     store = f"--benchmark-storage={gb.tmp / 'bmc_store'}"  # own store: autosave above wrote 0001
-    # 20ms baseline, fail at +200%: a loaded macOS runner oversleeps a 1ms
-    # sleep by well over 50% (flaked the old 1ms / min:50% pair); 200ms is +900%.
+    # 20ms baseline, fail at +200%. The no-regression run sleeps 0: a loaded
+    # macOS runner oversleeps even 20ms past +200% (flaked an equal-sleep pair),
+    # so it must be strictly faster than the baseline. 200ms is +900%.
     gb.run("bmc", "-n", "2", store, "--benchmark-save=base", env_extra={"BM_SLEEP": "0.02"})
     cmp = ["bmc", "-n", "2", store, "--benchmark-compare=0001", "--benchmark-compare-fail=min:200%"]
-    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.02"})
+    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0"})
     check("benchmark: -n 2 compare-fail, no regression exits 0", r.returncode == 0, r.stdout[-300:])
     r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.2"})
     check(
