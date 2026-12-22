@@ -154,9 +154,43 @@ pytest-docker-tools fixture: `image`, `build` and `fetch`, plus any
 `container`, `network` or `volume` made with `scope="session"`. Its other
 fixtures (a `container` is function-scoped by default) stay as they are. A
 pytest-docker-tools value carries its Docker client, which does not pickle;
-each worker gets the value with its own `docker_client` in its place. You can
-combine `@docker` with fixture names. Any other `@` name is warned about and
-ignored.
+each worker gets the value with its own `docker_client` in its place.
+
+For [testcontainers](https://testcontainers-python.readthedocs.io/), list
+`@testcontainers`:
+
+```toml
+[tool.rstest]
+shared-fixtures = ["@testcontainers"]
+```
+
+`@testcontainers` shares every session fixture whose own code uses
+testcontainers: a `PostgresContainer`, a `DockerContainer`, your subclass of
+one, or a helper such as `wait_for_logs`. The container's Docker client is
+swapped for each worker's own, like `@docker`'s. The owner's Ryuk reaper stays
+connected until the last worker lets the container go. A fixture that only
+takes a container fixture as an argument is not in the set: it runs per worker
+on top of the shared container, which is where a client belongs:
+
+```python
+@pytest.fixture(scope="session")
+def pg():
+    with PostgresContainer("postgres:16") as container:
+        yield container  # shared: one container per run
+
+
+@pytest.fixture(scope="session")
+def engine(pg):
+    return create_engine(pg.get_connection_url())  # per worker
+```
+
+A set member that can't be shared stays per worker, with a warning, instead of
+failing: one whose value does not pickle (a client built in the same
+fixture), or one that returns `None` (it sets an env var or a setting, which
+only its own worker would see). To share it, split it as above.
+
+You can combine `@docker` and `@testcontainers` with fixture names. Any other
+`@` name is warned about and ignored.
 
 - **The value must pickle.** Each worker gets its own copy of the value, not
   a live object: URLs, ports, credentials and paths work, an open client
@@ -311,7 +345,8 @@ collides (`app_master` below `-n 2`). rstest exercises exactly this shape in its
 pytest-postgresql, where each worker spins up its own server on an
 OS-assigned free port.
 
-Testcontainers follows the same rule, one container per worker:
+Testcontainers follows the same rule, one container per worker (for one
+container per run, see [`@testcontainers`](#share-one-session-fixture-across-workers)):
 
 ```python
 import pytest

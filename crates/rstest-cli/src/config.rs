@@ -802,12 +802,14 @@ pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
                     .iter()
                     .filter_map(|i| i.as_str())
                     .filter(|name| {
-                        // `@docker` names a set (`rstest_worker._internal.shared`).
-                        let known = !name.starts_with('@') || *name == "@docker";
+                        // `@docker` and `@testcontainers` name sets
+                        // (`rstest_worker._internal.shared`).
+                        let known = !name.starts_with('@')
+                            || matches!(*name, "@docker" | "@testcontainers");
                         if !known {
                             check.warn(format!(
                                 "ignoring [tool.rstest] shared-fixtures entry \"{name}\" \
-                                     (the only fixture set is \"@docker\")"
+                                     (the fixture sets are \"@docker\" and \"@testcontainers\")"
                             ));
                         }
                         known
