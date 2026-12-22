@@ -73,7 +73,7 @@ fn a_plugin_phase_failure_is_a_failure_not_an_error() {
     assert_eq!((c["failed"], c["errors"]), (1, 0));
 }
 
-fn full(run: &mut Run, nodeid: &str, outcome: &str) {
+pub(super) fn full(run: &mut Run, nodeid: &str, outcome: &str) {
     run.record(None, report(nodeid, "setup", "passed"));
     run.record(None, report(nodeid, "call", outcome));
     run.record(None, report(nodeid, "teardown", "passed"));

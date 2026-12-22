@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use crate::reporting::report::ReportDoc;
+
 /// Merge per-project report-json files into one document. Test keys become
 /// ROOT-relative nodeids (as pytest would name them from the root);
 /// `meta.<meta_key>` (`projects`, or `interpreters` for a `--python` list)
@@ -24,43 +26,29 @@ pub fn merge_reports(
         } else if let Some(code) = status {
             entry.insert("exitstatus".into(), (*code).into());
         }
-        let mut part_doc: Option<serde_json::Value> = None;
-        if let Some(path) = path {
-            if let Ok(bytes) = std::fs::read(path) {
-                part_doc = serde_json::from_slice(&bytes).ok();
+        // A part that wrote no report (or one this rstest can't read) adds
+        // only its exit status.
+        let part_doc = path
+            .as_deref()
+            .and_then(|p| ReportDoc::<serde_json::Value>::read(p).ok());
+        if let Some(doc) = part_doc {
+            for (nodeid, v) in doc.tests {
+                tests.insert(format!("{rel}/{nodeid}"), v);
             }
-        }
-        if let Some(doc) = &part_doc {
-            if let Some(t) = doc.get("tests").and_then(|t| t.as_object()) {
-                for (nodeid, v) in t {
-                    tests.insert(format!("{rel}/{nodeid}"), v.clone());
-                }
+            for p in doc.collect_errors {
+                collect_errors.push(format!("{rel}/{p}").into());
             }
-            if let Some(errs) = doc.get("collect_errors").and_then(|e| e.as_array()) {
-                for e in errs {
-                    let prefixed = e
-                        .as_str()
-                        .map(|p| serde_json::Value::String(format!("{rel}/{p}")))
-                        .unwrap_or_else(|| e.clone());
-                    collect_errors.push(prefixed);
-                }
-            }
-            if let Some(reprs) = doc.get("collect_error_reprs").and_then(|e| e.as_object()) {
-                for (p, r) in reprs {
-                    collect_error_reprs.insert(format!("{rel}/{p}"), r.clone());
-                }
+            for (p, r) in doc.collect_error_reprs {
+                collect_error_reprs.insert(format!("{rel}/{p}"), r.into());
             }
             // Per-project counts ride into meta.projects; grand totals
-            // aggregate across projects.
-            if let Some(counts) = doc
-                .get("meta")
-                .and_then(|m| m.get("counts"))
-                .and_then(|c| c.as_object())
-            {
-                entry.insert("counts".into(), counts.clone().into());
-                for (k, v) in counts {
-                    *totals.entry(k.clone()).or_default() += v.as_u64().unwrap_or(0);
+            // aggregate across projects. A part with no counts (an older
+            // report) records none rather than an empty map.
+            if !doc.meta.counts.is_empty() {
+                for (k, v) in &doc.meta.counts {
+                    *totals.entry(k.clone()).or_default() += v;
                 }
+                entry.insert("counts".into(), serde_json::json!(doc.meta.counts));
             }
         }
         projects.insert(rel.clone(), entry.into());

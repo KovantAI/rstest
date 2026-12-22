@@ -33,6 +33,7 @@ use anyhow::Result;
 use regex::Regex;
 
 use crate::proto;
+use crate::reporting::report::ReportDoc;
 use crate::scheduling::worker;
 
 /// Per-test record from a run snapshot: pass/fail plus timing (for the
@@ -129,37 +130,27 @@ pub(super) enum Phase {
 /// Build the per-test [`Outcomes`] map from a run's `--report-json` document
 /// (its top-level `tests` object). `with_cpu` pulls each test's call-phase cpu
 /// time (present only under doctor instrumentation, for the wait-bound signal);
-/// pass `false` when the run carried none. Returns `None` when the document has
-/// no `tests` object.
-pub(super) fn parse_outcomes(doc: &serde_json::Value, with_cpu: bool) -> Option<Outcomes> {
-    let tests = doc.get("tests")?.as_object()?;
+/// pass `false` when the run carried none.
+pub(super) fn parse_outcomes(doc: &ReportDoc, with_cpu: bool) -> Outcomes {
     let mut out = Outcomes::new();
-    for (nodeid, entry) in tests {
+    for (nodeid, entry) in &doc.tests {
         out.insert(
             nodeid.clone(),
             Rec {
-                phase: if is_fail(entry) {
+                phase: if entry.is_fail() {
                     Phase::Fail
-                } else if is_skip(entry) {
+                } else if entry.is_skip() {
                     Phase::Skip
                 } else {
                     Phase::Pass
                 },
-                wall: entry
-                    .get("duration")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0),
-                cpu: with_cpu
-                    .then(|| entry.get("cpu").and_then(|v| v.as_f64()))
-                    .flatten(),
-                resource: entry
-                    .get("longrepr")
-                    .and_then(|v| v.as_str())
-                    .and_then(Resource::of),
+                wall: entry.duration.unwrap_or(0.0),
+                cpu: entry.cpu.filter(|_| with_cpu),
+                resource: entry.longrepr.as_deref().and_then(Resource::of),
             },
         );
     }
-    Some(out)
+    out
 }
 
 /// The tests whose failure text names a shared resource (see [`Resource`]).
@@ -167,21 +158,6 @@ pub(super) fn resources(par: &Outcomes) -> std::collections::BTreeMap<String, Re
     par.iter()
         .filter_map(|(id, r)| r.resource.map(|res| (id.clone(), res)))
         .collect()
-}
-
-pub(super) fn is_fail(entry: &serde_json::Value) -> bool {
-    ["setup", "call", "teardown"].iter().any(|p| {
-        matches!(
-            entry.get(p).and_then(|v| v.as_str()),
-            Some("failed") | Some("error")
-        )
-    })
-}
-
-fn is_skip(entry: &serde_json::Value) -> bool {
-    ["setup", "call", "teardown"]
-        .iter()
-        .any(|p| entry.get(p).and_then(|v| v.as_str()) == Some("skipped"))
 }
 
 /// The test file of a nodeid (everything before the first `::`).
@@ -263,10 +239,9 @@ pub(super) fn run_session_capture(
     cmd.status()?; // non-zero is expected when tests fail; the snapshot is truth
     let stderr = std::fs::read(&err_path).unwrap_or_default();
     let _ = std::fs::remove_file(&err_path);
-    let out = std::fs::read_to_string(&tmp)
+    let out = ReportDoc::read(&tmp)
         .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|doc| parse_outcomes(&doc, true));
+        .map(|doc| parse_outcomes(&doc, true));
     let _ = std::fs::remove_file(&tmp);
     Ok((out, String::from_utf8_lossy(&stderr).into_owned()))
 }

@@ -36,7 +36,7 @@ fn parse_outcomes_reads_the_resource_from_the_failure_text() {
         "t.py::srv": {"call": "failed", "longrepr": "E   OSError: [Errno 98] Address already in use"},
         "t.py::ok": {"call": "passed"},
     }});
-    let out = parse_outcomes(&doc, false).unwrap();
+    let out = parse_outcomes(&serde_json::from_value(doc).unwrap(), false);
     assert_eq!(out["t.py::srv"].resource, Some(Resource::Port));
     assert_eq!(out["t.py::ok"].resource, None);
     let r = resources(&out);
@@ -51,26 +51,6 @@ fn file_of_strips_at_first_colons() {
         "tests/test_x.py"
     );
     assert_eq!(file_of("tests/test_x.py"), "tests/test_x.py");
-}
-
-#[test]
-fn is_fail_matches_any_failed_or_errored_phase() {
-    use serde_json::json;
-    // Any of setup/call/teardown failing or erroring counts as a failure.
-    assert!(is_fail(&json!({ "call": "failed" })));
-    assert!(is_fail(&json!({ "setup": "error" })));
-    assert!(is_fail(&json!({ "teardown": "failed" })));
-    assert!(is_fail(
-        &json!({ "setup": "passed", "call": "error", "teardown": "passed" })
-    ));
-    // All phases passed (or skipped/absent) -> not a failure.
-    assert!(!is_fail(
-        &json!({ "setup": "passed", "call": "passed", "teardown": "passed" })
-    ));
-    assert!(!is_fail(&json!({ "call": "skipped" })));
-    assert!(!is_fail(&json!({})));
-    // A non-string phase value is ignored, not treated as a failure.
-    assert!(!is_fail(&json!({ "call": 1 })));
 }
 
 #[test]
