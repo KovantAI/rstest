@@ -1,6 +1,8 @@
 use super::super::try_cmd::TimedRun;
 use super::super::{Outcomes, Phase, Rec};
-use super::{leg, names_plugin, no_verdict, note, plugin_name, probe, row, verdict, Verdict};
+#[cfg(unix)]
+use super::probe;
+use super::{leg, names_plugin, no_verdict, note, plugin_name, row, verdict, Verdict};
 use crate::reporting::sink::Sink;
 
 #[test]
