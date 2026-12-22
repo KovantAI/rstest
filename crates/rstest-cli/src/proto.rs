@@ -335,6 +335,11 @@ pub enum Event {
     FixtureLeaks {
         leaks: Vec<FixtureLeak>,
     },
+    /// One plugin's `pytest_terminal_summary` output, sent from inside the
+    /// summary hook (worker stdout is /dev/null, so it would be lost).
+    TerminalSummary {
+        text: String,
+    },
     /// Aggregated warnings, sent at session finish.
     Warnings {
         entries: Vec<WarningEntry>,
@@ -730,6 +735,7 @@ mod property {
                 0..4
             )
             .prop_map(|leaks| Event::FixtureLeaks { leaks }),
+            small_str().prop_map(|text| Event::TerminalSummary { text }),
             prop::collection::vec(arb_warning(), 0..4)
                 .prop_map(|entries| Event::Warnings { entries }),
             arb_collection_done(),

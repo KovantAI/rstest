@@ -746,6 +746,7 @@ pub(super) fn fold_run_event(
         | proto::Event::ScopeCosts { .. }
         | proto::Event::FixtureTimes { .. }
         | proto::Event::FixtureLeaks { .. }
+        | proto::Event::TerminalSummary { .. }
         | proto::Event::JunitCase { .. }
         | proto::Event::JunitSuite { .. }
         | proto::Event::Warnings { .. }

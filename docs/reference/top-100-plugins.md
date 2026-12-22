@@ -43,7 +43,7 @@ plugin's category, not yet runtime-verified.
 | 14 | pytest-split | 21.0M | 🟦 Native | V | Group selection is deselection (honored under the pool: e2e gate); rstest sharding is native `--shard K/N`. |
 | 15 | pytest-repeat | 15.5M | ✅ Works | i | `@mark.repeat(N)` expands at collection, so the copies distribute across workers. No gate yet. |
 | 16 | pytest-json-report | 15.0M | ✅ Works | V | Report aggregator, replayed controller-side at `-n ≥ 2`: every test, a crashed one as failed, a `--reruns` attempt as a rerun (e2e gate). |
-| 17 | pytest-benchmark | 14.2M | ⚠️ Caveat | V | With a measuring flag (`--benchmark-only`, `--benchmark-json`, `--benchmark-autosave`, ...) benchmark tests run alone on one worker after the parallel phase, so the numbers are real; the table prints on stderr. Without one it stays auto-disabled (target runs once). `--benchmark-compare-fail` fails the run at any `-n`. e2e gate: JSON, autosave, `--benchmark-only` and `--benchmark-compare-fail` at `-n 2`, each benchmark after every plain test. |
+| 17 | pytest-benchmark | 14.2M | ⚠️ Caveat | V | With a measuring flag (`--benchmark-only`, `--benchmark-json`, `--benchmark-autosave`, ...) benchmark tests run alone on one worker after the parallel phase, so the numbers are real; the table prints in the run's summary. Without one it stays auto-disabled (target runs once). `--benchmark-compare-fail` fails the run at any `-n`. e2e gate: JSON, autosave, `--benchmark-only` and `--benchmark-compare-fail` at `-n 2`, each benchmark after every plain test. |
 | 18 | pytest-socket | 13.9M | ✅ Works | V | Loads under the pool in the langchain and urllib3 corpus suites at `-n auto`; `--allow-hosts` fails a hidden call on every worker, alongside `--doctor` (e2e `pytest-socket` gate); `--disable-socket` is not exercised. The recommended way to fail the calls doctor's NETWORK ACCESS lists. |
 | 19 | syrupy | 13.4M | ✅ Works | V | Snapshot asserts are per-test; `--snapshot-update` runs in one process automatically (no same-file write races). Corpus: langchain (`libs/core`) + langgraph snapshot asserts at `-n auto`. |
 | 20 | pytest-unordered | 11.0M | ➖ N/A | V | Assertion helper; works under the pool (e2e gate). |
@@ -70,8 +70,8 @@ plugin's category, not yet runtime-verified.
 | 41 | pytest-github-actions-annotate-failures | 3.7M | 🟦 Native | V | Coexists under the pool; rstest emits GitHub `::error` annotations natively via `--output github` (e2e gate). |
 | 42 | pytest-bdd | 3.6M | ✅ Works | V | Generates items from `.feature` at collection; scenario runs under the pool (e2e gate). |
 | 43 | pytest-durations | 3.5M | 🔶 `-n 0` / 🟦 | V | Duration summary is terminal-owned; coexists under the pool (e2e gate, without the plugin's own flag). rstest has `--durations` and `--doctor`. |
-| 44 | pytest-memray | 2.9M | 🔶 `-n 0` | V | `@limit_memory` is enforced per worker process: same pass/fail under the pool as at `-n 0` (e2e gate). Only the memory *summary* is terminal-owned; read it at `-n 0`. |
-| 45 | pytest-codspeed | 2.9M | 🔶 `-n 0` | V | The `benchmark` fixture + `@mark.benchmark` coexist under the pool and `--codspeed` measurement completes at any `-n` (e2e gate), but its results table is printed only at `-n 0`; measure at `-n 0` for stable numbers. |
+| 44 | pytest-memray | 2.9M | ⚠️ Caveat | V | `@limit_memory` is enforced per worker process: same pass/fail under the pool as at `-n 0` (e2e gate). The `--memray` report prints in the run's summary, one per worker (e2e gate). Caveat: `--most-allocations` ranks within each worker, not across the suite. |
+| 45 | pytest-codspeed | 2.9M | ⚠️ Caveat | V | The `benchmark` fixture + `@mark.benchmark` coexist under the pool, and `--codspeed` measures at any `-n` with each worker's results table in the run's summary (e2e gate). Caveat: benchmarks share the machine with the parallel tests; measure at `-n 0` for stable numbers. |
 | 46 | pytest-random-order | 2.8M | ✅ Works | V | rstest seeds the `workerinput["random_order_seed"]` its `pytest_configure` reads unconditionally: without it the plugin KeyError'd every `-n ≥ 2` run (a dead controller path, now closed; e2e gate). All workers share the seed; global execution order still follows rstest's duration-first dispatch, so use `-n 0` or native `--shuffle` for a strict end-to-end shuffle. |
 | 47 | pytest-factoryboy | 2.8M | ✅ Works | V | Fixture generation; registered factory fixture resolves on workers (e2e gate). |
 | 48 | pytest-ordering | 2.8M | ✅ Works | V | Same as pytest-order: the `@mark.run(order=N)` tests run as one chain on one worker, in order (e2e gate). |
@@ -138,13 +138,12 @@ next verification tranche.
 
 - **✅ Works, 30:** the majority need nothing (json-ctrf, html, json-report, asyncio, mock, hypothesis, env, httpx, django, repeat, socket, syrupy, base-url, randomly, playwright, homeassistant, allure, custom-exit-code, postgresql, recording, aiohttp, dotenv, subtests, httpserver, bdd, factoryboy, snapshot, retry, random-order, dependency).
 - **🟦 Native, 6:** rstest has a first-class replacement (cov, timeout, rerunfailures, split, timeouts, github-actions-annotate).
-- **🔶 `-n 0`, 6:** terminal / benchmark / memory features want single-worker (sugar, instafail, testmon, durations, memray, codspeed).
-- **⚠️ Caveat, 3:** works with a limit (benchmark, order, ordering).
+- **🔶 `-n 0`, 4:** terminal features want single-worker (sugar, instafail, testmon, durations).
+- **⚠️ Caveat, 5:** works with a limit (benchmark, order, ordering, memray, codspeed).
 - **➖ N/A, 5:** no parallel interaction (xdist neutralized, metadata, unordered, icdiff, check).
 
-**41 of 50 run unchanged, via a native flag, or are unaffected; 3 more work
-with a caveat; the remaining 6 want `-n 0` for one terminal / benchmark /
-memory feature.** None of them crash under the pool.
+**41 of 50 run unchanged, via a native flag, or are unaffected; 5 more work
+with a caveat; the remaining 4 want `-n 0` for one terminal feature.** None of them crash under the pool.
 
 The recurring fault line: a plugin that reads xdist-**controller**-injected
 `workerinput` keys, aggregates from a single controller, or paints the terminal.

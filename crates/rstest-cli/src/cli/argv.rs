@@ -620,7 +620,7 @@ pub(crate) fn split_args(argv: impl IntoIterator<Item = String>) -> (Vec<String>
         route(argv, &mut own, &mut session);
         return (own, session);
     };
-    let rest = argv.split_off(at + 1);
+    let mut rest = argv.split_off(at + 1);
     let sub = argv.pop().expect("subcommand token at `at`");
     route(argv, &mut own, &mut session);
     // `shard-verify` (report-json paths), `replay` (a run-id / `--journal`),
@@ -643,7 +643,16 @@ pub(crate) fn split_args(argv: impl IntoIterator<Item = String>) -> (Vec<String>
             | "install-skills"
             | "mcp"
     );
+    let own_fix = matches!(sub.as_str(), "xdist-removal-check" | "migrate-check");
     own.push(sub);
+    // `--fix` is the subcommand's own flag after these two, and a pytest
+    // plugin's (forwarded) everywhere else.
+    if own_fix {
+        let end = rest.iter().position(|a| a == "--").unwrap_or(rest.len());
+        if let Some(i) = rest[..end].iter().position(|a| a == "--fix") {
+            own.push(rest.remove(i));
+        }
+    }
     if consumes_all {
         own.extend(rest);
     } else {

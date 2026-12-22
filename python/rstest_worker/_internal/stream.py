@@ -29,6 +29,7 @@ from rstest_worker._internal.plugincompat import (
     _seed_pytest_mypy,
     _seed_pytest_retry,
     _warn_pytest_pins,
+    forward_terminal_summaries,
 )
 from rstest_worker._internal.subtests import failed_subtests, is_subtest_report
 from rstest_worker._internal.wire import _wire_safe
@@ -1092,11 +1093,26 @@ class StreamPlugin:
         start = self._config.invocation_params.dir
         return f"{bestrelpath(start, absolutepath(m.filename))}:{m.lineno}"
 
+    def _send_terminal_summary(self, text: str) -> None:
+        self._conn.send("terminal_summary", {"text": text})
+
+    @pytest.hookimpl(specname="pytest_sessionfinish", wrapper=True, tryfirst=True)
+    def pytest_sessionfinish_stdout(self, session):
+        # What plugins print at sessionfinish (pytest-codspeed's results table)
+        # would go to /dev/null: send it as a summary section instead. Per
+        # impl, so replayed report plugins (azurepipelines' ##vso) stay dark.
+        forward_terminal_summaries(
+            session.config, self._send_terminal_summary, "pytest_sessionfinish"
+        )
+        return (yield)
+
     def pytest_sessionfinish(self, session, exitstatus):
         # xdist masters call testnodedown as each worker finishes (sqlalchemy
         # drops its follower DB here). Caveat: a crashed worker never reaches
         # this, and rstest has no master to fire it in its place.
         self._call_node_hooks(session.config, "pytest_testnodedown", error=None)
+        # Before the terminal reporter's sessionfinish wrapper fires the summary.
+        forward_terminal_summaries(session.config, self._send_terminal_summary)
         if os.environ.get("RSTEST_WARM_RECORD"):
             from rstest_worker._internal import warm
 

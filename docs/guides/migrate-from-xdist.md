@@ -20,7 +20,7 @@ The short version, in order:
    the pytest checklist (pytest 9, `rstest try`, `migrate-check`) applies as
    is ([checklist](migrate-from-pytest.md#a-migration-checklist)).
 4. **Remove pytest-xdist** once no job needs it, after
-   `rstest xdist-removal-check --xdist-trial` prints `ready`
+   `rstest xdist-removal-check --fix --xdist-trial` prints `ready`
    ([Removing pytest-xdist](#removing-pytest-xdist)).
 
 ## Flag map
@@ -283,7 +283,7 @@ pytest-xdist CI job is left as a fallback, check that nothing still depends
 on it:
 
 ```console
-$ rstest xdist-removal-check --xdist-trial
+$ rstest xdist-removal-check --fix --xdist-trial
 ```
 
 It scans the pytest config, `PYTEST_ADDOPTS`, your conftests, tests and
@@ -296,8 +296,12 @@ xdist hook implementations not marked `optionalhook=True`,
 then runs the suite with pytest-xdist hidden (`-p no:xdist`, which drops its
 options and hook specs like an uninstall) and names any test that only passes
 with it installed, re-running each on its own so a flaky test isn't blamed on
-the uninstall. When it prints `ready`, uninstall pytest-xdist
-and drop it from your dependency lists. See
+the uninstall. `--fix` first rewrites the config findings in place: it drops
+the xdist flags from `addopts` (moving `-n` and `--dist` to `[tool.rstest]`),
+`pytest-xdist` from `required_plugins`, and xdist's ini keys, and leaves
+comments and every other key as they were. Review the edit with `git diff`.
+Source findings are yours to fix. When it prints `ready`, uninstall
+pytest-xdist and drop it from your dependency lists. See
 [`xdist-removal-check`](../reference/cli-commands.md#xdist-removal-check).
 
 ## What improves

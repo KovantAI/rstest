@@ -372,6 +372,7 @@ pub(super) fn scan_source(
         if re_import().is_match(line) && !import_guarded(&lines, idx) {
             out.push(RemovalFinding {
                 allowed: false,
+                fixed: false,
                 blocking: true,
                 fix: import_fix(line, text),
                 kind: "import".to_string(),
@@ -397,6 +398,7 @@ pub(super) fn scan_source(
             if let Some(Registration::NotFound) = registration {
                 out.push(RemovalFinding {
                     allowed: false,
+                    fixed: false,
                     blocking: false,
                     fix: "register the class only under `if config.pluginmanager.hasplugin(\"xdist\"):`, \
                           or mark the hook `@pytest.hookimpl(optionalhook=True)`"
@@ -418,6 +420,7 @@ pub(super) fn scan_source(
             );
             out.push(RemovalFinding {
                 allowed: false,
+                fixed: false,
                 blocking: true,
                 fix: if emulated {
                     "mark it `@pytest.hookimpl(optionalhook=True)`: rstest still calls it \
@@ -440,6 +443,7 @@ pub(super) fn scan_source(
         } else if re_hasplugin().is_match(line) {
             out.push(RemovalFinding {
                 allowed: false,
+                fixed: false,
                 blocking: false,
                 fix: "gate on the worker itself instead: `hasattr(config, \"workerinput\")` or \
                       `os.environ.get(\"PYTEST_XDIST_WORKER\")`, which rstest sets with or \
@@ -456,6 +460,7 @@ pub(super) fn scan_source(
             // `-p no:xdist` keeps the module importable, so only the scan sees it.
             out.push(RemovalFinding {
                 allowed: false,
+                fixed: false,
                 blocking: false,
                 fix: "drop the skip if the tests don't need xdist itself, or keep \
                       pytest-xdist installed for them"
@@ -495,6 +500,7 @@ pub(super) fn scan_plugin_source(
         if re_import().is_match(l) && indent(l) == 0 {
             out.push(RemovalFinding {
                 allowed: false,
+                fixed: false,
                 blocking: is_entry,
                 fix: format!(
                     "upgrade or drop {dist}, or keep pytest-xdist installed: it imports xdist \
@@ -518,6 +524,7 @@ pub(super) fn scan_plugin_source(
         } else if re_hasplugin().is_match(l) {
             out.push(RemovalFinding {
                 allowed: false,
+                fixed: false,
                 blocking: false,
                 fix: format!(
                     "check {dist}'s behavior without pytest-xdist (see the rstest plugin \

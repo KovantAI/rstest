@@ -91,6 +91,10 @@
           "description": "The suggested fix.",
           "type": "string"
         },
+        "fixed": {
+          "description": "Whether `--fix` rewrote the config to fix it (always `false` without\n`--fix`). A fixed finding no longer counts against `ready`.",
+          "type": "boolean"
+        },
         "kind": {
           "description": "Finding kind: `addopts_flag`, `addopts_ignored`, `required_plugin`,\n`ini_key`, `import`, `hook`, `hasplugin_gate`, `importorskip` (also a\nskip under a guarded `import xdist`), `plugin_import`, or `plugin_gate`.",
           "type": "string"
@@ -112,6 +116,7 @@
         "allowed",
         "blocking",
         "fix",
+        "fixed",
         "kind",
         "location",
         "text",
