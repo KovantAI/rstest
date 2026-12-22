@@ -13,6 +13,7 @@ fn history(runs: usize, calls: &[(&str, &[Option<f64>])]) -> History {
             commit: None,
             env: String::new(),
             fixtures: Vec::new(),
+            cost: None,
         });
     }
     for (id, times) in calls {

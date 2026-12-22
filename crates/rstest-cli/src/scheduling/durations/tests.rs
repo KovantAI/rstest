@@ -109,6 +109,7 @@ fn history_of(tests: &[(&str, &[Run1])]) -> History {
             commit: None,
             env: String::new(),
             fixtures: Vec::new(),
+            cost: None,
         });
     }
     for (id, runs) in tests {

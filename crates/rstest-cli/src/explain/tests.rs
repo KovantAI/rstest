@@ -443,6 +443,7 @@ fn run(seq: u64, commit: Option<&str>) -> RunMeta {
         commit: commit.map(String::from),
         env: String::new(),
         fixtures: Vec::new(),
+        cost: None,
     }
 }
 
