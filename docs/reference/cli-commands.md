@@ -130,7 +130,7 @@ $ cat evaluate.md
 | rstest -n auto = -n 8, cold (no cache) | 24.8s | 3.9× | identical |
 | rstest -n auto = -n 8, warm | 21.0s | 4.6× | identical |
 
-rstest 0.15.0, Python 3.12.4, pytest 9.2.0, linux x86_64, 8 CPUs.
+rstest 0.16.0, Python 3.12.4, pytest 9.2.0, linux x86_64, 8 CPUs.
 ...
 ```
 
@@ -1139,7 +1139,7 @@ needs no interpreter and runs no tests.
 $ rstest install-skills
   migrate-to-rstest: installed
   rstest-triage: installed
-rstest 0.15.0 skills in /path/to/project/.claude/skills. Claude Code picks up project and user skills live; if they don't show up, start a new session.
+rstest 0.16.0 skills in /path/to/project/.claude/skills. Claude Code picks up project and user skills live; if they don't show up, start a new session.
 The skills use rstest's MCP tools when connected: claude mcp add rstest -- rstest mcp
 ```
 
