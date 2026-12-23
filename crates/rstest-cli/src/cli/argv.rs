@@ -274,53 +274,12 @@ pub(crate) fn split_argv() -> (Vec<String>, Vec<String>) {
     split_args(argv)
 }
 
-/// Single source of truth for the rstest-owned flag surface. Every long/short
-/// flag on the `Cli` clap struct must appear in exactly one of these tables;
-/// the `every_clap_flag_is_covered_by_the_split_tables` test enforces that, so
-/// a new flag can't be silently forwarded to the pytest session.
-///
-/// `BOOL_FLAGS`: switches that consume no value.
-pub(super) const BOOL_FLAGS: &[&str] = &[
-    "--doctor",
-    "--xdist-trial",
-    "--watch",
-    "--fail-on-leak",
-    "--warn-on-dead-master-path",
-    "--instrument-workers",
-    "--reruns-only-known-flaky",
-    "--since-green",
-    "--incremental",
-    "--cache-pull",
-    "--cache-push",
-    "--require-baseline",
-    "--changed-strict",
-    "--help-json",
-    "-h",
-    "--help",
-    "-V",
-    "--version",
-];
-
-/// Run-less subcommand names (see [`super::Command`]). Recognized by [`split_args`] as
-/// the leading argv token or after options only (`rstest -q try`; see
-/// [`subcommand_index`]); everything else is split by the flag tables as
-/// usual, so `rstest try -k foo tests/` still forwards `-k foo tests/` to the
-/// session. Kept in kebab-case to match clap's derived subcommand names. A
-/// pytest path literally named after a subcommand is shadowed when leading,
-/// with a warning ([`shadowed_path`]; `rstest ./try` / `rstest -- try`
-/// disambiguates).
-pub(super) const SUBCOMMANDS: &[&str] = &[
-    "verify-vendor",
-    "try",
-    "evaluate",
-    "plugin-check",
-    "migrate-check",
-    "xdist-removal-check",
-    "audit",
-    "bisect",
-    "cache-compact",
+/// Subcommands whose every later token is a clap positional or a local flag
+/// (see [`split_args`]): their own flags never go through the tables.
+const CONSUMES_ALL: &[&str] = &[
     "shard-verify",
     "replay",
+    "bisect",
     "explain",
     "flaky",
     "since-green",
@@ -328,6 +287,55 @@ pub(super) const SUBCOMMANDS: &[&str] = &[
     "install-skills",
     "mcp",
 ];
+
+/// rstest's own flag spellings by arity, and its subcommand names, read from
+/// the clap command tree ([`super::flags_doc`]) once per process, so a new
+/// flag can't be left out and forwarded to pytest by mistake.
+#[derive(Default)]
+pub(super) struct Owned {
+    /// Switches: never take a value.
+    pub(super) switch: Vec<String>,
+    /// Optional value, `=VALUE` only (`num_args = 0..=1`).
+    pub(super) optional: Vec<String>,
+    /// A value: the next token or `=VALUE`.
+    pub(super) required: Vec<String>,
+    pub(super) subcommands: Vec<String>,
+}
+
+/// The top-level flags (globals included), plus the own flags of subcommands
+/// whose tokens [`route`] splits (`cache-compact --keep-last`). Not `--fix`:
+/// it is `migrate-check` / `xdist-removal-check`'s only, and a pytest
+/// plugin's everywhere else (see [`split_args`]).
+pub(super) fn owned() -> &'static Owned {
+    use super::flags_json::Value;
+    static OWNED: std::sync::OnceLock<Owned> = std::sync::OnceLock::new();
+    OWNED.get_or_init(|| {
+        let doc = super::flags_doc();
+        let routed = doc
+            .subcommands
+            .iter()
+            .filter(|s| !CONSUMES_ALL.contains(&s.name.as_str()))
+            .flat_map(|s| &s.flags)
+            .filter(|f| f.long.as_deref() != Some("--fix"));
+        let mut o = Owned {
+            subcommands: doc.subcommands.iter().map(|s| s.name.clone()).collect(),
+            ..Owned::default()
+        };
+        for f in doc.flags.iter().chain(routed) {
+            let list = match f.value {
+                Value::None => &mut o.switch,
+                Value::Optional => &mut o.optional,
+                Value::Required => &mut o.required,
+            };
+            for tok in [&f.long, &f.short].into_iter().flatten().chain(&f.aliases) {
+                if !list.contains(tok) {
+                    list.push(tok.clone());
+                }
+            }
+        }
+        o
+    })
+}
 
 /// The `--output` styles rstest renders. `--output` with any other value is a
 /// plugin's flag (pytest-playwright's `--output DIR`) and is forwarded to the
@@ -370,62 +378,6 @@ pub(crate) fn forwarded_output(session_args: &[String]) -> Option<&str> {
     None
 }
 
-/// Optional-value flags (`num_args = 0..=1`): a bare `--changed` consumes
-/// nothing, an attached `--changed=REV` carries its value inline. Never eats
-/// the following argv item (that item is a path / pytest flag).
-pub(super) const OPT_FLAGS: &[&str] = &[
-    "--changed",
-    "--shuffle",
-    "--debug",
-    "--auto-quarantine",
-    "--fork-pool",
-];
-
-/// Flags that take a value: either the following argv item (`--dist load`) or
-/// `=`-joined (`--dist=load`). `-n` also accepts the attached short forms
-/// `-n4` / `-n=4`, handled in `owned_without_value`.
-pub(super) const VALUE_FLAGS: &[&str] = &[
-    "-n",
-    "--numprocesses",
-    "--python",
-    "--report-json",
-    "--output",
-    "--cache-remote",
-    "--migrate-check-json",
-    "--migrate-allow",
-    "--xleak",
-    "--xdist-removal-json",
-    "--audit-json",
-    "--plugin-check-json",
-    "--audit-repeat",
-    "--bisect-json",
-    "--durations-regress",
-    "--only-rerun",
-    "--cov-diff-fail-under",
-    "--cov-diff-json",
-    "--worker-timeout",
-    "--timeout",
-    "--deadline",
-    "--reruns",
-    "--doctor-json",
-    "--quarantine",
-    "--auto-quarantine-max",
-    "--doctor-md",
-    "--doctor-fail-on",
-    "--junitxml",
-    "--junit-xml",
-    "--html",
-    "--dist",
-    "--shard",
-    "--budget",
-    "--collect",
-    "--order",
-    "--keep-last",
-    "--max-age",
-    "--cache-compact-threshold",
-    "--stream-json",
-];
-
 /// The rstest-owned tokens `split_args` routed (program name dropped), one
 /// entry per flag: its long name and its tokens, as typed (`["--dist",
 /// "load"]`, `["--dist=load"]`, `["-n4"]` named `--numprocesses`).
@@ -434,7 +386,7 @@ pub(crate) fn own_flags(own: &[String]) -> Vec<(&str, &[String])> {
     let mut i = 0;
     while i < own.len() {
         let a = own[i].as_str();
-        let n = if VALUE_FLAGS.contains(&a) { 2 } else { 1 }.min(own.len() - i);
+        let n = if is_value_flag(a) { 2 } else { 1 }.min(own.len() - i);
         let name = match a.split('=').next().unwrap_or(a) {
             n if n.starts_with("-n") => "--numprocesses",
             "--junit-xml" => "--junitxml",
@@ -444,6 +396,14 @@ pub(crate) fn own_flags(own: &[String]) -> Vec<(&str, &[String])> {
         i += n;
     }
     out
+}
+
+fn is_value_flag(arg: &str) -> bool {
+    owned().required.iter().any(|f| f == arg)
+}
+
+fn is_subcommand(arg: &str) -> bool {
+    owned().subcommands.iter().any(|f| f == arg)
 }
 
 /// True when `arg` is the `=`-joined form of flag `f` (e.g. `--dist=load` for
@@ -460,9 +420,10 @@ fn is_eq_form(arg: &str, f: &str) -> bool {
 /// `--durations-min`, `--collect-only`, `--co` are NOT prefixes of any table
 /// entry, so they correctly stay session args.
 fn owned_without_value(arg: &str) -> bool {
-    BOOL_FLAGS.contains(&arg)
-        || OPT_FLAGS.iter().any(|f| arg == *f || is_eq_form(arg, f))
-        || VALUE_FLAGS.iter().any(|f| is_eq_form(arg, f))
+    let o = owned();
+    o.switch.iter().any(|f| f == arg)
+        || o.optional.iter().any(|f| arg == f || is_eq_form(arg, f))
+        || o.required.iter().any(|f| is_eq_form(arg, f))
         || (arg.starts_with("-n") && arg != "-n")
 }
 
@@ -522,13 +483,13 @@ pub(super) fn is_pytest_switch(arg: &str) -> bool {
 pub(super) fn subcommand_index(argv: &[String]) -> Option<usize> {
     let mut i = 0;
     while let Some(arg) = argv.get(i) {
-        if SUBCOMMANDS.contains(&arg.as_str()) {
+        if is_subcommand(arg) {
             return (i == 0 || !std::path::Path::new(arg).exists()).then_some(i);
         }
         if foreign_output(arg, argv.get(i + 1)) {
             return None;
         }
-        if VALUE_FLAGS.contains(&arg.as_str()) {
+        if is_value_flag(arg) {
             i += 2;
         } else if owned_without_value(arg)
             || is_pytest_switch(arg)
@@ -557,15 +518,13 @@ pub(crate) fn misplaced_subcommand(argv: &[String]) -> Option<String> {
         let tok = argv[i].as_str();
         let prev = argv[i - 1].as_str();
         let may_be_value = prev.starts_with('-') && !prev.contains('=');
-        (SUBCOMMANDS.contains(&tok) && !may_be_value && !std::path::Path::new(tok).exists()).then(
-            || {
-                format!(
-                    "rstest: `{tok}` is a subcommand, but subcommands must come first: \
+        (is_subcommand(tok) && !may_be_value && !std::path::Path::new(tok).exists()).then(|| {
+            format!(
+                "rstest: `{tok}` is a subcommand, but subcommands must come first: \
                      `rstest {tok} ...` (options after it). To run a test path named \
                      `{tok}`, write `./{tok}`."
-                )
-            },
-        )
+            )
+        })
     })
 }
 
@@ -618,7 +577,7 @@ fn route(argv: impl IntoIterator<Item = String>, own: &mut Vec<String>, session:
             }
         } else if owned_without_value(&arg) {
             own.push(arg);
-        } else if VALUE_FLAGS.contains(&arg.as_str()) {
+        } else if is_value_flag(&arg) {
             own.push(arg);
             if let Some(v) = argv.next() {
                 own.push(v);
@@ -653,18 +612,7 @@ pub(crate) fn split_args(argv: impl IntoIterator<Item = String>) -> (Vec<String>
     // argv-built) session. The nodeids contain `::`, which the flag tables
     // would otherwise route to the session and hide from clap. `replay` gets
     // its real session args from the journal, not argv.
-    let consumes_all = matches!(
-        sub.as_str(),
-        "shard-verify"
-            | "replay"
-            | "bisect"
-            | "explain"
-            | "flaky"
-            | "since-green"
-            | "report"
-            | "install-skills"
-            | "mcp"
-    );
+    let consumes_all = CONSUMES_ALL.contains(&sub.as_str());
     let own_fix = matches!(sub.as_str(), "xdist-removal-check" | "migrate-check");
     own.push(sub);
     // `--fix` is the subcommand's own flag after these two, and a pytest

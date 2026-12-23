@@ -411,40 +411,29 @@ fn passthrough_flags() {
 }
 
 #[test]
-fn every_clap_flag_is_covered_by_the_split_tables() {
-    // The split tables are the single source of truth for the rstest-owned
-    // flag surface; clap is the other. This asserts they agree, so a flag
-    // added to the `Cli` struct without a table entry fails here instead of
-    // silently leaking to the pytest session.
-    use clap::CommandFactory;
-    let covered = |tok: &str| {
-        BOOL_FLAGS.contains(&tok) || OPT_FLAGS.contains(&tok) || VALUE_FLAGS.contains(&tok)
-    };
-    for arg in Cli::command().get_arguments() {
-        if let Some(long) = arg.get_long() {
-            let tok = format!("--{long}");
-            assert!(
-                covered(&tok),
-                "clap flag {tok} missing from split_args tables"
-            );
-        }
-        if let Some(short) = arg.get_short() {
-            let tok = format!("-{short}");
-            assert!(
-                covered(&tok),
-                "clap short flag {tok} missing from split_args tables"
-            );
-        }
-    }
-    // Every clap subcommand must be in SUBCOMMANDS, or split_args would
-    // forward its leading token to the pytest session instead of clap.
-    for sub in Cli::command().get_subcommands() {
+fn owned_flags_come_from_clap() {
+    // Built from the clap tree, so every flag and subcommand is in. Spot
+    // checks for the parts that are a choice, not a copy.
+    let o = owned();
+    let has = |v: &Vec<String>, t: &str| v.iter().any(|x| x == t);
+    assert!(has(&o.required, "-n") && has(&o.required, "--numprocesses"));
+    assert!(has(&o.required, "--junit-xml"), "aliases count");
+    assert!(has(&o.switch, "--help") && has(&o.switch, "-V"));
+    assert!(has(&o.optional, "--changed"));
+    // A subcommand that routes its tokens through the tables brings its own.
+    assert!(has(&o.required, "--keep-last") && has(&o.required, "--max-age"));
+    // Not `--fix` (a pytest plugin's outside two subcommands), nor the flags
+    // of subcommands that take every later token themselves.
+    for t in ["--fix", "--journal", "--json", "--top", "--out", "--force"] {
         assert!(
-            SUBCOMMANDS.contains(&sub.get_name()),
-            "clap subcommand {} missing from SUBCOMMANDS",
-            sub.get_name()
+            !has(&o.switch, t) && !has(&o.optional, t) && !has(&o.required, t),
+            "{t} must stay pytest's at the top level"
         );
     }
+    assert!(has(&o.subcommands, "cache-compact") && has(&o.subcommands, "mcp"));
+    let (own, session) = split_args(v(&["--fix", "--top", "3", "-n", "2"]));
+    assert_eq!(own, v(&["rstest", "-n", "2"]));
+    assert_eq!(session, v(&["--fix", "--top", "3"]));
 }
 
 #[test]
@@ -939,12 +928,13 @@ fn help_json_matches_the_split_tables() {
     for f in &doc.flags {
         let spellings = [&f.long, &f.short].into_iter().flatten().chain(&f.aliases);
         for tok in spellings {
-            let want = if BOOL_FLAGS.contains(&tok.as_str()) {
+            let o = owned();
+            let want = if o.switch.contains(tok) {
                 Value::None
-            } else if OPT_FLAGS.contains(&tok.as_str()) {
+            } else if o.optional.contains(tok) {
                 Value::Optional
             } else {
-                assert!(VALUE_FLAGS.contains(&tok.as_str()), "{tok} in no table");
+                assert!(o.required.contains(tok), "{tok} in no table");
                 Value::Required
             };
             assert_eq!(f.value, want, "{tok}");
