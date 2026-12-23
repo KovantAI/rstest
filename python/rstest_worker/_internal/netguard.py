@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import contextlib
 import ipaddress
-import os
 import socket
 from typing import Any
+
+from rstest_worker._internal import workerenv
 
 # Destinations kept per test (the doctor report lists the first few).
 MAX_PER_TEST = 20
@@ -35,9 +36,10 @@ class NetGuard:
     @classmethod
     def from_env(cls) -> NetGuard | None:
         """The recorder the orchestrator asked for, or None."""
-        if os.environ.get("RSTEST_NETWORK") != "record":
+        env = workerenv.get()
+        if env.network != "record":
             return None
-        return cls(os.environ.get("RSTEST_NETWORK_ALLOW", "").split("\n"))
+        return cls(env.network_allow.split("\n"))
 
     def install(self) -> None:
         guard = self

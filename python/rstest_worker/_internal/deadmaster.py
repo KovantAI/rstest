@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from rstest_worker._internal import workerenv
 from rstest_worker._internal.plugincompat import PROVISIONED_KEYS, _is_dist_internal
 
 ENV = "RSTEST_DEAD_MASTER_SCAN"
@@ -394,9 +395,10 @@ def warn_dead_master(config: Any) -> None:
     """Print the findings to stderr once per run (standalone session, or gw0 in
     the pool), when the orchestrator set `RSTEST_DEAD_MASTER_SCAN`."""
     global _scanned
-    if _scanned or not os.environ.get(ENV):
+    env = workerenv.get()
+    if _scanned or not env.dead_master_scan:
         return
-    if os.environ.get("RSTEST_WORKER_ID") not in (None, "gw0"):
+    if env.worker_id not in (None, "gw0"):
         return
     _scanned = True
     try:

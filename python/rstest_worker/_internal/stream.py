@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from rstest_worker._internal import inputs
+from rstest_worker._internal import inputs, workerenv
 from rstest_worker._internal import pytest_private as pp
 from rstest_worker._internal.fixtureprofile import FixtureProfileMixin, _declared_fixtures
 from rstest_worker._internal.leakcheck import XLEAK_HELP, LeakTracker
@@ -206,21 +206,22 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
 
     def __init__(self, conn: Any) -> None:
         self._conn = conn
-        self._doctor = os.environ.get("RSTEST_DOCTOR") == "1"
+        env = workerenv.get()
+        self._doctor = env.doctor
         # Per-test timeout (--timeout): interrupt the call phase in-process at
         # the deadline. @pytest.mark.timeout(N) overrides per test.
-        self._timeout = _parse_timeout(os.environ.get("RSTEST_TIMEOUT"))
+        self._timeout = _parse_timeout(env.timeout)
         # Resource-leak check (--doctor or --fail-on-leak): a LeakTracker plugin
         # charges each test with the threads/fds it created and didn't release;
         # the counts ride the teardown report.
-        self._leakcheck = os.environ.get("RSTEST_LEAKCHECK") == "1"
+        self._leakcheck = env.leakcheck
         self._leaks = LeakTracker() if self._leakcheck else None
         # Outbound-network recorder (--doctor): installed at configure time.
         self._net: NetGuard | None = None
         # A live JSON consumer (--output json / --stream-json) is attached, so
         # ship captured stdout/stderr/log sections on every report, not only
         # failures (editors show per-passing-test output).
-        self._stream_output = os.environ.get("RSTEST_STREAM_OUTPUT") == "1"
+        self._stream_output = env.stream_output
         # Measure call-phase CPU (process_time) when doctor asks OR a live JSON
         # consumer is attached — the latter lets editors flag wait-bound tests
         # (wall ≫ cpu) inline without a separate --doctor run. Kept off by
@@ -253,7 +254,7 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
         # its configure KeyErrors on the never-stashed sock_port, and configure
         # is call_historic (impl list snapshotted, too late to unregister).
         # cmdline_main is the one clean window; rstest owns reruns natively.
-        if os.environ.get("RSTEST_WORKER_ID") is not None:
+        if workerenv.get().worker_id is not None:
             _neutralize_rerunfailures(config)
         # Switch off xdist's distribution before xdist's own cmdline_main sees
         # it: with `addopts = -n 4` that impl raises "--pdb is incompatible with
@@ -272,7 +273,7 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
         # the rest start as if --cov-append. Workers only write suffixed files,
         # so gw0's erase never touches this run's data.
         ns = early_config.known_args_namespace
-        worker_id = os.environ.get("RSTEST_WORKER_ID")
+        worker_id = workerenv.get().worker_id
         skip_erase = (
             worker_id not in (None, "gw0")
             and getattr(ns, "cov_source", None)
@@ -292,21 +293,22 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
         self._neutralize_xdist(config)
         self._register_markers(config)
         _warn_pytest_pins(config)
-        if os.environ.get("RSTEST_DEAD_MASTER_SCAN"):
+        env = workerenv.get()
+        if env.dead_master_scan:
             from rstest_worker._internal.deadmaster import warn_dead_master
 
             warn_dead_master(config)
         # junit (xml.etree) and netguard (socket, ipaddress) cost ~6ms to
         # import; load them only when the orchestrator turned them on.
-        if os.environ.get("RSTEST_JUNITXML"):
+        if env.junitxml:
             from rstest_worker._internal import junit
 
             junit.maybe_register(config, self._conn)
-        if os.environ.get("RSTEST_REPLAY_SPOOL"):
+        if env.replay_spool:
             from rstest_worker._internal import reportreplay
 
             reportreplay.maybe_register(config)
-        if os.environ.get("RSTEST_NETWORK") == "record":
+        if env.network == "record":
             from rstest_worker._internal.netguard import NetGuard
 
             self._net = NetGuard.from_env()
@@ -317,7 +319,7 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
         if not config.pluginmanager.is_registered(self._per_test):
             config.pluginmanager.register(self._per_test, "rstest-per-test")
         self._decide_lean()
-        worker_id = os.environ.get("RSTEST_WORKER_ID")
+        worker_id = env.worker_id
         if worker_id is None:
             return  # standalone run: nothing pool-specific to set up
         # Belt-and-suspenders: rerunfailures is normally neutralized earlier in
@@ -325,7 +327,7 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
         # the impl list). This only catches a plugin registered after cmdline_main.
         _neutralize_rerunfailures(config)
         self._build_workerinput(config, worker_id)
-        if os.environ.get("RSTEST_CONTROLLER_INPUT"):
+        if env.controller_input:
             from rstest_worker._internal import reportreplay
 
             reportreplay.load_controller_input(config, worker_id)
@@ -340,7 +342,7 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
         # Runs before pytest-benchmark's trylast configure builds its session.
         _patch_pytest_benchmark(config)
         self._set_basetemp(config, worker_id)
-        if os.environ.get("RSTEST_SHARED_FIXTURES"):
+        if env.shared_fixtures:
             from rstest_worker._internal.shared import SharedFixtures
 
             shared = SharedFixtures.from_env(worker_id)
@@ -378,7 +380,7 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
         # only ITS failures and the last writer would win. The orchestrator
         # writes merged truth. (sessionstart, not configure: cache exists by now.)
         config = session.config
-        if os.environ.get("RSTEST_WORKER_ID") is not None and getattr(config, "cache", None):
+        if workerenv.get().worker_id is not None and getattr(config, "cache", None):
             real_set = config.cache.set
 
             def guarded_set(key, value, _real=real_set):
@@ -544,7 +546,7 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
         self._call_node_hooks(session.config, "pytest_testnodedown", error=None)
         # Before the terminal reporter's sessionfinish wrapper fires the summary.
         forward_terminal_summaries(session.config, self._send_terminal_summary)
-        if os.environ.get("RSTEST_WARM_RECORD"):
+        if workerenv.get().warm_record:
             from rstest_worker._internal import warm
 
             # Best-effort: a manifest is an optimization, never a failure.

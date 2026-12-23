@@ -13,7 +13,7 @@ import pytest
 if TYPE_CHECKING:
     # Annotations only: the TypedDict schema costs ~2ms to import.
     from rstest_worker._internal import messages as m
-from rstest_worker._internal import depchains
+from rstest_worker._internal import depchains, workerenv
 from rstest_worker._internal import pytest_private as pp
 from rstest_worker._internal.plugincompat import benchmark_pinned
 from rstest_worker._internal.retry import flaky_reruns
@@ -322,13 +322,13 @@ class ItemDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
         # Full id list rides the wire from ONE worker only (orchestrator needs
         # it once, for duration-cache ordering); the rest verify by hash - at
         # pandas scale that's 8x15MB saved on the startup path.
-        if os.environ.get("RSTEST_SEND_IDS") == "1":
+        if workerenv.get().send_ids:
             payload["ids"] = ids
             # Only --collect-only discovery reads these, and its lone worker is
             # the only one without a pool identity (gwN). The pool's designate
             # skips them: item.location alone costs ~10ms per 1000 items, on
             # the path every worker waits on before its first test.
-            if "RSTEST_WORKER_ID" not in os.environ:
+            if workerenv.get().worker_id is None:
                 # Source location per item (rootdir-relative file + 0-based
                 # line), aligned to `ids`, for discovery / editor mapping.
                 # item.location is (relpath, lineno, domain); lineno may be None.

@@ -59,6 +59,8 @@ from typing import Any
 
 import pytest
 
+from rstest_worker._internal import workerenv
+
 ENV = "RSTEST_SHARED_FIXTURES"
 _POLL = 0.1
 DOCKER = "@docker"
@@ -430,11 +432,12 @@ class SharedFixtures:
 
     @classmethod
     def from_env(cls, worker: str) -> SharedFixtures | None:
-        names = {n for n in os.environ.get(ENV, "").splitlines() if n.strip()}
-        basetemp = os.environ.get("RSTEST_BASETEMP")
+        env = workerenv.get()
+        names = {n for n in (env.shared_fixtures or "").splitlines() if n.strip()}
+        basetemp = env.basetemp
         if not names or not basetemp:
             return None
-        uid = os.environ.get("RSTEST_RUN_UID", "")
+        uid = env.run_uid
         return cls(names, Path(basetemp) / f"shared-{uid}", worker)
 
     @pytest.hookimpl(tryfirst=True)

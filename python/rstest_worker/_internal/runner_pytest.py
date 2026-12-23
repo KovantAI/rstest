@@ -27,6 +27,7 @@ from rstest_worker._internal import fixturecompat
 if TYPE_CHECKING:
     # Annotations only: the TypedDict schema costs ~2ms to import.
     from rstest_worker._internal import messages as m
+from rstest_worker._internal import workerenv
 from rstest_worker._internal.dispatch import (
     ItemDispatchPlugin,
     LazyDispatchPlugin,
@@ -129,7 +130,7 @@ class KeepEarlyCoverage:
     def pytest_load_initial_conftests(self, early_config):
         # Wrapper: runs before pytest-cov's tryfirst impl builds its controller.
         opts = early_config.known_args_namespace
-        worker_id = os.environ.get("RSTEST_WORKER_ID")
+        worker_id = workerenv.get().worker_id
         if (
             worker_id is not None
             and getattr(opts, "cov_source", None)
@@ -217,7 +218,7 @@ def _maybe_start_debugpy() -> None:
     unset. A missing/failed debugpy degrades to a stderr note rather than killing
     the worker — the session still runs, just without a debugger attached.
     """
-    port = os.environ.get("RSTEST_DEBUGPY_PORT")
+    port = workerenv.get().debugpy_port
     if not port:
         return
     # Idempotent across re-imported children (multiprocessing spawn / anyio

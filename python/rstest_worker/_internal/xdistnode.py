@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from rstest_worker._internal import pytest_private as pp
+from rstest_worker._internal import workerenv
 from rstest_worker._internal.plugincompat import (
     _is_dist_internal,
     _random_order_seed,
@@ -209,8 +210,9 @@ class XdistNodeMixin:
         if hasattr(opt, "dist"):
             opt.dist = "no"
         if hasattr(opt, "numprocesses"):
-            wc = os.environ.get("RSTEST_WORKER_COUNT")
-            opt.numprocesses = int(wc) if (wc and os.environ.get("RSTEST_WORKER_ID")) else None
+            env = workerenv.get()
+            wc = env.worker_count
+            opt.numprocesses = int(wc) if (wc and env.worker_id) else None
 
     @staticmethod
     def _build_workerinput(config, worker_id):
@@ -226,12 +228,13 @@ class XdistNodeMixin:
         # inherited from the caller's environment would give every worker the
         # same id and collide on per-worker resources.
         os.environ["PYTEST_XDIST_WORKER"] = worker_id
-        os.environ["PYTEST_XDIST_WORKER_COUNT"] = os.environ.get("RSTEST_WORKER_COUNT", "1")
-        run_uid = os.environ.get("RSTEST_RUN_UID", "")
+        env = workerenv.get()
+        os.environ["PYTEST_XDIST_WORKER_COUNT"] = env.worker_count or "1"
+        run_uid = env.run_uid
         os.environ["PYTEST_XDIST_TESTRUNUID"] = run_uid
         config.workerinput = {
             "workerid": worker_id,
-            "workercount": int(os.environ.get("RSTEST_WORKER_COUNT", "1")),
+            "workercount": int(env.worker_count or "1"),
             # One uid per run, shared by every worker (xdist's
             # testrun_uid contract); the orchestrator provides it. xdist's own
             # worker and `testrun_uid` fixture read the `testrunuid` key;
@@ -265,7 +268,7 @@ class XdistNodeMixin:
         # --basetemp is the shared parent, as under xdist (<basetemp>/gwN):
         # pytest rm_rf's its basetemp at startup, so a shared one would let
         # each worker delete its siblings' live tmp_path dirs.
-        basetemp = config.option.basetemp or os.environ.get("RSTEST_BASETEMP")
+        basetemp = config.option.basetemp or workerenv.get().basetemp
         if basetemp:
             from pathlib import Path
 
@@ -303,7 +306,7 @@ class XdistNodeMixin:
         """
         if self._xdist_node is None or _is_dist_internal(plugin):
             return
-        if os.environ.get("RSTEST_CONTROLLER_INPUT"):
+        if workerenv.get().controller_input:
             from rstest_worker._internal.reportreplay import controller_owns
 
             if controller_owns(plugin):

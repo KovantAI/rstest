@@ -11,6 +11,8 @@ import zlib
 from collections.abc import Callable, Iterator
 from typing import Any
 
+from rstest_worker._internal import workerenv
+
 # Every `workerinput` key rstest provisions in a pool worker, so a plugin's
 # direct `workerinput["k"]` read cannot KeyError. The first group is seeded by
 # `StreamPlugin._build_workerinput`; the rest are owned by other mechanisms.
@@ -291,7 +293,7 @@ def _warn_pytest_pins(config: Any) -> None:
     session, or from gw0 only in the pool. Best-effort: a metadata oddity must
     never break a run."""
     global _pins_checked
-    if _pins_checked or os.environ.get("RSTEST_WORKER_ID") not in (None, "gw0"):
+    if _pins_checked or workerenv.get().worker_id not in (None, "gw0"):
         return
     _pins_checked = True
     try:

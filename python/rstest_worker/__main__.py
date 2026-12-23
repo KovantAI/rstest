@@ -21,9 +21,10 @@ if _vendor not in sys.path:
 # the one installed in the project's environment would otherwise run this
 # worker silently and can hang or misreport, so refuse up front. Unset when
 # something other than the orchestrator starts the worker.
+from rstest_worker._internal import workerenv
 from rstest_worker._version import __version__ as _worker_version
 
-_orchestrator_version = os.environ.get("RSTEST_ORCHESTRATOR_VERSION")
+_orchestrator_version = workerenv.get().orchestrator_version
 if _orchestrator_version and _orchestrator_version != _worker_version:
     sys.stderr.write(
         f"rstest: version mismatch: the rstest command is {_orchestrator_version}, "
@@ -122,12 +123,13 @@ def _fork_pool(argv: list[str]) -> None:
     all_fds = set(fds) | {report_fd, release_fd}
 
     # `--fork-pool=app`: import the app's modules once, here, before forking.
-    manifest = os.environ.get("RSTEST_WARM_MANIFEST")
+    env = workerenv.get()
+    manifest = env.warm_manifest
     if manifest:
         from rstest_worker._internal import warm
 
         cov = warm.start_coverage()
-        clean = warm.prewarm(manifest, os.environ.get(warm.RESULT_ENV))
+        clean = warm.prewarm(manifest, env.warm_result)
         warm.stop_coverage(cov, save=clean)
         if not clean:
             # A guard fired: this process carries a side effect no child may
@@ -194,12 +196,13 @@ def _template_server(argv: list[str]) -> None:
     pays no app import. Each forked worker connects back to the orchestrator's
     socket (see template.serve). A guard that fires during the imports restarts
     this process cold, as the per-run zygote does."""
-    manifest = os.environ.get("RSTEST_WARM_MANIFEST")
+    env = workerenv.get()
+    manifest = env.warm_manifest
     if manifest:
         from rstest_worker._internal import warm
 
         cov = warm.start_coverage()
-        clean = warm.prewarm(manifest, os.environ.get(warm.RESULT_ENV))
+        clean = warm.prewarm(manifest, env.warm_result)
         warm.stop_coverage(cov, save=clean)
         if not clean:
             os.environ.pop("RSTEST_WARM_MANIFEST")
@@ -258,7 +261,7 @@ def _done(conn, exitstatus: int) -> None:
     peak = _peak_rss()
     if peak is not None:
         payload["peak_rss"] = peak
-    if os.environ.get("RSTEST_WARM_RECORD"):
+    if workerenv.get().warm_record:
         from rstest_worker._internal import warm
 
         if warm.recorded is not None:
@@ -271,7 +274,8 @@ def _done(conn, exitstatus: int) -> None:
 
 
 def _serve(conn) -> None:
-    if os.environ.get("RSTEST_WARM_RECORD"):
+    # The env is final here: a forked child set its identity just before.
+    if workerenv.load().warm_record:
         from rstest_worker._internal import warm
 
         warm.env_at_start = dict(os.environ)
