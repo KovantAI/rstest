@@ -998,3 +998,105 @@ def test_ci_bench_example_is_its_own_rootdir():
         text=True,
     ).stdout
     assert f"rootdir: {example}\n" in out, out[:500]
+
+
+# fork_ab.py: the Linux fork-pool A/B verdicts (paired ratios, order-statistic
+# interval, noise control) and its CI hooks.
+import fork_ab  # noqa: E402
+
+
+def test_fork_ab_paired_ratios_pair_by_repeat():
+    assert fork_ab._paired_ratios({"plain": [2, 4], "app": [1, 2]}, "plain", "app") == [0.5, 0.5]
+
+
+def test_fork_ab_median_ci_uses_order_statistics():
+    xs = [10, 1, 9, 2, 8, 3, 7, 4, 6, 5]
+    # n=10: 2nd and 9th sorted values cover the median with 97.9%.
+    assert fork_ab._median_ci(xs) == (5.5, 2, 9)
+    # n=5 reaches only 93.75%: no interval.
+    assert fork_ab._median_ci([1, 2, 3, 4, 5]) is None
+
+
+def test_fork_ab_verdicts():
+    assert fork_ab._verdict((0.9, 0.85, 0.95)) == "faster"
+    assert fork_ab._verdict((1.1, 1.05, 1.2)) == "slower"
+    assert fork_ab._verdict((1.0, 0.95, 1.05)) == "tie"
+    assert fork_ab._verdict(None) == "too few repeats"
+
+
+def _ab_row(app, plain2, unsettled=()):
+    plain = [10.0] * 10
+    return {
+        "suite": "s",
+        "workers": "auto",
+        "walls": {"plain": plain, "app": app, "plain2": plain2},
+        "app_converged": {"runs": 2, "unsettled_notes": list(unsettled)},
+    }
+
+
+def test_fork_ab_noisy_control_withholds_the_verdict():
+    arms = ["plain", "app", "plain2"]
+    quiet = _ab_row([9.0] * 10, [10.0] * 10)
+    assert fork_ab._ratios(quiet, arms)["app"]["verdict"] == "faster"
+    assert fork_ab._ratios(quiet, arms)["plain2"]["verdict"] == "tie"
+    noisy = _ab_row([9.0] * 10, [11.0] * 10)
+    assert fork_ab._ratios(noisy, arms)["app"]["verdict"] == "runner noisy, no verdict"
+    unsettled = _ab_row([9.0] * 10, [10.0] * 10, unsettled=["--fork-pool=app: x"])
+    assert fork_ab._ratios(unsettled, arms)["app"]["verdict"] == "template unsettled, no verdict"
+
+
+def test_fork_ab_parity_below_control_warns():
+    row = {
+        "suite": "s",
+        "workers": "4",
+        "worst_parity": {"app": {"score": 99.0}, "plain2": {"score": 100.0}},
+    }
+    (w,) = fork_ab._parity_warnings(row, ["plain", "app", "plain2"])
+    assert "app parity 99.0%" in w
+    row["worst_parity"]["plain2"]["score"] = 99.0
+    assert fork_ab._parity_warnings(row, ["plain", "app", "plain2"]) == []
+
+
+def _fork_ab_main(tmp_path, monkeypatch, argv, rows):
+    monkeypatch.setattr(sys, "argv", ["fork_ab.py", "--out", str(tmp_path / "ab.json"), *argv])
+    monkeypatch.setattr(fork_ab, "_machine", lambda _: {"platform": "Linux-x", "cpu": "cpu"})
+    it = iter(rows)
+    monkeypatch.setattr(fork_ab, "_point", lambda *a: next(it))
+    return fork_ab.main()
+
+
+def test_fork_ab_writes_the_job_summary(tmp_path, monkeypatch):
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    row = _ab_row([9.0] * 10, [10.0] * 10)
+    row["ratios"] = fork_ab._ratios(row, ["plain", "app", "plain2"])
+    row["worst_parity"] = {
+        a: {"score": 100.0, "differ": 0, "missing": 0} for a in ("app", "plain2")
+    }
+    rc = _fork_ab_main(
+        tmp_path, monkeypatch, ["--only", "typer", "--arms", "plain,app,plain2"], [row]
+    )
+    assert rc == 0
+    text = summary.read_text()
+    assert "fork-pool A/B (Linux-x, cpu)" in text
+    assert "| s | auto |" in text and "faster" in text
+    assert json.loads((tmp_path / "ab.json").read_text())["machine"]["platform"] == "Linux-x"
+
+
+def test_fork_ab_fails_only_when_every_row_errors(tmp_path, monkeypatch):
+    def boom(*a):
+        raise RuntimeError("no snapshot")
+
+    monkeypatch.setattr(fork_ab, "_point", boom)
+    monkeypatch.setattr(
+        sys, "argv", ["fork_ab.py", "--out", str(tmp_path / "ab.json"), "--only", "typer"]
+    )
+    monkeypatch.setattr(fork_ab, "_machine", lambda _: {"platform": "p", "cpu": "c"})
+    assert fork_ab.main() == 1
+
+
+def test_fork_ab_memory_refused_off_macos(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "argv", ["fork_ab.py", "--only", "typer", "--memory"])
+    with pytest.raises(SystemExit, match="macOS only"):
+        fork_ab.main()
