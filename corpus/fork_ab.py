@@ -39,8 +39,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import platform
 import statistics
+import subprocess
 import sys
 import threading
 import time
@@ -152,6 +155,99 @@ def _band(xs):
     return statistics.median(xs), min(xs), max(xs)
 
 
+def _paired_ratios(walls, base, arm):
+    """Per-repeat `arm / base` walls. Arms of one repeat ran back to back, so
+    each pair shares the machine's state at that moment."""
+    return [a / b for a, b in zip(walls[arm], walls[base], strict=True)]
+
+
+def _median_ci(xs, level=0.95):
+    """(median, lo, hi): a distribution-free interval for the median from order
+    statistics. The k-th smallest and k-th largest values cover the median
+    with probability 1 - 2 * P(Binom(n, 1/2) < k); k is the largest that still
+    reaches `level`. None when no k does (n <= 5 at 95%)."""
+    n, xs = len(xs), sorted(xs)
+    k, tail = 0, 0
+    while k < n // 2 and 1 - 2 * (tail + math.comb(n, k)) / 2**n >= level:
+        tail += math.comb(n, k)
+        k += 1
+    if k == 0:
+        return None
+    return statistics.median(xs), xs[k - 1], xs[n - k]
+
+
+def _verdict(ci):
+    """faster / slower / tie for a ratio interval (ratio < 1 is faster)."""
+    if ci is None:
+        return "too few repeats"
+    _, lo, hi = ci
+    return "faster" if hi < 1 else "slower" if lo > 1 else "tie"
+
+
+def _ratios(row, arms):
+    """Each non-base arm's paired ratio, interval and verdict. The control arm
+    (`<base>2`, the baseline again) gates the rest: if base vs itself is not a
+    tie, the runner drifted and no other verdict holds. An app template that
+    never converged gets no verdict either."""
+    base = arms[0]
+    out = {}
+    for arm in arms[1:]:
+        ci = _median_ci(_paired_ratios(row["walls"], base, arm))
+        out[arm] = {
+            "median": None if ci is None else round(ci[0], 4),
+            "ci95": None if ci is None else [round(ci[1], 4), round(ci[2], 4)],
+            "verdict": _verdict(ci),
+        }
+    control = f"{base}2"
+    for arm in arms[1:]:
+        if arm == control:
+            continue
+        if control in out and out[control]["verdict"] in ("faster", "slower"):
+            out[arm]["verdict"] = "runner noisy, no verdict"
+        elif arm == "app" and row.get("app_converged", {}).get("unsettled_notes"):
+            out[arm]["verdict"] = "template unsettled, no verdict"
+    return out
+
+
+def _parity_warnings(row, arms):
+    """Arms whose worst parity is below the control's: a possible fork bug
+    (the control shows what the suite's own flakiness accounts for)."""
+    control = f"{arms[0]}2"
+    worst = row["worst_parity"]
+    floor = worst[control]["score"] if control in worst else 100
+    return [
+        f"{row['suite']} -n {row['workers']}: {a} parity {worst[a]['score']}% "
+        f"below the control's {floor}% (possible fork-pool bug)"
+        for a in arms[1:]
+        if a != control and worst[a]["score"] < floor
+    ]
+
+
+def _machine(rstest):
+    """Where the numbers came from: absolute walls compare only within one run."""
+    cpu = platform.processor()
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                cpu = line.split(":", 1)[1].strip()
+                break
+    except OSError:
+        pass
+
+    def out(argv):
+        try:
+            return subprocess.run(argv, capture_output=True, text=True, cwd=REPO).stdout.strip()
+        except OSError:
+            return ""
+
+    return {
+        "platform": platform.platform(),
+        "cpu": cpu,
+        "rstest": out([rstest, "--version"]),
+        "commit": out(["git", "rev-parse", "HEAD"]),
+    }
+
+
 def _converge(suite, workers, limit):
     """Run `app` until a run prints no template note; returns how many it took
     and the last run's notes (empty when converged). Never stops before the
@@ -230,17 +326,19 @@ def _point(suite, workers, arms, args, noisy, noisy_failures):
     }
     if converged is not None:
         row["app_converged"] = converged
+    row["ratios"] = _ratios(row, arms)
     if args.memory:
         row["mem_peak_mib"] = {a: round(_band(mems[a])[0] / 2**20, 1) for a in arms if mems[a]}
         row["mems_mib"] = {a: [round(m / 2**20, 1) for m in mems[a]] for a in arms}
     return row
 
 
-def _write(args, arms, rows):
+def _write(args, arms, rows, machine):
     Path(args.out).write_text(
         json.dumps(
             {
                 "date": time.strftime("%Y-%m-%d"),
+                "machine": machine,
                 "logical_cpus": os.cpu_count(),
                 "load_1m_at_end": os.getloadavg()[0],
                 "arms": arms,
@@ -268,6 +366,9 @@ def main():
     arms = [a for a in args.arms.split(",") if a]
     if len(arms) < 2 or any(a not in ARMS for a in arms):
         sys.exit(f"--arms: two or more of {', '.join(ARMS)}")
+    if args.memory and sys.platform != "darwin":
+        sys.exit("--memory samples proc_pid_rusage, macOS only: drop it on this platform")
+    machine = _machine(args.rstest)
 
     cfg = tomllib.loads((HERE / "suites.toml").read_text())
     rows: list[dict[str, Any]] = []
@@ -283,31 +384,51 @@ def main():
                 log(f"  {name} -n {workers}: failed: {e}")
                 row: dict[str, Any] = {"suite": name, "workers": workers, "error": str(e)[-800:]}
             rows.append(row)
-            _write(args, arms, rows)
+            _write(args, arms, rows, machine)
 
-    _write(args, arms, rows)
+    _write(args, arms, rows, machine)
+    table = _render(arms, rows)
+    print(table)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a") as f:
+            f.write(f"## fork-pool A/B ({machine['platform']}, {machine['cpu']})\n\n{table}\n")
+    for r in rows:
+        for w in [] if "error" in r else _parity_warnings(r, arms):
+            print(f"::warning::{w}" if os.environ.get("GITHUB_ACTIONS") else f"warning: {w}")
+    # Timing never fails the run; only having nothing to show does.
+    if rows and all("error" in r for r in rows):
+        return 1
+    return 0
+
+
+def _render(arms, rows):
+    """Markdown table: median walls with min-max, then per arm the paired ratio
+    to the baseline with its 95% interval, the verdict and the worst parity."""
     other = arms[1:]
-    print(
-        "\n| suite | -n | "
+    lines = [
+        "| suite | -n | "
         + " | ".join(f"{a} (s)" for a in arms)
         + " | "
-        + " | ".join(f"{a} saved | {a} worst parity" for a in other)
-        + " |"
-    )
-    print("|---" * (2 + len(arms) + 2 * len(other)) + "|")
+        + " | ".join(f"{a}/{arms[0]} [95%] | {a} verdict | {a} worst parity" for a in other)
+        + " |",
+        "|---" * (2 + len(arms) + 3 * len(other)) + "|",
+    ]
     for r in rows:
         if "error" in r:
-            print(f"| {r['suite']} | {r['workers']} | error: {r['error'].splitlines()[0]} |")
+            lines.append(f"| {r['suite']} | {r['workers']} | error: {r['error'].splitlines()[0]} |")
             continue
         cells = []
         for a in arms:
             m, lo, hi = _band(r["walls"][a])
             cells.append(f"{m:.2f} ({lo:.2f}-{hi:.2f})")
         for a in other:
-            p = r["worst_parity"][a]
-            cells.append(f"{r['saved_pct'][a]:+.1f}%")
+            q, p = r["ratios"][a], r["worst_parity"][a]
+            ci = "" if q["ci95"] is None else f" [{q['ci95'][0]:.3f}-{q['ci95'][1]:.3f}]"
+            cells.append("n/a" if q["median"] is None else f"{q['median']:.3f}{ci}")
+            cells.append(q["verdict"])
             cells.append(f"{p['score']}% ({p['differ']} differ, {p['missing']} missing)")
-        print(f"| {r['suite']} | {r['workers']} | " + " | ".join(cells) + " |")
+        lines.append(f"| {r['suite']} | {r['workers']} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":
