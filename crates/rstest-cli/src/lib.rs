@@ -16,6 +16,7 @@ mod doc_pages;
 mod doctor;
 mod explain;
 mod flaky;
+mod fleet;
 mod incremental;
 mod mcp;
 mod migrate;

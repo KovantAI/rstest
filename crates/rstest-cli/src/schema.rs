@@ -117,6 +117,12 @@ fn outputs() -> Vec<Output> {
             schema: schema_of::<crate::cost::CostReport>(),
         },
         Output {
+            name: "fleet",
+            title: "Fleet",
+            source: "`report --fleet --json`",
+            schema: schema_of::<crate::fleet::FleetReport>(),
+        },
+        Output {
             name: "since-green",
             title: "Since green",
             source: "`since-green --json`",

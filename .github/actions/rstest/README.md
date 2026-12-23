@@ -316,6 +316,7 @@ covers GCS / Azure / HTTP.
 | `fail-under-ratio` | `""` | max tolerated assertion-failure fraction (0–1); non-test exit codes still fail (see [Security and matrix behavior](#security-and-matrix-behavior)) |
 | `hard-fail-on` | `""` | regex; matching failures fail immediately, bypassing the ratio |
 | `upload-junit` | `false` | upload JUnit as an artifact |
+| `upload-replay` | `true` | when tests fail, upload the replay journal as `rstest-replay-<artifact-suffix>` for `rstest replay --ci <run>` (not under `shard`) |
 
 ## Outputs
 
@@ -363,12 +364,15 @@ job; for a shard matrix use the `artifact` backend (see [Sharding](#sharding)).
   `doctor-fail-on` fired, or rstest refused the run). When tests failed *and* a
   gating flag fired, the gate can't tell them apart and judges by the ratio.
 - **Each matrix leg gets its own artifact names.** Segments are named
-  `rstest-seg-<suffix>--<run_id>-<attempt>-<shard>` and JUnit artifacts
-  `rstest-junit-<suffix>[-shard-K]`, where `<suffix>` is `artifact-suffix`
+  `rstest-seg-<suffix>--<run_id>-<attempt>-<shard>`, JUnit artifacts
+  `rstest-junit-<suffix>[-shard-K]` and replay journals
+  `rstest-replay-<suffix>`, where `<suffix>` is `artifact-suffix`
   (default: runner OS, Python version and `working-directory`, e.g.
   `Linux-py3.13-libs-core`). The warm step pulls only its own leg's segments, so
   interpreters and projects never mix. Set `artifact-suffix` yourself when legs
-  differ in something else (a dependency matrix, say).
+  differ in something else (a dependency matrix, say), or when two jobs or
+  steps in one run share OS, Python and `working-directory`. Their JUnit and
+  replay uploads overwrite, so the last one to finish replaces the other's.
 - **"Re-run failed jobs" works.** Artifact names are unique per run across
   attempts, so segment names carry `github.run_attempt`, and the next warm
   merges the segments of every attempt. The JUnit artifact keeps its stable

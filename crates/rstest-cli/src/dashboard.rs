@@ -30,15 +30,15 @@ const STRIP: usize = 20;
 
 /// One recorded run, from the entries that still point at it.
 #[derive(Debug, PartialEq)]
-struct RunStat {
+pub(crate) struct RunStat {
     seq: u64,
-    epoch: u64,
+    pub(crate) epoch: u64,
     commit: Option<String>,
     tests: usize,
     failed: usize,
     flaky: usize,
     /// Summed call-phase seconds of the tests that recorded one.
-    call_seconds: f64,
+    pub(crate) call_seconds: f64,
 }
 
 /// The oldest run no test was trimmed past. A test with a full series (`cap`
@@ -56,7 +56,7 @@ fn complete_from(h: &History, cap: usize) -> u64 {
 
 /// Per-run totals, oldest first, for the runs from [`complete_from`] on: an
 /// older run's counts would be low, a drop that never happened.
-fn run_stats(h: &History, cap: usize) -> Vec<RunStat> {
+pub(crate) fn run_stats(h: &History, cap: usize) -> Vec<RunStat> {
     let from = complete_from(h, cap);
     let mut stats: Vec<RunStat> = h
         .runs
@@ -142,11 +142,11 @@ fn drifting(h: &History) -> Vec<(String, f64, f64, f64, usize)> {
 /// A fixture row: (`baseid::argname`, scope, runs that set it up, then the
 /// medians over those runs of seconds per run, setup per setup and teardown
 /// per setup).
-type FixtureRow = (String, String, usize, f64, f64, f64);
+pub(crate) type FixtureRow = (String, String, usize, f64, f64, f64);
 
 /// The fixtures costing the most time per run (setup and teardown), over
 /// fixtures set up in at least 3 recorded runs and costing at least 1ms.
-fn slowest_fixtures(h: &History) -> Vec<FixtureRow> {
+pub(crate) fn slowest_fixtures(h: &History) -> Vec<FixtureRow> {
     let med = |mut v: Vec<f64>| {
         v.sort_by(f64::total_cmp);
         median(&v).unwrap_or(0.0)
@@ -326,7 +326,7 @@ fn short(c: &Option<String>) -> String {
 }
 
 /// A date cell: "3h ago" without JS, localized by the script.
-fn when(epoch: u64, now: u64) -> String {
+pub(crate) fn when(epoch: u64, now: u64) -> String {
     format!(
         "<time data-epoch=\"{epoch}\">{}</time>",
         esc(&ago(epoch, now))
@@ -631,7 +631,7 @@ pub fn run_report(sink: &mut Sink, out: Option<&Path>) -> Result<i32> {
     Ok(0)
 }
 
-const DASH_CSS: &str = r#"
+pub(crate) const DASH_CSS: &str = r#"
 :root { --c-fail:#cf222e; --c-flaky:#0969da; --c-time:#4a3aa7; }
 @media (prefers-color-scheme: dark) {
   :root { --c-fail:#f85149; --c-flaky:#3987e5; --c-time:#9085e9; } }
@@ -660,7 +660,7 @@ td.strip { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; white-space:
 #tip b { display:block; }
 "#;
 
-const DASH_JS: &str = r#"
+pub(crate) const DASH_JS: &str = r#"
 (function(){
   document.querySelectorAll('time[data-epoch]').forEach(function(t){
     var d = new Date(Number(t.getAttribute('data-epoch')) * 1000);

@@ -22,6 +22,7 @@
 
 mod cli;
 mod dir;
+pub(crate) mod gh;
 mod http;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -597,6 +598,19 @@ pub fn pull(t: &dyn Transport, sink: &mut Sink) -> Result<Merged> {
     Ok(merge(base, segments))
 }
 
+/// Whether a `base.json`'s history was written by a newer build: [`pull`]
+/// reads it as empty.
+pub fn base_from_newer_build(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(bytes)
+        .ok()
+        .and_then(|v| {
+            v.get("history")?
+                .as_str()
+                .map(packed_history::from_newer_build)
+        })
+        .unwrap_or(false)
+}
+
 /// Publish one segment (immutable, uniquely named — no read-modify-write).
 pub fn push(t: &dyn Transport, seg: &Segment) -> Result<()> {
     // The id becomes a filename (`seg-<id>.json`); a separator or `..` would
@@ -674,15 +688,7 @@ pub fn compact_remote_with(
             // A newer build's history reads as empty here: writing the base
             // back would destroy it. An older build's is dropped: nothing
             // from here on reads it.
-            let newer = serde_json::from_slice::<serde_json::Value>(&bytes)
-                .ok()
-                .and_then(|v| {
-                    v.get("history")?
-                        .as_str()
-                        .map(packed_history::from_newer_build)
-                })
-                .unwrap_or(false);
-            if newer {
+            if base_from_newer_build(&bytes) {
                 anyhow::bail!(
                     "base.json history was written by a newer rstest; compact with that version"
                 );

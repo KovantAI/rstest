@@ -1147,6 +1147,9 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
         Command::Report {
             cost: true, json, ..
         } => crate::cost::run_cost(&mut sink, *json),
+        Command::Report {
+            fleet, json, out, ..
+        } if !fleet.is_empty() => crate::fleet::run_fleet(&mut sink, fleet, *json, out.as_deref()),
         Command::Report { out, .. } => crate::dashboard::run_report(&mut sink, out.as_deref()),
         // Needs the interpreter's path (its venv's packages), not a session.
         Command::SinceGreen { json } => python()
@@ -1222,9 +1225,18 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
         }),
         // `replay` runs the suite (it resolves its own interpreter through the
         // run pipeline) and returns the run's exit code.
-        Command::Replay { run_id, journal } => {
-            crate::replay::run_replay(cli, run_id.as_deref(), journal.as_deref(), &mut sink)
-        }
+        Command::Replay {
+            run_id,
+            journal,
+            ci,
+            leg,
+        } => crate::replay::run_replay(
+            cli,
+            run_id.as_deref(),
+            journal.as_deref(),
+            ci.as_deref().map(|r| (r, leg.as_deref())),
+            &mut sink,
+        ),
     };
     // Verdict subcommands spend exit 1 on "found something", so an error
     // inside them (no interpreter, a failed spawn) must not read as a finding:

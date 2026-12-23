@@ -438,6 +438,28 @@ and carry no interpreter tag. Give each distinct suite its own remote prefix
   does this for you via its `artifact-suffix` input (default
   `<os>-py<version>[-<working-directory>]`).
 
+## Fleet view
+
+One prefix per suite also makes the remotes a list of suites. A platform
+team with many repos can read them all into one report, without running
+anything:
+
+```bash
+rstest report --fleet \
+  s3://ci-cache/rstest/libs-core \
+  s3://ci-cache/rstest/libs-cli \
+  web=s3://other-bucket/rstest/py3.13
+```
+
+It prints the suites by median wall, the flakiest tests across all of them
+(each prefixed with its suite) and each suite's costliest fixtures; `--json`
+and `--out report.html` give the same data as JSON or a page. The
+credential needs only list and read. A remote that can't be read gets an
+`unreachable` row and the rest still report. With the GitHub artifact
+backend, download each suite's segment artifacts into its own directory
+first and pass the directories. See
+[`report --fleet`](../reference/cli-commands.md#many-suites-at-once-fleet).
+
 ## Permissions
 
 The remote needs **list + read + write** on the cache prefix, plus **delete**

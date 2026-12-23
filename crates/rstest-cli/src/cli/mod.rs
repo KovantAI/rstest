@@ -137,6 +137,15 @@ pub(crate) enum Command {
         /// instead of one from the local cache. Takes precedence over RUN_ID.
         #[arg(long, value_name = "FILE")]
         journal: Option<PathBuf>,
+        /// Fetch the journal of a failed GitHub Actions run (its id, or its
+        /// URL) with the `gh` CLI and replay it: the `rstest-replay-*`
+        /// artifact the rstest action uploads on failure.
+        #[arg(long, value_name = "RUN", conflicts_with_all = ["run_id", "journal"])]
+        ci: Option<String>,
+        /// With `--ci`, which journal when a matrix uploaded several: any part
+        /// of the artifact name, e.g. `py3.12`.
+        #[arg(long, value_name = "NAME", requires = "ci")]
+        leg: Option<String>,
     },
 
     /// Print one test's dossier from the caches without running anything:
@@ -175,10 +184,11 @@ pub(crate) enum Command {
     /// tests, duration drift and the runs. Needs no interpreter.
     /// With `--timeline`, print instead when each worker of one parallel run
     /// was busy, from its replay journal; with `--cost`, what the runs cost.
-    #[command(group(clap::ArgGroup::new("report_mode").args(["timeline", "cost"])))]
+    #[command(group(clap::ArgGroup::new("report_mode").args(["timeline", "cost", "fleet"])))]
     Report {
-        /// Where to write it (default `.rstest_cache/report.html`).
-        #[arg(long, value_name = "PATH", conflicts_with = "report_mode")]
+        /// Where to write it (default `.rstest_cache/report.html`). With
+        /// `--fleet`: write the fleet report as HTML there.
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["timeline", "cost"])]
         out: Option<PathBuf>,
         /// Print a per-worker timeline of one parallel run (busy, idle,
         /// startup) from its replay journal, instead of the HTML dashboard.
@@ -196,8 +206,14 @@ pub(crate) enum Command {
         /// billed core-minutes, idle workers and a right-sizing `-n`.
         #[arg(long)]
         cost: bool,
-        /// With `--timeline` or `--cost`: emit it as JSON (schema-stamped) to
-        /// stdout.
+        /// One report across many suites' shared caches instead: each SPEC is
+        /// `[name=]REMOTE`, any `--cache-remote` value or a local
+        /// `.rstest_cache` dir. Prints the suites by median wall, the
+        /// flakiest tests across them and each suite's fixture hotspots.
+        #[arg(long, value_name = "SPEC", num_args = 1..)]
+        fleet: Vec<String>,
+        /// With `--timeline`, `--cost` or `--fleet`: emit it as JSON
+        /// (schema-stamped) to stdout.
         #[arg(long, requires = "report_mode")]
         json: bool,
     },

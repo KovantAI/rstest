@@ -656,6 +656,7 @@ failures onto one test or skew the scheduling baseline.
 $ rstest replay                     # replay the most recent local run
 $ rstest replay <run-uid>           # replay a specific journaled run
 $ rstest replay --journal ci.json   # replay a downloaded CI journal
+$ rstest replay --ci <run-id|url>   # fetch a failed GitHub Actions run's journal and replay it
 ```
 
 #### `--journal <FILE>`
@@ -683,6 +684,23 @@ replays it locally:
 ```console
 $ rstest replay --journal ./rstest-replay-tests-0/latest.json
 ```
+
+#### `--ci <RUN>`
+
+Fetch the journal of a failed GitHub Actions run with the `gh` CLI and replay
+it. `RUN` is the run id (run from inside the repo's checkout, `gh` picks the
+repo) or the run's URL, such as
+`https://github.com/OWNER/REPO/actions/runs/123` (a `/job/...` tail is fine).
+rstest looks for the run's `rstest-replay-*` artifact, which the bundled
+action uploads when tests fail (its `upload-replay` input), downloads it under
+`.rstest_cache/replay/ci/<run-id>/` and replays it. Needs `gh` on `PATH`,
+logged in. Not with `<run-uid>` or `--journal`.
+
+#### `--leg <NAME>`
+
+With `--ci`, pick the journal when a matrix uploaded several, one per failing
+leg: any part of the artifact name, such as `py3.12`. Without it, a run with
+several journals lists them and exits.
 
 For the full CI-to-local walkthrough (download, portability rules, what to
 read in the output), see
@@ -1068,6 +1086,56 @@ predating cost data. CPU time is only measured under
 (`{meta, runs_without_cost, subset_runs, groups}`). Field reference:
 [Cost JSON](output-schemas.md#cost). As with the page, run it after
 `--cache-pull` on CI to see every runner's runs.
+
+#### Many suites at once: `--fleet`
+
+`rstest report --fleet SPEC...` reads many suites' shared caches into one
+report, for a platform team that wants to know which suite to fix first.
+Each SPEC is `[name=]REMOTE`: any [`--cache-remote`](cli.md#-cache-remote-urldir-cache-pull-cache-push)
+value (a directory, `file://`, `s3://`, `gs://`, `http(s)://`) or a local
+`.rstest_cache` directory. The name defaults to the remote's last path
+segment; two suites with the same name are refused, so name them
+(`--fleet core=s3://a/rstest/py3.13 cli=s3://b/rstest/py3.13`).
+
+```console
+$ rstest report --fleet s3://ci-cache/rstest/libs-core s3://ci-cache/rstest/libs-cli old=./old-cache
+3 suite(s), slowest median wall first:
+  libs-core  20 runs, last 3h ago, wall 4m12s, 3 flaky
+  libs-cli   12 runs, last 1d ago, wall 52.0s, 0 flaky
+  old        unreachable: no such directory
+
+Flakiest tests across the fleet:
+    4 flips  worse    libs-core: tests/test_db.py::test_pool_reuse
+    2 flips  steady   libs-core: tests/test_api.py::test_retry
+
+Fixture hotspots (median seconds per run, setup and teardown):
+  libs-core
+       38.2s  session   tests/conftest.py::postgres
+  libs-cli
+        2.1s  module    tests/conftest.py::tmp_repo
+```
+
+- Suites: run count, newest run, median wall over the runs that recorded
+  it, and flaky test count. A suite whose runs all predate rstest 0.16 has
+  no wall; it shows `test time`, the median of summed test call seconds per
+  run, instead.
+- Flakiest tests: the top 20 across every suite by flips, each prefixed with
+  its suite, ranked as in [`flaky`](#flaky).
+- Fixture hotspots: each suite's 5 costliest fixtures per run, as in the
+  dashboard's slowest fixtures. Fixture ids are relative to their own
+  project, so they are listed per suite and never joined across suites.
+
+Each remote is pulled into memory with the caller's credentials, as for
+`--cache-pull`; nothing is written locally or to the remote. A remote that
+can't be read (missing directory, auth error, a history written by a newer
+rstest) gets one `unreachable` row and the rest still report; the command
+exits `1` only when no remote could be read. `--json` writes the same data
+(`{meta, suites, flaky, fixtures}`) to stdout; field reference:
+[Fleet JSON](output-schemas.md#fleet). `--out FILE` writes it as a
+self-contained HTML page instead. The GitHub artifact backend has no remote
+to list: download each suite's artifacts into a directory and pass those.
+See [Fleet view](../guides/ci-shared-cache.md#fleet-view) for one prefix per
+suite.
 
 ### `since-green`
 
