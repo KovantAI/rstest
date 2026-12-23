@@ -132,7 +132,7 @@ fn outputs() -> Vec<Output> {
             name: "flake-log",
             title: "Flake log",
             source: "`.rstest_cache/flakes.json`",
-            schema: schema_of::<HashMap<String, crate::reporting::flakes::FlakeStats>>(),
+            schema: schema_of::<crate::reporting::flakes::FlakeLog>(),
         },
     ]
 }

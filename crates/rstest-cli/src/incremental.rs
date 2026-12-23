@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use crate::cache;
 
 /// Filename of the last-green baseline within the cache dir.
-pub const FILE: &str = "last_green.json";
+pub const FILE: &str = "since_green_baseline.json";
 
 const SCHEMA: u32 = 2;
 

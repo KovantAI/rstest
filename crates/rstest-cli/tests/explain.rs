@@ -42,9 +42,28 @@ fn fresh_dir(tag: &str) -> PathBuf {
 fn write_cache(dir: &Path, name: &str, doc: &Value) {
     std::fs::write(
         dir.join(".rstest_cache").join(name),
-        serde_json::to_vec(doc).unwrap(),
+        serde_json::to_vec(&stamped(name, doc)).unwrap(),
     )
     .unwrap();
+}
+
+/// `doc` (a bare nodeid map) in the versioned on-disk shape of `name`:
+/// durations and flakes sit under `tests` beside `schema`, a duration as its
+/// `secs`. Other files are written as given.
+fn stamped(name: &str, doc: &Value) -> Value {
+    match name {
+        "durations.json" => {
+            let tests: serde_json::Map<String, Value> = doc
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| (k.clone(), json!({ "secs": v })))
+                .collect();
+            json!({ "schema": 1, "tests": tests })
+        }
+        "flakes.json" => json!({ "schema": 1, "tests": doc }),
+        _ => doc.clone(),
+    }
 }
 
 /// `history.msgpack` in the positional (array) encoding `rmp_serde::to_vec`
@@ -556,7 +575,7 @@ fn rstest_cache_env_redirects_the_run_scoped_caches() {
     std::fs::create_dir_all(&alt).unwrap();
     std::fs::write(
         alt.join("durations.json"),
-        serde_json::to_vec(&json!({ ID: 3.0 })).unwrap(),
+        serde_json::to_vec(&stamped("durations.json", &json!({ ID: 3.0 }))).unwrap(),
     )
     .unwrap();
     std::fs::write(

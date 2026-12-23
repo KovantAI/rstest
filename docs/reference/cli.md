@@ -439,7 +439,7 @@ such modules from a test file, or keep full runs on the gating path.
 Incremental testing against the last green run. (To see what changed since
 the last green run instead, use [`rstest since-green`](cli-commands.md#since-green).)
 rstest records the git commit
-of the last fully-passing run in the cache (`last_green.json`) and uses it as
+of the last fully-passing run in the cache (`since_green_baseline.json`) and uses it as
 the [`--changed`](#-changedrev) base. The baseline advances **only when a run
 is fully green**, so a failing test keeps being selected until it passes.
 
@@ -457,7 +457,7 @@ is fully green**, so a failing test keeps being selected until it passes.
 - Like `--changed`, it sees only git-tracked first-party source. Changes the
   fingerprint can't see (a same-version reinstall, or an interpreter with no
   discoverable site-packages) are not detected: delete
-  `.rstest_cache/last_green.json` (or do one full run) after such a change.
+  `.rstest_cache/since_green_baseline.json` (or do one full run) after such a change.
 
 ### `--incremental`
 

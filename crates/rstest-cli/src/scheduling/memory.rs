@@ -19,10 +19,20 @@ const KEPT: usize = 5;
 /// orchestrator, the OS, and what the tests spawn.
 const HEADROOM: f64 = 0.8;
 
-#[derive(Default, Serialize, Deserialize)]
+const SCHEMA: u32 = 1;
+
+#[derive(Serialize, Deserialize)]
 struct Stored {
+    schema: u32,
     /// Peak worker RSS in bytes, one per run, oldest first.
     peaks: Vec<u64>,
+}
+
+impl cache::Versioned for Stored {
+    const SCHEMA: u32 = SCHEMA;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
 }
 
 /// Record the largest worker peak RSS of this run.
@@ -31,19 +41,23 @@ pub fn record(peak: u64) {
 }
 
 fn record_in(path: &Path, peak: u64) {
-    let mut s = load(path);
-    s.peaks.push(peak);
-    let excess = s.peaks.len().saturating_sub(KEPT);
-    s.peaks.drain(..excess);
-    if let Ok(bytes) = serde_json::to_vec(&s) {
-        let _ = cache::write_atomic(path, &bytes);
-    }
+    let mut peaks = load(path);
+    peaks.push(peak);
+    let excess = peaks.len().saturating_sub(KEPT);
+    peaks.drain(..excess);
+    let _ = cache::store_versioned(
+        path,
+        &Stored {
+            schema: SCHEMA,
+            peaks,
+        },
+    );
 }
 
-fn load(path: &Path) -> Stored {
-    std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
+/// The recorded peaks, oldest first (missing/corrupt/other schema = none).
+fn load(path: &Path) -> Vec<u64> {
+    cache::load_versioned::<Stored>(path)
+        .map(|s| s.peaks)
         .unwrap_or_default()
 }
 
@@ -76,7 +90,7 @@ fn gib(bytes: u64) -> String {
 /// The cap on `n` auto workers, when the recorded peak RSS and the memory
 /// limit allow fewer.
 pub fn cap(n: usize) -> Option<Cap> {
-    let peak = load(&cache::file(FILE)).peaks.into_iter().max()?;
+    let peak = load(&cache::file(FILE)).into_iter().max()?;
     cap_for(n, peak, limit()?)
 }
 

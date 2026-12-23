@@ -36,20 +36,33 @@ fn call_report(id: &str, outcome: &str, d: f64) -> crate::proto::Report {
 // --- invalidation --------------------------------------------------------
 
 #[test]
-fn read_map_accepts_legacy_bare_and_tagged() {
-    // Legacy: bare floats -> untagged.
-    let legacy = read_map(br#"{"a::t":1.5}"#);
-    assert_eq!(legacy["a::t"].secs, 1.5);
-    assert!(!legacy["a::t"].is_tagged());
-    // Tagged: full object round-trips.
-    let tagged = read_map(br#"{"a::t":{"secs":2.0,"src":"a.py","hash":"ab"}}"#);
-    assert_eq!(tagged["a::t"].secs, 2.0);
+fn stamped_round_trip_and_an_unstamped_cache_reads_empty() {
+    let root = temp_root("stamp");
+    let path = root.join(FILE);
+    let tests = HashMap::from([("a::t".to_string(), tagged(2.0, "a.py", Some("ab".into())))]);
+    store_to(&path, tests);
+    let got = load_raw_from(&path);
     assert_eq!(
-        (tagged["a::t"].src.as_str(), tagged["a::t"].hash.as_str()),
-        ("a.py", "ab")
+        (
+            got["a::t"].secs,
+            got["a::t"].src.as_str(),
+            got["a::t"].hash.as_str()
+        ),
+        (2.0, "a.py", "ab")
     );
-    // Garbage degrades to empty, never a panic.
-    assert!(read_map(b"not json").is_empty());
+    assert_eq!(sum_secs_in(&root), Some(2.0));
+    // The pre-schema shapes (a bare nodeid map, of floats or of objects)
+    // start cold, as does garbage.
+    for old in [
+        &br#"{"a::t":1.5}"#[..],
+        br#"{"a::t":{"secs":2.0,"src":"a.py","hash":"ab"}}"#,
+        b"not json",
+    ] {
+        std::fs::write(&path, old).unwrap();
+        assert!(load_raw_from(&path).is_empty());
+        assert_eq!(sum_secs_in(&root), None);
+    }
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A unique temp dir standing in for the cwd / rootdir, so tests resolve
@@ -213,7 +226,7 @@ fn regressed_baseline_survives_an_edit_to_its_file() {
         ),
         ("test_a.py::ok".to_string(), tagged(0.2, "test_a.py", old)),
     ]);
-    std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+    store_to(&path, raw);
     std::fs::write(&file, b"# edited\ndef test_slow(): pass\n").unwrap();
     std::fs::File::options()
         .write(true)

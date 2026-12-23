@@ -37,8 +37,8 @@ use crate::reporting::report::Run;
 pub const FILE: &str = "durations.json";
 
 /// A cached call duration, tagged with its source file and that file's content
-/// hash when recorded. Both empty marks an untagged entry (legacy bare float,
-/// or a run that could not locate the source), which is never invalidated.
+/// hash when recorded. Both empty marks an untagged entry (a run that could not
+/// locate the source), kept while its test file exists.
 #[derive(Clone, Serialize, Deserialize)]
 struct Timing {
     secs: f64,
@@ -77,35 +77,39 @@ impl Timing {
     }
 }
 
-/// Accepts both the tagged on-disk form and the legacy bare-float one, so an
-/// upgrade reads old caches instead of discarding them. A JSON number can only
-/// be `Bare` (a struct needs a map); an object can only be `Tagged`.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum StoredTiming {
-    Tagged(Timing),
-    Bare(f64),
+const SCHEMA: u32 = 1;
+
+/// `durations.json` as stored: `{"schema": 1, "tests": {nodeid: Timing}}`.
+/// An unversioned file from an older rstest reads as empty (start cold).
+#[derive(Serialize, Deserialize)]
+struct Stored {
+    schema: u32,
+    tests: HashMap<String, Timing>,
 }
 
-impl From<StoredTiming> for Timing {
-    fn from(s: StoredTiming) -> Timing {
-        match s {
-            StoredTiming::Tagged(t) => t,
-            StoredTiming::Bare(secs) => Timing::untagged(secs),
-        }
+impl cache::Versioned for Stored {
+    const SCHEMA: u32 = SCHEMA;
+    fn schema(&self) -> u32 {
+        self.schema
     }
 }
 
-fn read_map(bytes: &[u8]) -> HashMap<String, Timing> {
-    let raw: HashMap<String, StoredTiming> = serde_json::from_slice(bytes).unwrap_or_default();
-    raw.into_iter().map(|(k, v)| (k, v.into())).collect()
+/// Raw on-disk entries at `path` (missing/corrupt/other schema = empty), not
+/// yet validated.
+fn load_raw_from(path: &Path) -> HashMap<String, Timing> {
+    cache::load_versioned::<Stored>(path)
+        .map(|s| s.tests)
+        .unwrap_or_default()
 }
 
-/// Raw on-disk entries at `path` (missing/corrupt = empty), not yet validated.
-fn load_raw_from(path: &Path) -> HashMap<String, Timing> {
-    std::fs::read(path)
-        .map(|b| read_map(&b))
-        .unwrap_or_default()
+fn store_to(path: &Path, tests: HashMap<String, Timing>) {
+    let _ = cache::store_versioned(
+        path,
+        &Stored {
+            schema: SCHEMA,
+            tests,
+        },
+    );
 }
 
 /// Content hash of `path`, or None if it can't be read (deleted/renamed).
@@ -356,18 +360,15 @@ fn persist_to(
     if cache.is_empty() {
         return;
     }
-    if let Ok(bytes) = serde_json::to_vec(&cache) {
-        let _ = cache::write_atomic(path, &bytes);
-    }
+    store_to(path, cache);
 }
-/// Sum of cached call durations in a project's cache dir, tolerant of both
-/// on-disk formats.
+/// Sum of cached call durations in a project's cache dir.
 /// The monorepo planner's fallback cost for caches written before wall tracking.
 /// Not fingerprint-validated: `project` need not be the cwd, so its nodeid-
 /// relative paths would not resolve here, and the sum is only a coarse weight.
 pub fn sum_secs_in(cache_dir: &Path) -> Option<f64> {
-    let bytes = std::fs::read(cache_dir.join(FILE)).ok()?;
-    Some(read_map(&bytes).values().map(|t| t.secs).sum())
+    let s = cache::load_versioned::<Stored>(&cache_dir.join(FILE))?;
+    Some(s.tests.values().map(|t| t.secs).sum())
 }
 
 /// Load the duration cache: nodeid -> call seconds, with stale and vanished

@@ -49,10 +49,16 @@ Every run (except `--dist each` and `rstest replay`) merges its events into
 
 ```json
 {
-  "tests/test_ws.py::test_reconnect": { "flaky": 7, "failed": 2, "last_epoch": 1783850000, "last_failed_epoch": 1783800000 },
-  "tests/test_api.py::test_poll":     { "flaky": 1, "failed": 0, "last_epoch": 1783700000, "last_failed_epoch": 0 }
+  "schema": 1,
+  "tests": {
+    "tests/test_ws.py::test_reconnect": { "flaky": 7, "failed": 2, "last_epoch": 1783850000, "last_failed_epoch": 1783800000 },
+    "tests/test_api.py::test_poll":     { "flaky": 1, "failed": 0, "last_epoch": 1783700000, "last_failed_epoch": 0 }
+  }
 }
 ```
+
+`schema` is the file format version. A file written by an older rstest
+(no `schema`) is ignored and the history starts over.
 
 - `flaky`: runs where the test passed only after rerun(s)
 - `failed`: runs where it hard-failed (quarantined failures included)

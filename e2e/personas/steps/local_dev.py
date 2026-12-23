@@ -702,14 +702,14 @@ def _inflight_not_lastfailed(world):
 
 @then("flakes.json has no entry for any in-flight test")
 def _inflight_not_flaky(world):
-    flakes = _read_json(world.project / ".rstest_cache/flakes.json") or {}
+    flakes = (_read_json(world.project / ".rstest_cache/flakes.json") or {}).get("tests", {})
     hit = sorted(_inflight(world) & set(flakes))
     assert not hit, f"in flakes.json: {hit}"
 
 
 @then("durations.json has no 0.0 duration for any in-flight test")
 def _inflight_no_zero_duration(world):
-    durs = _read_json(world.project / ".rstest_cache/durations.json") or {}
+    durs = (_read_json(world.project / ".rstest_cache/durations.json") or {}).get("tests", {})
     zero = sorted(n for n in _inflight(world) if n in durs and durs[n].get("secs") == 0.0)
     assert not zero, f"zero durations: {zero}"
 

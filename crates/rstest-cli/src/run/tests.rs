@@ -1099,7 +1099,7 @@ fn require_baseline_accepts_the_baseline_the_regress_gate_uses() {
     assert!(check_require_baseline(&cli, true).is_ok());
     std::fs::write(
         dir.join("durations.json"),
-        br#"{"gone.py::t":{"secs":1.0,"src":"rstest-no-such-dir/gone.py","hash":"00"}}"#,
+        br#"{"schema":1,"tests":{"gone.py::t":{"secs":1.0,"src":"rstest-no-such-dir/gone.py","hash":"00"}}}"#,
     )
     .unwrap();
     assert!(crate::scheduling::durations::load().is_empty());

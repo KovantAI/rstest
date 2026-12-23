@@ -83,28 +83,26 @@ fn write_local_overlays_durations_and_flakes_onto_local_cache() {
     };
     // Local-only history the pull must keep, plus a shared key it overrides,
     // plus a tagged entry whose source vanished, which the overlay prunes
-    // (fingerprint self-heal). Untagged bare floats are kept while their
+    // (fingerprint self-heal). Untagged entries are kept while their
     // test file exists (ids hang off the crate dir, cargo test's cwd).
     let gone_src = dir.join("test_gone.py");
     std::fs::write(
         dir.join(durations::FILE),
-        serde_json::to_vec(&serde_json::json!({
-            "src/lib.rs::local": 1.0,
-            "src/lib.rs::shared": 2.0,
+        serde_json::to_vec(&serde_json::json!({ "schema": 1, "tests": {
+            "src/lib.rs::local": { "secs": 1.0 },
+            "src/lib.rs::shared": { "secs": 2.0 },
             "gone::t": { "secs": 4.0, "src": gone_src, "hash": "h" },
-        }))
+        }}))
         .unwrap(),
     )
     .unwrap();
-    std::fs::write(
-        dir.join(flakes::FILE),
-        serde_json::to_vec(&HashMap::from([
+    flakes::store_to(
+        &dir.join(flakes::FILE),
+        HashMap::from([
             ("local".to_string(), stats(1, 0)),
             ("shared".to_string(), stats(1, 1)),
-        ]))
-        .unwrap(),
-    )
-    .unwrap();
+        ]),
+    );
 
     let merged = Merged {
         scope_costs: Default::default(),
@@ -1171,13 +1169,17 @@ fn write_local_overlays_pulled_scope_costs() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(SCOPE_FILE);
-    std::fs::write(&path, r#"{"local.py": 1.0, "db.py": 0.1}"#).unwrap();
+    std::fs::write(
+        &path,
+        r#"{"schema": 1, "scopes": {"local.py": 1.0, "db.py": 0.1}}"#,
+    )
+    .unwrap();
     let merged = Merged {
         scope_costs: HashMap::from([("db.py".to_string(), 4.0)]),
         ..Merged::default()
     };
     write_local_in(&dir, &merged);
-    let got: HashMap<String, f64> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let got = crate::scheduling::scope_costs::load_scope_costs_from(&path);
     assert_eq!(
         got,
         HashMap::from([("local.py".into(), 1.0), ("db.py".into(), 4.0)])

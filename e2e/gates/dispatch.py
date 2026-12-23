@@ -380,20 +380,24 @@ def gate_auto_lazy_long_pole_budget(g, args, binary):
     def seed(collect, mode_walls=None):
         cache.mkdir(parents=True, exist_ok=True)
         timings = {
-            f"{f}::test_x[{i}]": (40.0 if f == "test_big.py" else 10.0) / 500
+            f"{f}::test_x[{i}]": {"secs": (40.0 if f == "test_big.py" else 10.0) / 500}
             for f in files
             for i in range(500)
         }
-        (cache / "durations.json").write_text(json.dumps(timings), encoding="utf-8")
+        (cache / "durations.json").write_text(
+            json.dumps({"schema": 1, "tests": timings}), encoding="utf-8"
+        )
         (cache / "collect.json").unlink(missing_ok=True)
         if collect is not None:
             (cache / "collect.json").write_text(
-                json.dumps({"secs": collect, "epoch": 0}), encoding="utf-8"
+                json.dumps({"schema": 1, "secs": collect, "epoch": 0}), encoding="utf-8"
             )
         # Every run records its mode's wall: start each check from a known one.
         (cache / "mode_wall.json").unlink(missing_ok=True)
         if mode_walls is not None:
-            (cache / "mode_wall.json").write_text(json.dumps(mode_walls), encoding="utf-8")
+            (cache / "mode_wall.json").write_text(
+                json.dumps({"schema": 1, **mode_walls}), encoding="utf-8"
+            )
 
     def picked_lazy():
         r = g.run("-n", "8", cwd=proj)
@@ -1452,7 +1456,9 @@ def gate_order_fail_fast(g, args, binary):
         "fail-fast: failure recorded in flakes.json",
         r.returncode == 1
         and flakes.exists()
-        and any(k.endswith("test_red") for k in json.loads(flakes.read_text(encoding="utf-8"))),
+        and any(
+            k.endswith("test_red") for k in json.loads(flakes.read_text(encoding="utf-8"))["tests"]
+        ),
         f"rc={r.returncode} " + r.stderr[-200:],
     )
     # Pool path loads that history and leads with the red test.
@@ -1691,7 +1697,7 @@ def gate_budget(g, args, binary):
     check(
         "budget: a green --since-green budget run leaves the baseline alone",
         r.returncode == 0
-        and not (cache / "last_green.json").exists()
+        and not (cache / "since_green_baseline.json").exists()
         and "baseline not advanced" in r.stderr,
         f"rc={r.returncode} " + r.stderr[-300:],
     )
@@ -1699,7 +1705,7 @@ def gate_budget(g, args, binary):
     g.run("-n", "2", cwd=str(green))
     check(
         "budget: the same runs without --budget record both",
-        (cache / "last_green.json").exists() and (cache / "green_env.json").exists(),
+        (cache / "since_green_baseline.json").exists() and (cache / "green_env.json").exists(),
         f"rc={r.returncode} " + r.stderr[-300:],
     )
     # It picks from the pool's dispatch list: refused where there is none.
@@ -1840,7 +1846,7 @@ def gate_fixture_cost_dispatch(g, args, binary):
         r = g.run("-n", "4", "--collect", "full", cwd=proj, env_extra={"SETUP_LOG": str(log)})
         check(f"fixture-cost {run}: suite passes", "241 passed" in r.stdout, r.stdout[-300:])
     saved = proj / ".rstest_cache" / "scope_costs.json"
-    costs = json.loads(saved.read_text()) if saved.exists() else {}
+    costs = json.loads(saved.read_text())["scopes"] if saved.exists() else {}
     check(
         "fixture-cost: the setup cost is recorded",
         costs.get("test_db.py", 0) >= 0.5,
@@ -1850,7 +1856,7 @@ def gate_fixture_cost_dispatch(g, args, binary):
     check("fixture-cost warm: costly module fixture set up once", len(setups) == 1, str(setups))
     # The duration cache learns each test's own (function fixture) setup for
     # scheduling, without the module fixture its first test happened to pay.
-    timings = json.loads((proj / ".rstest_cache" / "durations.json").read_text())
+    timings = json.loads((proj / ".rstest_cache" / "durations.json").read_text())["tests"]
     own = {k.split("::")[1]: t.get("setup", 0) for k, t in timings.items() if "test_db.py" in k}
     check(
         "fixture-cost: own fixture setup learned, module fixture left out",

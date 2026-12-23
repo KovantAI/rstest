@@ -497,9 +497,7 @@ fn write_local_in(dir: &Path, merged: &Merged) {
             for (k, v) in &merged.flakes {
                 f.insert(k.clone(), *v);
             }
-            if let Ok(bytes) = serde_json::to_vec(&f) {
-                let _ = cache::write_atomic(&path, &bytes);
-            }
+            flakes::store_to(&path, f);
         }
         // Runs already in the local history (this machine's own, pushed
         // earlier) dedupe by run id.

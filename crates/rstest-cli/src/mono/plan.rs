@@ -148,10 +148,14 @@ mod cost_tests {
         let dir = scratch("wall");
         std::fs::write(
             dir.join(".rstest_cache/durations.json"),
-            br#"{"t::a":0.05,"t::b":0.05}"#,
+            br#"{"schema":1,"tests":{"t::a":{"secs":0.05},"t::b":{"secs":0.05}}}"#,
         )
         .unwrap();
-        std::fs::write(dir.join(".rstest_cache/wall.json"), b"35.3").unwrap();
+        std::fs::write(
+            dir.join(".rstest_cache/wall.json"),
+            br#"{"schema":1,"secs":35.3,"epoch":0}"#,
+        )
+        .unwrap();
         assert_eq!(project_cost(&dir.join(".rstest_cache")), Some(35.3));
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -162,7 +166,7 @@ mod cost_tests {
         let dir = scratch("nowall");
         std::fs::write(
             dir.join(".rstest_cache/durations.json"),
-            br#"{"t::a":1.5,"t::b":0.5}"#,
+            br#"{"schema":1,"tests":{"t::a":{"secs":1.5},"t::b":{"secs":0.5}}}"#,
         )
         .unwrap();
         assert_eq!(project_cost(&dir.join(".rstest_cache")), Some(2.0));
