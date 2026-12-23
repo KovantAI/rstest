@@ -749,8 +749,10 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
         # A passed report waits for the item's next frame (the next report or
         # `item_done`), so a test costs one pipe write. Anything the
         # orchestrator acts on (a failure for -x / --maxfail, a skip's reason)
-        # or shows live goes out at once.
-        if payload["outcome"] == "passed" and not self._stream_output:
+        # goes out at once, and so does a live stream's passed setup: an
+        # editor marks the test running on it. Its passed call and teardown
+        # ride with `item_done` (a test is done only once teardown is in).
+        if payload["outcome"] == "passed" and not (self._stream_output and report.when == "setup"):
             self._conn.hold("report", payload)
         else:
             self._conn.send("report", payload)

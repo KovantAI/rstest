@@ -2084,13 +2084,15 @@ def test_a_failed_report_goes_out_at_once_and_a_passed_call_is_held():
     assert [k for k, _ in p._conn.sent] == ["report"]
 
 
-def test_live_stream_sends_every_report_at_once(monkeypatch):
+def test_live_stream_sends_setup_at_once_and_holds_passed_call_and_teardown(monkeypatch):
+    # An editor marks a test running on its setup report; the passed call
+    # and teardown ride with `item_done`, so a test costs two writes, not three.
     monkeypatch.setenv("RSTEST_STREAM_OUTPUT", "1")
     p = StreamPlugin(_SplitConn())
-    p.pytest_runtest_logreport(mk_report("setup", "passed"))
-    p.pytest_runtest_logreport(mk_report("call", "passed"))
-    assert p._conn.held == []
-    assert len(p._conn.sent) == 2
+    for when in ("setup", "call", "teardown"):
+        p.pytest_runtest_logreport(mk_report(when, "passed"))
+    assert [r["when"] for _, r in p._conn.sent] == ["setup"]
+    assert [r["when"] for _, r in p._conn.held] == ["call", "teardown"]
 
 
 def _session_with(items):

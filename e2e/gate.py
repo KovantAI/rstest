@@ -189,6 +189,7 @@ from gates.reporting import (
 )
 from gates.serve_watch import (
     gate_bisect,
+    gate_json_live,
     gate_migrate_check,
     gate_try,
     gate_watch_incremental,
@@ -402,6 +403,7 @@ def main():
         gate_bisect,
         gate_watch_mode,
         gate_watch_rundone,
+        gate_json_live,
         gate_watch_incremental,
     )
     assert len(set(sections)) == len(sections), "a section is listed twice"

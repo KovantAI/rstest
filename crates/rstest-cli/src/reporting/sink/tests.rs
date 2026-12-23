@@ -167,7 +167,7 @@ fn stream_reports_are_flushed_on_a_timer_and_events_at_once() {
     );
 
     std::thread::sleep(super::STREAM_FLUSH_EVERY);
-    sink.flush_stream_if_due();
+    sink.flush_if_due();
     let (writes, lines) = {
         let g = inner.0.lock().unwrap();
         (g.0, String::from_utf8_lossy(&g.1).lines().count())
@@ -177,4 +177,33 @@ fn stream_reports_are_flushed_on_a_timer_and_events_at_once() {
     sink.emit_event(serde_json::json!({"event": "sessionfinish"}));
     let g = inner.0.lock().unwrap();
     assert!(String::from_utf8_lossy(&g.1).ends_with("{\"event\":\"sessionfinish\"}\n"));
+}
+
+/// `--output json` puts stdout behind a buffer: report lines leave on the
+/// stream timer (or `flush_now`), not one write each, and a stderr note
+/// still lands after the lines printed before it.
+#[test]
+fn buffered_stdout_flushes_on_timer_and_before_stderr() {
+    let (mut sink, cap) = Sink::captured();
+    sink.buffer_out();
+    sink.out_line("{\"a\":1}");
+    sink.flush_if_due();
+    assert_eq!(cap.out(), "", "held until the interval passes");
+
+    std::thread::sleep(super::STREAM_FLUSH_EVERY);
+    sink.flush_if_due();
+    assert_eq!(cap.out(), "{\"a\":1}\n");
+
+    sink.out_line("{\"b\":2}");
+    sink.warn("note");
+    assert_eq!(
+        cap.out(),
+        "{\"a\":1}\n{\"b\":2}\n",
+        "stdout first, as in warn"
+    );
+    assert_eq!(cap.err(), "note\n");
+
+    sink.out_line("{\"c\":3}");
+    sink.flush_now();
+    assert!(cap.out().ends_with("{\"c\":3}\n"));
 }

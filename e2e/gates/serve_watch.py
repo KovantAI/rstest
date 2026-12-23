@@ -185,6 +185,74 @@ def gate_watch_rundone(g, args, binary):
             proc.kill()
 
 
+def gate_json_live(g, args, binary):
+    """`-n 1 --output json --stream-json`: both are buffered, and the
+    single-worker loop has no idle tick, so it flushes before blocking. A
+    finished test's report must be readable while the next test still runs."""
+    print("== json live (single worker) ==")
+    wd = g.tmp / "json_live"
+    wd.mkdir(exist_ok=True)
+    started = wd / "slow_started"
+    started.unlink(missing_ok=True)
+    (wd / "test_j.py").write_text(
+        "import pathlib, time\n"
+        "def test_fast(): pass\n"
+        "def test_slow():\n"
+        f"    pathlib.Path({str(started)!r}).write_text('x')\n"
+        "    time.sleep(6)\n"
+    )
+    sj = wd / "stream.ndjson"
+    env = dict(os.environ, VIRTUAL_ENV=str(g.venv), RSTEST_WORKER_PATH=str(REPO / "python"))
+    proc = subprocess.Popen(
+        [str(binary), "test_j.py", "-n", "1", "--output", "json", "--stream-json", str(sj)],
+        cwd=str(wd),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+
+    import queue
+    import threading
+
+    lines: queue.Queue[str] = queue.Queue()
+
+    def _pump():
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            lines.put(line)
+
+    threading.Thread(target=_pump, daemon=True).start()
+
+    def fast_call(text):
+        return any(
+            '"test_j.py::test_fast"' in ln and '"when":"call"' in ln for ln in text.splitlines()
+        )
+
+    try:
+        deadline = time.time() + 60
+        while not started.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        time.sleep(1.5)  # well past STREAM_FLUSH_EVERY, well short of the sleep
+        out = ""
+        while not lines.empty():
+            out += lines.get()
+        live = proc.poll() is None and started.exists()
+        check(
+            "json live: stdout has the finished test mid-run", live and fast_call(out), out[-300:]
+        )
+        sj_text = sj.read_text() if sj.exists() else ""
+        check(
+            "json live: --stream-json has the finished test mid-run",
+            live and fast_call(sj_text),
+            sj_text[-300:],
+        )
+        proc.wait(timeout=60)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
 def gate_try(g, args, binary):
     print("== try (pytest-vs-rstest parity proof) ==")
     # A clean all-pass suite: pytest and rstest -n auto agree, so `try` reports

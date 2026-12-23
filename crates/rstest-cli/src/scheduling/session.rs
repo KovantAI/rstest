@@ -38,6 +38,8 @@ pub(crate) fn run_session(
     } else {
         worker::Stdio::Null
     };
+    // A child sharing stdout must not overtake lines still buffered here.
+    sink.flush_now();
     let mut w = worker::Worker::spawn_with_io(python, None, io, worker_env)?;
     // Byte-exact session: survive SIGINT/SIGTERM so the reports are
     // still written (see `SingleWorkerInterrupts`). Passthrough (`-s`,
@@ -59,6 +61,11 @@ pub(crate) fn run_session(
     let mut reruns_seen: Vec<String> = Vec::new();
     let mut session_peak: Option<u64> = None;
     let exitstatus = loop {
+        // No idle tick here: flush buffered output before blocking, so a
+        // reader is not a burst behind while a slow test runs.
+        if !w.has_buffered_events() {
+            sink.flush_now();
+        }
         let event = match w.recv() {
             Ok(event) => event,
             // The session died under the signal (a process-group

@@ -256,6 +256,12 @@ impl EventReader {
         }
     }
 
+    /// Whether the next [`EventReader::recv`] can decode from bytes already
+    /// read, without blocking on the worker.
+    pub fn has_buffered(&self) -> bool {
+        !self.events.get_ref().buffer().is_empty()
+    }
+
     /// Block for the next event, then also decode every event whose bytes
     /// already sit in the read buffer, so a reader thread hands the event
     /// loop one batch per wakeup (a test's reports and `item_done` arrive in
@@ -453,6 +459,12 @@ impl Worker {
             .context("event reader was detached; recv is unavailable after take_reader")?
             .recv();
         res.map_err(|e| self.explain_failure(e))
+    }
+
+    /// Whether the attached reader holds bytes of an unread event, so the
+    /// next [`Worker::recv`] will not block (see [`EventReader::has_buffered`]).
+    pub fn has_buffered_events(&self) -> bool {
+        self.reader.as_ref().is_some_and(EventReader::has_buffered)
     }
 
     /// `e` (this worker's failed event stream) with [`Worker::death_detail`]
