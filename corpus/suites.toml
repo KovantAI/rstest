@@ -105,6 +105,11 @@ install = ["--group tests", "-e .[all]"]
 # editing upstream. Drop once fastapi bumps its starlette pin past the alias.
 # The CallSpec2 warning from anyio's plugin: see [anyio].
 args = ["-W", "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning", "-W", "ignore::pytest.PytestRemovedIn10Warning"]
+# fastapi's own CI runs `-n auto --dist loadgroup` (scripts/test.sh): its
+# tutorial tests share cwd files (static/, log.txt, image.png) and rely on
+# xdist_group("workdir_lock"), which only loadgroup honors. Default dist
+# raced 7-10 of them per run (2026-12-22); loadgroup 0 in 3 runs.
+rstest_args = ["--dist", "loadgroup"]
 
 [starlette]
 repo = "https://github.com/Kludex/starlette"
@@ -406,3 +411,11 @@ repo = "https://github.com/pretix/pretix"
 # the pytest config live under src/, and run.py runs from the checkout root.
 install = ["-e .[dev]"]
 args = ["-c", "src/setup.cfg", "src/tests"]
+# Upstream order dependence: these fail alone under plain pytest. They pass
+# only after test_order_list / test_orderposition_list, which write the real
+# device_id into the shared nested TEST_ORDER_RES via a shallow dict() copy
+# (2026-12-22).
+noisy = [
+    "tests/api/test_orders.py::test_order_detail",
+    "tests/api/test_orders.py::test_orderposition_detail",
+]
