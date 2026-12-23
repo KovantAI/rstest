@@ -726,6 +726,9 @@ pub(crate) fn execute_inner(
     let settings = config::rstest_settings(&std::env::current_dir()?, sink.err());
     let mut merged = cli.clone();
     merged.apply_settings(&settings);
+    if merged.output.as_deref() == Some("json") {
+        sink.buffer_out();
+    }
     let code = run_pipeline(cli, &merged, &settings, args, pinned, &mut sink)?;
     emit_rundone(&merged, code, &mut sink);
     Ok(code)

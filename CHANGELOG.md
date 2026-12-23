@@ -40,6 +40,23 @@ between 0.x releases and are listed here.
   why `flakes.json` and the run history can disagree
   ([Flake counts and run history](docs/concepts/caching.md#flake-counts-and-run-history)).
 
+### Performance
+
+- **`--output json` and `--stream-json` cost less per test.** A passed
+  test's call and teardown reports now reach the controller in one write
+  with the end of the test instead of one write each; its setup report
+  still goes out at once, so an editor marks the test running when it
+  starts. Under `--output json` stdout is buffered and flushed every
+  100ms, as `--stream-json` already was. On 100k trivial tests at `-n 8`
+  the controller's CPU drops from about 6.1s to 3.5s (plain output: 2.0s).
+
+### Fixes
+
+- **`-n 1` no longer holds back finished tests' JSON lines during a slow
+  test.** The single-worker run flushes `--stream-json` (and now
+  `--output json`) before it waits for the next event, so a reader sees
+  every finished test while the next one still runs.
+
 ## 0.16.0 (2026-12-22)
 
 ### Features

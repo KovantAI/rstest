@@ -239,7 +239,7 @@ impl Progress {
         if let Some(f) = &mut self.footer {
             f.tick(sink.out());
         }
-        sink.flush_stream_if_due();
+        sink.flush_if_due();
     }
 
     fn out_inline(&mut self, sink: &mut Sink, text: &str) {
@@ -456,12 +456,13 @@ impl Progress {
         sink.out_line(&messages);
     }
 
-    /// One NDJSON object per phase report, straight to stdout (no footer in
-    /// Json mode). `longrepr` rides only on failures (it's large); `worker`
+    /// One NDJSON object per phase report, to stdout (no footer in Json
+    /// mode), flushed on the stream timer (see [`Sink::buffer_out`]). `longrepr` rides only on failures (it's large); `worker`
     /// only in pool runs.
     fn on_report_json(sink: &mut Sink, worker: Option<usize>, r: &Report) {
         let line = sink.testreport_line(worker, r);
         sink.out_line(&line);
+        sink.flush_if_due();
     }
 
     /// Stream a `collecterror` line to stdout, but only under `--output json`
