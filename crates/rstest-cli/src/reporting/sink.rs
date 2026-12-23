@@ -21,8 +21,9 @@ use std::sync::{Arc, Mutex};
 use crate::reporting::color::Palette;
 use crate::reporting::report::TbStyle;
 
-/// How often streamed reports are flushed to `--stream-json` (see
-/// [`Sink::flush_stream_if_due`]); other events flush at once.
+/// How often buffered reports are flushed to `--stream-json` and, under
+/// `--output json`, to stdout (see [`Sink::flush_if_due`]); other events
+/// flush at once.
 const STREAM_FLUSH_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// Owns the two output streams and the output policy. Threaded as
@@ -43,8 +44,11 @@ pub struct Sink {
     /// object per test-phase report as the run progresses, independent of the
     /// human stdout/stderr. `None` unless `--stream-json` was given.
     stream: Option<Box<dyn Write + Send>>,
-    /// When the stream was last flushed (see [`STREAM_FLUSH_EVERY`]).
-    stream_flushed: std::time::Instant,
+    /// When the buffered streams were last flushed (see [`STREAM_FLUSH_EVERY`]).
+    flushed: std::time::Instant,
+    /// stdout sits behind a `BufWriter` (`--output json`, see
+    /// [`Sink::buffer_out`]): flushed on the same timer as the stream.
+    out_buffered: bool,
     /// The run's quarantine (`--quarantine` file plus the auto set), known
     /// before dispatch: a failed `testreport` it matches is streamed with
     /// `"quarantined": true`. Provisional: the auto set's cap is applied only
@@ -64,7 +68,8 @@ impl Sink {
             very_verbose: false,
             columns: super::status::terminal_width(),
             stream: None,
-            stream_flushed: std::time::Instant::now(),
+            flushed: std::time::Instant::now(),
+            out_buffered: false,
             quarantine: None,
         }
     }
@@ -89,7 +94,8 @@ impl Sink {
             very_verbose: false,
             columns: 80,
             stream: None,
-            stream_flushed: std::time::Instant::now(),
+            flushed: std::time::Instant::now(),
+            out_buffered: false,
             quarantine: None,
         };
         (sink, captured)
@@ -172,6 +178,16 @@ impl Sink {
         &mut self.err
     }
 
+    /// Put stdout behind a `BufWriter` (`--output json`): one NDJSON line per
+    /// report is otherwise one write each, as stdout is line-buffered.
+    /// Flushed by [`Sink::flush_if_due`] / [`Sink::flush_now`], before any
+    /// stderr write (see [`Sink::warn`]), and when the sink drops.
+    pub fn buffer_out(&mut self) {
+        let inner = std::mem::replace(&mut self.out, Box::new(io::sink()));
+        self.out = Box::new(io::BufWriter::with_capacity(64 * 1024, inner));
+        self.out_buffered = true;
+    }
+
     /// Attach a `--stream-json` sink. Every subsequent [`Sink::emit_report`] /
     /// [`Sink::emit_event`] writes one NDJSON line here, flushed immediately so
     /// a fifo/tailing reader (a Test Explorer) sees each event live.
@@ -191,21 +207,34 @@ impl Sink {
             if let Some(s) = self.stream.as_mut() {
                 let _ = writeln!(s, "{line}");
             }
-            self.flush_stream_if_due();
+            self.flush_if_due();
         }
     }
 
-    /// Flush the `--stream-json` side channel if [`STREAM_FLUSH_EVERY`] has
-    /// passed. Reports are flushed this way, so a busy run costs a write
-    /// per interval rather than per report; the event loop's idle tick
-    /// calls it too, so a reader still sees the last reports of a burst.
-    pub fn flush_stream_if_due(&mut self) {
-        if let Some(s) = self.stream.as_mut() {
-            if self.stream_flushed.elapsed() >= STREAM_FLUSH_EVERY {
-                let _ = s.flush();
-                self.stream_flushed = std::time::Instant::now();
-            }
+    /// Flush the `--stream-json` side channel and buffered stdout if
+    /// [`STREAM_FLUSH_EVERY`] has passed. Reports are flushed this way, so a
+    /// busy run costs a write per interval rather than per report; the event
+    /// loop's idle tick calls it too, so a reader still sees the last reports
+    /// of a burst.
+    pub fn flush_if_due(&mut self) {
+        if (self.stream.is_some() || self.out_buffered)
+            && self.flushed.elapsed() >= STREAM_FLUSH_EVERY
+        {
+            self.flush_now();
         }
+    }
+
+    /// Flush the `--stream-json` side channel and buffered stdout now: for
+    /// an event loop about to block with no idle tick (the single-worker
+    /// session), so a reader is not left a burst behind during a slow test.
+    pub fn flush_now(&mut self) {
+        if let Some(s) = self.stream.as_mut() {
+            let _ = s.flush();
+        }
+        if self.out_buffered {
+            let _ = self.out.flush();
+        }
+        self.flushed = std::time::Instant::now();
     }
 
     /// The run's quarantine matcher, for [`Sink::testreport`]. The flag it
@@ -248,7 +277,6 @@ impl Sink {
         if let Some(s) = self.stream.as_mut() {
             let _ = writeln!(s, "{value}");
             let _ = s.flush();
-            self.stream_flushed = std::time::Instant::now();
         }
     }
 
