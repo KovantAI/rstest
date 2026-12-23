@@ -1104,3 +1104,34 @@ fn apply_settings_flag_beats_setting_beats_default() {
     c.apply_settings(&s);
     assert_eq!(c.deadline, None);
 }
+
+#[test]
+fn report_fleet_takes_many_specs_and_out() {
+    use clap::Parser;
+    let (own, session) = split_args(v(&[
+        "report",
+        "--fleet",
+        "a=./x",
+        "s3://b/core",
+        "--json",
+        "--out",
+        "f.html",
+    ]));
+    assert!(session.is_empty(), "session={session:?}");
+    let cli = Cli::parse_from(&own);
+    assert!(matches!(
+        cli.command,
+        Some(Command::Report { ref fleet, json: true, out: Some(_), .. }) if fleet == &v(&["a=./x", "s3://b/core"])
+    ));
+    for bad in [
+        &["rstest", "report", "--fleet"][..],
+        &["rstest", "report", "--fleet", "a", "--cost"],
+        &["rstest", "report", "--fleet", "a", "--timeline"],
+        &["rstest", "report", "--cost", "--out", "r.html"],
+    ] {
+        assert!(
+            Cli::try_parse_from(bad).is_err(),
+            "{bad:?} should not parse"
+        );
+    }
+}

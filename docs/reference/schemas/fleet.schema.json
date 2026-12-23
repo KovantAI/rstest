@@ -1,0 +1,258 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "FleetReport",
+  "description": "One report across many suites' shared caches.",
+  "type": "object",
+  "properties": {
+    "fixtures": {
+      "description": "Each suite's costliest fixtures per run, at most 5 per suite.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/FleetFixture"
+      }
+    },
+    "flaky": {
+      "description": "The flakiest tests across every suite, most flips first, at most 20.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/FleetFlaky"
+      }
+    },
+    "meta": {
+      "description": "Envelope metadata.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Meta"
+        }
+      ]
+    },
+    "suites": {
+      "description": "One row per SPEC: slowest median first, then suites without runs,\nthen unreachable ones.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Suite"
+      }
+    }
+  },
+  "required": [
+    "meta",
+    "suites",
+    "flaky",
+    "fixtures"
+  ],
+  "definitions": {
+    "FleetFixture": {
+      "description": "One of a suite's costliest fixtures, medians over the runs that set it up.",
+      "type": "object",
+      "properties": {
+        "fixture": {
+          "description": "`baseid::argname`, relative to that suite's project.",
+          "type": "string"
+        },
+        "per_run_seconds": {
+          "description": "Seconds per run: setup and teardown of every setup.",
+          "type": "number",
+          "format": "double"
+        },
+        "runs": {
+          "description": "Runs that set it up.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "scope": {
+          "description": "The fixture's scope.",
+          "type": "string"
+        },
+        "setup_seconds": {
+          "description": "Setup seconds per setup.",
+          "type": "number",
+          "format": "double"
+        },
+        "suite": {
+          "description": "The suite's name.",
+          "type": "string"
+        },
+        "teardown_seconds": {
+          "description": "Teardown seconds per setup.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "suite",
+        "fixture",
+        "scope",
+        "runs",
+        "per_run_seconds",
+        "setup_seconds",
+        "teardown_seconds"
+      ]
+    },
+    "FleetFlaky": {
+      "description": "A flaky test and the suite it belongs to.",
+      "type": "object",
+      "properties": {
+        "auto_quarantined": {
+          "description": "Whether `--auto-quarantine` quarantines it at the current threshold.",
+          "type": "boolean"
+        },
+        "failed": {
+          "description": "Runs that failed (`failed`, `errors`, `crashed` or `quarantined`).",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "flaky": {
+          "description": "Runs that passed only on rerun.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "flips": {
+          "description": "Flips in the recorded history: a `flaky` pass, or a failure right\nafter a pass.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "last_flip_epoch": {
+          "description": "Epoch seconds of the newest flip.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "nodeid": {
+          "description": "The test's nodeid.",
+          "type": "string"
+        },
+        "outcomes": {
+          "description": "Outcome per run, oldest first (same values as `explain`'s history).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "runs": {
+          "description": "Recorded runs of this test.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "suite": {
+          "description": "The suite's name.",
+          "type": "string"
+        },
+        "trend": {
+          "description": "`failing` when the last 3 pass/fail results all failed; otherwise\n`worse` / `better` when the newer half of the history has at least 2\nmore / fewer flips than the older half, else `steady`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "suite",
+        "nodeid",
+        "flips",
+        "trend",
+        "flaky",
+        "failed",
+        "runs",
+        "outcomes",
+        "last_flip_epoch",
+        "auto_quarantined"
+      ]
+    },
+    "Meta": {
+      "description": "Envelope metadata for the fleet document.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Constant discriminator: always `\"fleet\"`.",
+          "type": "string"
+        },
+        "rstest_version": {
+          "description": "The rstest version that wrote the document.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "Constant producer tag: always `\"rstest\"`.",
+          "type": "string"
+        },
+        "schema": {
+          "description": "Document schema version.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "runner",
+        "kind",
+        "schema",
+        "rstest_version"
+      ]
+    },
+    "Suite": {
+      "description": "One suite: one remote.",
+      "type": "object",
+      "properties": {
+        "error": {
+          "description": "Why the remote could not be read; the other fields are then empty.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "flaky_tests": {
+          "description": "Tests that flipped at least once.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "last_run_epoch": {
+          "description": "Epoch seconds of the newest run.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "median_wall_seconds": {
+          "description": "Median run wall seconds over the runs that recorded it (rstest 0.16\non); see `wall_is_test_time`.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "name": {
+          "description": "The SPEC's name, or the remote's last path segment.",
+          "type": "string"
+        },
+        "remote": {
+          "description": "The remote as given.",
+          "type": "string"
+        },
+        "runs": {
+          "description": "Recorded runs.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "wall_is_test_time": {
+          "description": "No run recorded its wall, so `median_wall_seconds` is the median of\nsummed test call seconds per run instead.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "remote",
+        "error",
+        "runs",
+        "last_run_epoch",
+        "median_wall_seconds",
+        "wall_is_test_time",
+        "flaky_tests"
+      ]
+    }
+  }
+}

@@ -204,7 +204,7 @@ pub fn run_cost(sink: &mut Sink, json: bool) -> Result<i32> {
 }
 
 /// `90.0s` under a minute, `3m20s` from one up.
-fn secs(s: f64) -> String {
+pub(crate) fn secs(s: f64) -> String {
     if s < 59.95 {
         format!("{s:.1}s")
     } else {

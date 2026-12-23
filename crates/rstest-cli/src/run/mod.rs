@@ -1144,6 +1144,9 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
         Command::Report {
             cost: true, json, ..
         } => crate::cost::run_cost(&mut sink, *json),
+        Command::Report {
+            fleet, json, out, ..
+        } if !fleet.is_empty() => crate::fleet::run_fleet(&mut sink, fleet, *json, out.as_deref()),
         Command::Report { out, .. } => crate::dashboard::run_report(&mut sink, out.as_deref()),
         // Needs the interpreter's path (its venv's packages), not a session.
         Command::SinceGreen { json } => python()
