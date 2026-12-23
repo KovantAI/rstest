@@ -426,6 +426,26 @@ pub(super) const VALUE_FLAGS: &[&str] = &[
     "--stream-json",
 ];
 
+/// The rstest-owned tokens `split_args` routed (program name dropped), one
+/// entry per flag: its long name and its tokens, as typed (`["--dist",
+/// "load"]`, `["--dist=load"]`, `["-n4"]` named `--numprocesses`).
+pub(crate) fn own_flags(own: &[String]) -> Vec<(&str, &[String])> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < own.len() {
+        let a = own[i].as_str();
+        let n = if VALUE_FLAGS.contains(&a) { 2 } else { 1 }.min(own.len() - i);
+        let name = match a.split('=').next().unwrap_or(a) {
+            n if n.starts_with("-n") => "--numprocesses",
+            "--junit-xml" => "--junitxml",
+            n => n,
+        };
+        out.push((name, &own[i..i + n]));
+        i += n;
+    }
+    out
+}
+
 /// True when `arg` is the `=`-joined form of flag `f` (e.g. `--dist=load` for
 /// `--dist`, `-n=4` for `-n`).
 fn is_eq_form(arg: &str, f: &str) -> bool {

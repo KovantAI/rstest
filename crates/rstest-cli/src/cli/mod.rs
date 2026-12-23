@@ -652,9 +652,21 @@ pub struct Cli {
     /// appends to the `--stream-json` FILE instead of truncating it.
     #[arg(skip)]
     pub(crate) stream_json_append: bool,
+
+    /// Not a flag: the rstest-owned argv tokens this was parsed from (program
+    /// name dropped), so a monorepo / matrix child gets them as typed.
+    #[arg(skip)]
+    pub(crate) own_argv: Vec<String>,
 }
 
 impl Cli {
+    /// Parse the rstest-owned half of [`split_args`] and keep its tokens.
+    pub(crate) fn parse_own(own: Vec<String>) -> Self {
+        let mut cli = Self::parse_from(&own);
+        cli.own_argv = own.into_iter().skip(1).collect();
+        cli
+    }
+
     /// Map pytest-xdist `--dist` spellings rstest has no mode of its own for,
     /// so every reader of `dist` sees an rstest mode. `worksteal` is `load`
     /// (already slowest-first from the duration cache). `no` follows xdist:

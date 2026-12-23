@@ -47,7 +47,6 @@ mod vendor;
 mod watch;
 
 use anyhow::Result;
-use clap::Parser;
 
 pub use cli::Cli;
 pub use run::execute;
@@ -57,7 +56,7 @@ pub use run::execute;
 /// exit status (the bin turns it into `process::exit`).
 pub fn run() -> Result<i32> {
     let (own_args, args) = cli::split_argv();
-    let mut cli = Cli::parse_from(&own_args);
+    let mut cli = Cli::parse_own(own_args);
     cli.accept_xdist_spellings();
     if cli.help_json {
         cli::print_flags_json();

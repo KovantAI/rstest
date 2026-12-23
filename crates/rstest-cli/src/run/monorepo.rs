@@ -314,6 +314,96 @@ pub(super) fn resolve_mono_shuffle(
     Ok(Some(seed.to_string()))
 }
 
+/// How a root flag reaches each child. Every `Cli` flag has a row; the
+/// `every_cli_flag_has_a_forwarding_rule` test fails on a new flag without one,
+/// so none can be dropped silently.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Fwd {
+    /// Forwarded as typed.
+    Pass,
+    /// Rebuilt per child by [`build_child_args`] (share, interpreter, paths,
+    /// shared seed, per-project `--changed`).
+    Rewrite,
+    /// Not forwarded: refused at the root, handled there, or never reaches a
+    /// run (help, subcommand-only flags).
+    Root,
+}
+
+pub(super) const FORWARD: &[(&str, Fwd)] = &[
+    ("--numprocesses", Fwd::Rewrite),
+    ("--python", Fwd::Rewrite),
+    ("--report-json", Fwd::Rewrite),
+    ("--junitxml", Fwd::Rewrite),
+    ("--doctor-json", Fwd::Rewrite),
+    ("--doctor-md", Fwd::Rewrite),
+    ("--html", Fwd::Rewrite),
+    ("--quarantine", Fwd::Rewrite),
+    ("--changed", Fwd::Rewrite),
+    ("--changed-strict", Fwd::Rewrite),
+    ("--shuffle", Fwd::Rewrite),
+    ("--fork-pool", Fwd::Pass),
+    ("--doctor", Fwd::Pass),
+    ("--doctor-fail-on", Fwd::Pass),
+    ("--fail-on-leak", Fwd::Pass),
+    ("--xleak", Fwd::Pass),
+    ("--warn-on-dead-master-path", Fwd::Pass),
+    ("--instrument-workers", Fwd::Pass),
+    ("--dist", Fwd::Pass),
+    ("--order", Fwd::Pass),
+    ("--output", Fwd::Pass),
+    ("--reruns", Fwd::Pass),
+    ("--auto-quarantine", Fwd::Pass),
+    ("--auto-quarantine-max", Fwd::Pass),
+    ("--only-rerun", Fwd::Pass),
+    ("--reruns-only-known-flaky", Fwd::Pass),
+    ("--worker-timeout", Fwd::Pass),
+    ("--timeout", Fwd::Pass),
+    ("--deadline", Fwd::Pass),
+    ("--incremental", Fwd::Pass),
+    ("--collect", Fwd::Pass),
+    ("--durations-regress", Fwd::Pass),
+    ("--require-baseline", Fwd::Pass),
+    ("--budget", Fwd::Pass),
+    ("--cache-compact-threshold", Fwd::Pass),
+    // A monorepo root refuses it; a matrix child takes the same shard.
+    ("--shard", Fwd::Pass),
+    // Refused at the root (see `refuse_single_project_flags`,
+    // `validate_monorepo_flags`, `refuse_matrix_flags`).
+    ("--watch", Fwd::Root),
+    ("--debug", Fwd::Root),
+    ("--stream-json", Fwd::Root),
+    ("--cov-diff-fail-under", Fwd::Root),
+    ("--cov-diff-json", Fwd::Root),
+    ("--cache-pull", Fwd::Root),
+    ("--cache-push", Fwd::Root),
+    // Allowed only beside an explicit --changed, which then disables it; a
+    // dependent project gets no --changed, so it must not get this either.
+    ("--since-green", Fwd::Root),
+    // Only used with --cache-pull/--cache-push, both refused.
+    ("--cache-remote", Fwd::Root),
+    // Never reach a run.
+    ("--help", Fwd::Root),
+    ("--version", Fwd::Root),
+    ("--help-json", Fwd::Root),
+    ("--migrate-check-json", Fwd::Root),
+    ("--migrate-allow", Fwd::Root),
+    ("--xdist-removal-json", Fwd::Root),
+    ("--xdist-trial", Fwd::Root),
+    ("--audit-json", Fwd::Root),
+    ("--plugin-check-json", Fwd::Root),
+    ("--audit-repeat", Fwd::Root),
+    ("--bisect-json", Fwd::Root),
+];
+
+/// The forwarding rule for a long flag name. A flag missing from [`FORWARD`]
+/// (the test catches that) is passed rather than dropped.
+pub(super) fn forward_rule(name: &str) -> Fwd {
+    FORWARD
+        .iter()
+        .find(|(f, _)| *f == name)
+        .map_or(Fwd::Pass, |(_, r)| *r)
+}
+
 /// The per-project inputs the orchestrator translates into one child `rstest`
 /// invocation. Kept as a struct (not a long argument list) so [`build_child_args`]
 /// stays a pure, unit-testable translation.
@@ -326,16 +416,7 @@ pub(super) struct ChildSpec<'a> {
     pub(super) cli_python: Option<&'a str>,
     /// A project-local venv discovered by [`mono::project_python`].
     pub(super) project_python: Option<PathBuf>,
-    pub(super) dist: Option<&'a str>,
-    pub(super) order: Option<&'a str>,
-    pub(super) output: Option<&'a str>,
-    pub(super) reruns: Option<u32>,
     pub(super) quarantine: Option<&'a std::path::Path>,
-    pub(super) auto_quarantine: Option<u32>,
-    pub(super) auto_quarantine_max: Option<u32>,
-    pub(super) only_rerun: &'a [String],
-    pub(super) worker_timeout: Option<u64>,
-    pub(super) doctor: bool,
     /// `(rev, strict)` only for a directly-changed project under `--changed`.
     pub(super) changed: Option<(&'a str, bool)>,
     pub(super) junitxml: Option<&'a std::path::Path>,
@@ -343,28 +424,16 @@ pub(super) struct ChildSpec<'a> {
     pub(super) report_json: bool,
     pub(super) doctor_json: Option<&'a std::path::Path>,
     pub(super) doctor_md: Option<&'a std::path::Path>,
-    pub(super) doctor_fail_on: &'a [String],
-    pub(super) timeout: Option<f64>,
     pub(super) html: Option<&'a std::path::Path>,
-    pub(super) fail_on_leak: bool,
-    pub(super) xleak: &'a [String],
-    pub(super) instrument_workers: bool,
-    pub(super) reruns_only_known_flaky: bool,
-    pub(super) collect: Option<&'a str>,
     /// The concrete seed [`resolve_mono_shuffle`] chose, shared by all projects.
     pub(super) shuffle: Option<&'a str>,
-    pub(super) durations_regress: Option<f64>,
-    pub(super) require_baseline: bool,
-    pub(super) incremental: bool,
-    pub(super) fork_pool: Option<crate::scheduling::warm::ForkPool>,
-    /// `--shard K/N`: a matrix child takes the same shard of its collection.
-    /// Always `None` at a monorepo root, which refuses it.
-    pub(super) shard: Option<&'a str>,
+    /// The root's [`Fwd::Pass`] tokens, as typed.
+    pub(super) pass: Vec<&'a str>,
 }
 
 impl<'a> ChildSpec<'a> {
-    /// The flags every child takes straight from the root's CLI. The
-    /// per-child parts (`project_python`, `changed`) start empty.
+    /// The flags every child takes from the root's CLI. The per-child parts
+    /// (`project_python`, `changed`) start empty.
     pub(super) fn from_cli(
         cli: &'a Cli,
         share: usize,
@@ -373,6 +442,11 @@ impl<'a> ChildSpec<'a> {
         run_uid: &'a str,
         shuffle: Option<&'a str>,
     ) -> Self {
+        let pass = crate::cli::own_flags(&cli.own_argv)
+            .into_iter()
+            .filter(|(name, _)| forward_rule(name) == Fwd::Pass)
+            .flat_map(|(_, toks)| toks.iter().map(String::as_str))
+            .collect();
         ChildSpec {
             share,
             root,
@@ -380,45 +454,25 @@ impl<'a> ChildSpec<'a> {
             run_uid,
             cli_python: cli.python.as_deref(),
             project_python: None,
-            dist: cli.dist.as_deref(),
-            order: cli.order.as_deref(),
-            output: cli.output.as_deref(),
-            reruns: cli.reruns,
             quarantine: cli.quarantine.as_deref(),
-            auto_quarantine: cli.auto_quarantine,
-            auto_quarantine_max: cli.auto_quarantine_max,
-            only_rerun: &cli.only_rerun,
-            worker_timeout: cli.worker_timeout,
-            doctor: cli.doctor,
             changed: None,
             junitxml: cli.junitxml.as_deref(),
             report_json: cli.report_json.is_some(),
             doctor_json: cli.doctor_json.as_deref(),
             doctor_md: cli.doctor_md.as_deref(),
-            doctor_fail_on: &cli.doctor_fail_on,
-            timeout: cli.timeout,
             html: cli.html.as_deref(),
-            fail_on_leak: cli.fail_on_leak,
-            xleak: &cli.xleak,
-            instrument_workers: cli.instrument_workers,
-            reruns_only_known_flaky: cli.reruns_only_known_flaky,
-            collect: cli.collect.as_deref(),
             shuffle,
-            durations_regress: cli.durations_regress,
-            require_baseline: cli.require_baseline,
-            incremental: cli.incremental,
-            fork_pool: cli.fork_pool,
-            shard: cli.shard.as_deref(),
+            pass,
         }
     }
 }
 
 /// Build the args appended to a child `rstest` process (after the env/pipe
-/// setup, before the forwarded pytest `args`): `-n <share>` plus every root
-/// flag that must travel to the child. Output paths get the project slug and
-/// anchor at the invocation root; `--quarantine` is made absolute (children run
-/// with `cwd = project`); `--report-json` points at a temp part the orchestrator
-/// merges after the run.
+/// setup, before the forwarded pytest `args`): `-n <share>`, the
+/// [`Fwd::Rewrite`] flags, then the root's [`Fwd::Pass`] tokens. Output paths
+/// get the project slug and anchor at the invocation root; `--quarantine` is
+/// made absolute (children run with `cwd = project`); `--report-json` points at
+/// a temp part the orchestrator merges after the run.
 pub(super) fn build_child_args(spec: &ChildSpec) -> Vec<String> {
     let mut a: Vec<String> = vec!["-n".into(), spec.share.to_string()];
     // Explicit --python beats the project-local venv beats the inherited env.
@@ -429,18 +483,6 @@ pub(super) fn build_child_args(spec: &ChildSpec) -> Vec<String> {
     if let Some(p) = python {
         pair(&mut a, "--python", p);
     }
-    if let Some(d) = spec.dist {
-        pair(&mut a, "--dist", d.into());
-    }
-    if let Some(o) = spec.order {
-        pair(&mut a, "--order", o.into());
-    }
-    if let Some(o) = spec.output {
-        pair(&mut a, "--output", o.into());
-    }
-    if let Some(r) = spec.reruns {
-        pair(&mut a, "--reruns", r.to_string());
-    }
     if let Some(q) = spec.quarantine {
         // Children run with cwd=project, so hand them an absolute path;
         // patterns match each child's project-relative nodeids.
@@ -450,34 +492,11 @@ pub(super) fn build_child_args(spec: &ChildSpec) -> Vec<String> {
             path_to_string(&std::fs::canonicalize(q).unwrap_or_else(|_| q.to_path_buf())),
         );
     }
-    if let Some(n) = spec.auto_quarantine {
-        // `=` form: the optional-value flag never takes the next argv item.
-        a.push(format!("--auto-quarantine={n}"));
-    }
-    if let Some(p) = spec.auto_quarantine_max {
-        pair(&mut a, "--auto-quarantine-max", p.to_string());
-    }
-    for pat in spec.only_rerun {
-        pair(&mut a, "--only-rerun", pat.clone());
-    }
-    if let Some(t) = spec.worker_timeout {
-        pair(&mut a, "--worker-timeout", t.to_string());
-    }
-    if spec.doctor {
-        a.push("--doctor".into());
-    }
     if let Some((rev, strict)) = spec.changed {
         a.push(format!("--changed={rev}"));
         if strict {
             a.push("--changed-strict".into());
         }
-    }
-    if let Some(p) = spec.junitxml {
-        pair(
-            &mut a,
-            "--junitxml",
-            path_to_string(&spec.root.join(mono::suffixed(p, spec.slug))),
-        );
     }
     if spec.report_json {
         pair(
@@ -486,71 +505,24 @@ pub(super) fn build_child_args(spec: &ChildSpec) -> Vec<String> {
             path_to_string(&report_part_path(spec.slug, spec.run_uid)),
         );
     }
-    if let Some(p) = spec.doctor_json {
-        pair(
-            &mut a,
-            "--doctor-json",
-            path_to_string(&spec.root.join(mono::suffixed(p, spec.slug))),
-        );
-    }
-    if let Some(p) = spec.doctor_md {
-        pair(
-            &mut a,
-            "--doctor-md",
-            path_to_string(&spec.root.join(mono::suffixed(p, spec.slug))),
-        );
-    }
-    // Each project gates its own doctor report; a breach fails that child's
-    // exit code, which the orchestrator aggregates.
-    for c in spec.doctor_fail_on {
-        pair(&mut a, "--doctor-fail-on", c.clone());
-    }
-    if let Some(t) = spec.timeout {
-        pair(&mut a, "--timeout", t.to_string());
-    }
-    if let Some(p) = spec.html {
-        pair(
-            &mut a,
-            "--html",
-            path_to_string(&spec.root.join(mono::suffixed(p, spec.slug))),
-        );
-    }
-    // Gates apply per project: a breach fails that child, and so the root.
-    if spec.fail_on_leak {
-        a.push("--fail-on-leak".into());
-    }
-    for pat in spec.xleak {
-        pair(&mut a, "--xleak", pat.clone());
-    }
-    if let Some(r) = spec.durations_regress {
-        pair(&mut a, "--durations-regress", r.to_string());
-    }
-    if spec.require_baseline {
-        a.push("--require-baseline".into());
-    }
-    if spec.instrument_workers {
-        a.push("--instrument-workers".into());
-    }
-    if spec.reruns_only_known_flaky {
-        a.push("--reruns-only-known-flaky".into());
-    }
-    if let Some(c) = spec.collect {
-        pair(&mut a, "--collect", c.into());
+    for (flag, p) in [
+        ("--junitxml", spec.junitxml),
+        ("--doctor-json", spec.doctor_json),
+        ("--doctor-md", spec.doctor_md),
+        ("--html", spec.html),
+    ] {
+        if let Some(p) = p {
+            pair(
+                &mut a,
+                flag,
+                path_to_string(&spec.root.join(mono::suffixed(p, spec.slug))),
+            );
+        }
     }
     if let Some(seed) = spec.shuffle {
         a.push(format!("--shuffle={seed}"));
     }
-    if spec.incremental {
-        a.push("--incremental".into());
-    }
-    match spec.fork_pool {
-        Some(crate::scheduling::warm::ForkPool::Core) => a.push("--fork-pool".into()),
-        Some(crate::scheduling::warm::ForkPool::App) => a.push("--fork-pool=app".into()),
-        None => {}
-    }
-    if let Some(k) = spec.shard {
-        pair(&mut a, "--shard", k.into());
-    }
+    a.extend(spec.pass.iter().map(|t| t.to_string()));
     a
 }
 
