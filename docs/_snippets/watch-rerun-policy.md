@@ -12,6 +12,9 @@
   change** per the project import graph (the same machinery as
   [`--changed`](changed.md)), narrowed to the affected test files; changes
   the graph can't reason about fall back to the full selection.
+- With [`--incremental`](#test-level-reruns) and
+  `--cov`, tests in the picked files that were green and whose code didn't
+  change are skipped, so a save reruns only the edited tests.
 - Both narrowed reruns (test files, affected tests) drop the positional
   paths you started the session with and keep every flag with its value
   (`-k api`, `-n 2`, ...). Only a full-selection rerun keeps the original

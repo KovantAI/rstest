@@ -136,7 +136,10 @@ pub(super) fn resolve_incremental(
         && !since_green
         && cli.changed.is_none()
         && dist == crate::scheduling::pool::Dist::Load
-        && parallel
+        // Any eager pool, including the one-worker pool (`--watch
+        // --incremental` at -n 0/1), applies the skip set; only the in-process
+        // session and passthrough can't.
+        && cfg.path.is_pool()
         && shard.is_none()
         && shuffle_seed.is_none()
         && !is_lazy;
@@ -280,8 +283,8 @@ pub(super) fn warn_incremental_conflicts(
         let _ = writeln!(
             w,
             "rstest: --incremental needs the parallel pool with full collection and \
-             --dist load (not -n 0/1, --dist each/affinity, --collect lazy, --shard, or \
-             --shuffle); running everything this time"
+             --dist load (not -n 0/1 outside --watch, --dist each/affinity, --collect lazy, \
+             --shard, or --shuffle); running everything this time"
         );
     }
 }

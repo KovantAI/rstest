@@ -364,7 +364,7 @@ def gate_tool_rstest_config(g, args, binary):
     first = r.stdout.splitlines()[0]
     check(
         "CLI overrides tool.rstest",
-        "single-worker mode" in first or "single worker (rerun pool" in first,
+        "single-worker mode" in first or "single worker (one-worker pool" in first,
         r.stdout[:120],
     )
     check(
