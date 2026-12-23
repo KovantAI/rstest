@@ -22,6 +22,7 @@
 
 mod cli;
 mod dir;
+pub(crate) mod gh;
 mod http;
 
 use std::collections::{BTreeSet, HashMap, HashSet};

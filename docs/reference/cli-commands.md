@@ -656,6 +656,7 @@ failures onto one test or skew the scheduling baseline.
 $ rstest replay                     # replay the most recent local run
 $ rstest replay <run-uid>           # replay a specific journaled run
 $ rstest replay --journal ci.json   # replay a downloaded CI journal
+$ rstest replay --ci <run-id|url>   # fetch a failed GitHub Actions run's journal and replay it
 ```
 
 #### `--journal <FILE>`
@@ -683,6 +684,23 @@ replays it locally:
 ```console
 $ rstest replay --journal ./rstest-replay-tests-0/latest.json
 ```
+
+#### `--ci <RUN>`
+
+Fetch the journal of a failed GitHub Actions run with the `gh` CLI and replay
+it. `RUN` is the run id (run from inside the repo's checkout, `gh` picks the
+repo) or the run's URL, such as
+`https://github.com/OWNER/REPO/actions/runs/123` (a `/job/...` tail is fine).
+rstest looks for the run's `rstest-replay-*` artifact, which the bundled
+action uploads when tests fail (its `upload-replay` input), downloads it under
+`.rstest_cache/replay/ci/<run-id>/` and replays it. Needs `gh` on `PATH`,
+logged in. Not with `<run-uid>` or `--journal`.
+
+#### `--leg <NAME>`
+
+With `--ci`, pick the journal when a matrix uploaded several, one per failing
+leg: any part of the artifact name, such as `py3.12`. Without it, a run with
+several journals lists them and exits.
 
 For the full CI-to-local walkthrough (download, portability rules, what to
 read in the output), see

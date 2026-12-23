@@ -1222,9 +1222,18 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
         }),
         // `replay` runs the suite (it resolves its own interpreter through the
         // run pipeline) and returns the run's exit code.
-        Command::Replay { run_id, journal } => {
-            crate::replay::run_replay(cli, run_id.as_deref(), journal.as_deref(), &mut sink)
-        }
+        Command::Replay {
+            run_id,
+            journal,
+            ci,
+            leg,
+        } => crate::replay::run_replay(
+            cli,
+            run_id.as_deref(),
+            journal.as_deref(),
+            ci.as_deref().map(|r| (r, leg.as_deref())),
+            &mut sink,
+        ),
     };
     // Verdict subcommands spend exit 1 on "found something", so an error
     // inside them (no interpreter, a failed spawn) must not read as a finding:

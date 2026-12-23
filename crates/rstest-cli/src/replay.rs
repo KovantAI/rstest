@@ -307,8 +307,19 @@ pub fn run_replay(
     cli: &crate::Cli,
     run_id: Option<&str>,
     journal_path: Option<&Path>,
+    ci: Option<(&str, Option<&str>)>,
     sink: &mut crate::reporting::sink::Sink,
 ) -> Result<i32> {
+    let fetched = match ci {
+        Some((run, leg)) => {
+            let runner = crate::remote::gh::RealRunner;
+            let path = fetch_ci_journal(&runner, run, leg, &cache::dir().join(DIR).join("ci"))?;
+            sink.warn(&format!("rstest: replay: fetched {}", path.display()));
+            Some(path)
+        }
+        None => None,
+    };
+    let journal_path = fetched.as_deref().or(journal_path);
     let (journal, pinned) = load_pinned(run_id, journal_path)?;
     sink.warn(&format!(
         "rstest: replay: run {} ({} recorded), {} worker(s), {} test(s) across {} slot(s)",
@@ -368,6 +379,68 @@ pub fn run_replay(
     c.cache_pull = false;
     c.cache_push = false;
     crate::run::execute_inner(&c, &args, Some(&pinned))
+}
+
+/// Artifact name prefix of an uploaded journal: the rstest action's
+/// `rstest-replay-<artifact-suffix>`, and the replay guide's hand-written recipe.
+const CI_ARTIFACT_PREFIX: &str = "rstest-replay-";
+
+/// `rstest replay --ci`: find the run's journal artifact (narrowed by `leg`, a
+/// substring of its name, when a matrix uploaded several), download it under
+/// `root/<run-id>/` and return the journal's path.
+pub(crate) fn fetch_ci_journal(
+    runner: &dyn crate::remote::gh::CommandRunner,
+    run: &str,
+    leg: Option<&str>,
+    root: &Path,
+) -> Result<PathBuf> {
+    use crate::remote::gh;
+    let run = gh::parse_run(run)?;
+    let all: Vec<String> = gh::list_artifacts(runner, &run)?
+        .into_iter()
+        .filter(|n| n.starts_with(CI_ARTIFACT_PREFIX))
+        .collect();
+    let picked: Vec<&String> = all
+        .iter()
+        .filter(|n| leg.is_none_or(|l| n.contains(l)))
+        .collect();
+    let name = match picked.as_slice() {
+        [one] => one.as_str(),
+        [] if all.is_empty() => anyhow::bail!(
+            "run {} has no {CI_ARTIFACT_PREFIX}* artifact. The journal is uploaded only \
+             when tests fail in a parallel, unsharded run (the rstest action's \
+             upload-replay input, or the upload step in the replay guide), and \
+             artifacts expire",
+            run.id
+        ),
+        [] => anyhow::bail!(
+            "no {CI_ARTIFACT_PREFIX}* artifact of run {} matches --leg {}; it has: {}",
+            run.id,
+            leg.unwrap_or_default(),
+            all.join(", ")
+        ),
+        many => anyhow::bail!(
+            "run {} has {} journals, one per failing matrix leg; pick one with --leg \
+             (any part of its name): {}",
+            run.id,
+            many.len(),
+            many.iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    };
+    let dest = root.join(&run.id);
+    gh::download_artifact(runner, &run, name, &dest)?;
+    let file = dest.join(LATEST);
+    if !file.is_file() {
+        anyhow::bail!(
+            "artifact {name} has no {LATEST} at its root (downloaded to {}); \
+             replay the journal inside it with --journal <file>",
+            dest.display()
+        );
+    }
+    Ok(file)
 }
 
 /// pytest cacheprovider flags that FILTER the collection by the local cache

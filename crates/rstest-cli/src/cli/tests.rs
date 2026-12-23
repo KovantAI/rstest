@@ -100,7 +100,7 @@ fn replay_routes_run_id_and_journal_to_clap() {
     let cli = Cli::parse_from(&own);
     assert!(matches!(
         cli.command,
-        Some(Command::Replay { run_id: Some(ref r), journal: Some(ref j) })
+        Some(Command::Replay { run_id: Some(ref r), journal: Some(ref j), ci: None, .. })
             if r == "myrun" && j == std::path::Path::new("ci.json")
     ));
     // Bare `replay` => replay the latest local run.
@@ -109,9 +109,27 @@ fn replay_routes_run_id_and_journal_to_clap() {
         Cli::parse_from(&own).command,
         Some(Command::Replay {
             run_id: None,
-            journal: None
+            journal: None,
+            ci: None,
+            leg: None
         })
     ));
+    // `--ci RUN --leg NAME` are clap's too; `--ci` excludes a local source.
+    let (own, session) = split_args(v(&["replay", "--ci", "123", "--leg", "py3.12"]));
+    assert!(session.is_empty(), "session={session:?}");
+    assert!(matches!(
+        Cli::parse_from(&own).command,
+        Some(Command::Replay { ci: Some(ref c), leg: Some(ref l), .. })
+            if c == "123" && l == "py3.12"
+    ));
+    for bad in [
+        &["replay", "--ci", "1", "--journal", "x.json"][..],
+        &["replay", "myrun", "--ci", "1"],
+        &["replay", "--leg", "py3.12"],
+    ] {
+        let (own, _) = split_args(v(bad));
+        assert!(Cli::try_parse_from(&own).is_err(), "{bad:?} must not parse");
+    }
 }
 
 #[test]
@@ -424,7 +442,16 @@ fn owned_flags_come_from_clap() {
     assert!(has(&o.required, "--keep-last") && has(&o.required, "--max-age"));
     // Not `--fix` (a pytest plugin's outside two subcommands), nor the flags
     // of subcommands that take every later token themselves.
-    for t in ["--fix", "--journal", "--json", "--top", "--out", "--force"] {
+    for t in [
+        "--fix",
+        "--journal",
+        "--ci",
+        "--leg",
+        "--json",
+        "--top",
+        "--out",
+        "--force",
+    ] {
         assert!(
             !has(&o.switch, t) && !has(&o.optional, t) && !has(&o.required, t),
             "{t} must stay pytest's at the top level"

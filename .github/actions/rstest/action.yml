@@ -110,10 +110,13 @@ inputs:
     default: "push"
   artifact-suffix:
     description: >-
-      Scopes this job's artifact names (cache segments and JUnit) so matrix legs
-      don't collide or mix caches. Empty (default) = derived from the runner OS,
-      Python version and working-directory, e.g. 'Linux-py3.13-libs-core'. Set it
-      explicitly when legs differ in some other way (e.g. a dependency matrix).
+      Scopes this job's artifact names (cache segments, JUnit and replay
+      journal) so matrix legs don't collide or mix caches. Empty (default) =
+      derived from the runner OS, Python version and working-directory, e.g.
+      'Linux-py3.13-libs-core'. Set it explicitly when legs differ in some other
+      way (e.g. a dependency matrix), or when several jobs or steps in one run
+      share OS, Python and working-directory: the JUnit and replay uploads
+      overwrite, so the last one to finish replaces the others.
     required: false
     default: ""
   artifact-cache-dir:
@@ -204,6 +207,10 @@ inputs:
     description: "Upload the JUnit XML as a build artifact."
     required: false
     default: "false"
+  upload-replay:
+    description: "When tests fail, upload the replay journal (.rstest_cache/replay/latest.json) as artifact rstest-replay-<artifact-suffix>, for `rstest replay --ci <run>`. Skipped under shard (sharded runs record no journal)."
+    required: false
+    default: "true"
 
 outputs:
   exit-code:
@@ -818,5 +825,21 @@ runs:
         # A "Re-run failed jobs" attempt reuses this name (artifact names are
         # unique per run, across attempts): replace the failed attempt's report
         # so the stable name always holds the latest result.
+        overwrite: true
+        retention-days: 7
+
+    # The schedule of a failed run, for `rstest replay --ci <run>`. Reads the
+    # exit code, not failure(): fail-under-ratio can pass the step with tests
+    # failed. include-hidden-files: upload-artifact skips dot-dirs otherwise.
+    # A run that journaled nothing (-n resolving to 1) uploads nothing.
+    - name: Upload replay journal
+      if: always() && inputs.upload-replay == 'true' && inputs.shard == '' && steps.run.outputs.exit-code != '' && steps.run.outputs.exit-code != '0'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: rstest-replay-${{ steps.cfg.outputs.artifact-suffix }}
+        path: ${{ inputs.working-directory }}/.rstest_cache/replay/latest.json
+        include-hidden-files: true
+        if-no-files-found: ignore
+        # A "Re-run failed jobs" attempt replaces the earlier attempt's journal.
         overwrite: true
         retention-days: 7

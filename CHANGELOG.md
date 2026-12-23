@@ -7,6 +7,13 @@ between 0.x releases and are listed here.
 
 ### Features
 
+- **`rstest replay --ci <run>` replays a failed GitHub Actions run.** Pass
+  the run id or URL: rstest fetches the run's `rstest-replay-*` journal with
+  the `gh` CLI and replays it, no manual download. `--leg` picks one when a
+  matrix uploaded several. The bundled action now uploads that journal when
+  tests fail (new `upload-replay` input, on by default; not under `shard`),
+  so the upload step in the replay guide is no longer needed. See
+  [Replaying a CI failure locally](docs/guides/replay.md).
 - **`--watch --incremental` reruns only the edited tests.** With
   `--cov=. --cov-context=test`, a save skips the tests in the picked files
   that were green and whose body, covered functions and imports are
