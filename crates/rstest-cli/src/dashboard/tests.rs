@@ -193,3 +193,47 @@ fn render_lists_slowest_and_drifting_fixtures() {
     assert!(drift.contains("tests::db"), "{drift}");
     assert!(!drift.contains("flat"), "{drift}");
 }
+
+fn cost(wall: f32, busy: &[f32]) -> Option<crate::reporting::history::RunCost> {
+    Some(crate::reporting::history::RunCost {
+        wall,
+        workers: busy.len() as u16,
+        cores: busy.len() as u16,
+        busy: busy.to_vec(),
+        cpu: None,
+    })
+}
+
+#[test]
+fn run_metrics_derive_doctor_figures_from_schema_4() {
+    let mut h = history(&[("t::a", "pp", 1.0), ("t::b", "pp", 3.0)]);
+    h.tests.get_mut("t::b").unwrap()[1].setup = 0.5;
+    // Run 0: two workers, one idle (the doctor's 100% imbalance case).
+    h.runs[0].cost = cost(10.0, &[10.0, 0.0]);
+    // Run 1: one worker, so no efficiency or imbalance (as in the doctor).
+    h.runs[1].cost = cost(4.0, &[4.0]);
+    let m = run_metrics(&h);
+    assert_eq!(m[&0].efficiency, Some(0.5));
+    assert_eq!(m[&0].imbalance, Some(1.0));
+    assert_eq!(m[&0].long_pole, 3.0);
+    assert_eq!(m[&1].efficiency, None);
+    assert_eq!(m[&1].imbalance, None);
+    assert_eq!(m[&1].long_pole, 3.5);
+    assert_eq!(m[&1].wall, 4.0);
+}
+
+#[test]
+fn render_charts_run_metrics_and_notes_older_runs() {
+    let mut h = history(&[("t::a", "ppp", 1.0)]);
+    assert!(!render(&h, 50, 3, None, 900).contains("Wall time per run"));
+    h.runs[1].cost = cost(10.0, &[8.0, 6.0]);
+    h.runs[2].cost = cost(12.0, &[8.0, 6.0]);
+    let doc = render(&h, 50, 3, None, 900);
+    assert!(doc.contains("<h2>Wall time per run</h2>"), "{doc}");
+    assert!(doc.contains("<h2>Parallel efficiency per run</h2>"));
+    assert!(doc.contains("<h2>Long pole per run</h2>"));
+    assert!(doc.contains("1 run predate run metrics"));
+    assert!(doc.contains("70% efficiency"), "efficiency tooltip");
+    assert!(doc.contains("25% imbalance"), "imbalance tooltip");
+    assert!(doc.contains("no run metrics"), "gap column tooltip");
+}

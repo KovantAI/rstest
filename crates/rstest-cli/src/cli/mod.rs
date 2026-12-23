@@ -208,10 +208,17 @@ pub(crate) enum Command {
         cost: bool,
         /// One report across many suites' shared caches instead: each SPEC is
         /// `[name=]REMOTE`, any `--cache-remote` value or a local
-        /// `.rstest_cache` dir. Prints the suites by median wall, the
-        /// flakiest tests across them and each suite's fixture hotspots.
-        #[arg(long, value_name = "SPEC", num_args = 1..)]
-        fleet: Vec<String>,
+        /// `.rstest_cache` dir, or `gh:OWNER` / `gh:OWNER/REPO` for a GitHub
+        /// org's or repo's `rstest-seg-*` artifacts (through `gh`). No SPEC:
+        /// `gh:` this job's or checkout's owner. Prints the suites by median
+        /// wall with the newest run's trend, the flakiest tests across them
+        /// and each suite's fixture hotspots.
+        #[arg(long, value_name = "SPEC", num_args = 0..)]
+        fleet: Option<Vec<String>>,
+        /// With `--fleet`: order suites by `slowest` median wall (default) or
+        /// by the newest run's wall rise (`regress`).
+        #[arg(long, value_name = "ORDER", requires = "fleet", value_parser = ["slowest", "regress"])]
+        sort: Option<String>,
         /// With `--timeline`, `--cost` or `--fleet`: emit it as JSON
         /// (schema-stamped) to stdout.
         #[arg(long, requires = "report_mode")]

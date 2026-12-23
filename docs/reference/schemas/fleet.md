@@ -68,4 +68,18 @@ One suite: one remote.
 | `name` | string | yes | The SPEC's name, or the remote's last path segment. |
 | `remote` | string | yes | The remote as given. |
 | `runs` | integer | yes | Recorded runs. |
+| `trend` | Trend or null | yes | The newest run's metrics against the median of the 10 runs before it; absent when no run recorded them (before rstest 0.16). |
 | `wall_is_test_time` | boolean | yes | No run recorded its wall, so `median_wall_seconds` is the median of summed test call seconds per run instead. |
+
+### Trend
+
+The newest run against the median of up to 10 runs before it. A change is absent when no earlier run has the metric.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `efficiency_change_pt` | number or null | yes | Its change, in percentage points. |
+| `efficiency_pct` | number or null | yes | Newest multi-worker run's parallel efficiency, in percent. |
+| `long_pole_change_pct` | number or null | yes | Its change, in percent. |
+| `long_pole_seconds` | number | yes | Newest run's longest test (setup and call), in seconds. |
+| `wall_change_pct` | number or null | yes | Its change, in percent. |
+| `wall_seconds` | number | yes | Newest run's wall seconds. |
