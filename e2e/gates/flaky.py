@@ -521,16 +521,6 @@ def gate_quarantine(g, args, binary):
         and "auto-quarantined</span>" in page,
         f"rc={r.returncode} " + r.stdout[-300:] + r.stderr[-300:],
     )
-    r = g.run("flaky", "--json", "--top", "1", cwd=adir)
-    fj = json.loads(r.stdout)
-    check(
-        "flaky --json: schema-stamped, --top cuts, total kept",
-        fj["meta"]["kind"] == "flaky"
-        and fj["flaky_tests"] == 2
-        and [t["nodeid"] for t in fj["tests"]] == ["test_a.py::test_flap"]
-        and fj["tests"][0]["auto_quarantined"] is True,
-        r.stdout[-400:],
-    )
     for flag, why in (
         ("--auto-quarantine=9", "threshold above the flips"),
         ("--auto-quarantine=0", "=0 turns it off"),

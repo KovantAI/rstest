@@ -2,6 +2,11 @@
 //! run the real binary under the parallel pool to journal a schedule, then
 //! replay it and assert the journal shape + replay behavior.
 //!
+//! What one replay does with a given journal belongs here. Scenarios that need
+//! several runs and every OS (a journal replayed repeatedly, from another
+//! checkout, what replays leave behind) are in `e2e/gates/replay.py`; these
+//! tests skip on Windows.
+//!
 //! These need a python with pytest and the rstest worker. They skip cleanly
 //! otherwise. To run them:
 //!
@@ -231,37 +236,6 @@ fn replay_runs_each_pinned_test_once_on_its_worker() {
     assert_eq!(trace.len(), 6, "each test ran exactly once\n{trace:?}");
 }
 
-/// The point of replay: an order-dependent failure follows the schedule, not
-/// luck. The same suite fails every time under a journal that puts the
-/// polluter before the victim on one worker, and passes every time under one
-/// that splits them.
-#[test]
-fn replay_reproduces_an_order_dependent_failure() {
-    let Some(venv) = pytest_env() else { return };
-    let dir = fresh_dir("order");
-    std::fs::write(dir.join("state.py"), "polluted = []\n").unwrap();
-    std::fs::write(
-        dir.join("test_order.py"),
-        "import state\n\ndef test_polluter():\n    state.polluted.append(1)\n\ndef test_victim():\n    assert not state.polluted\n\ndef test_other():\n    pass\n",
-    )
-    .unwrap();
-    let (p, v, o) = (
-        "test_order.py::test_polluter",
-        "test_order.py::test_victim",
-        "test_order.py::test_other",
-    );
-    write_journal(&dir, "together.json", &[&[p, v], &[o]], 3);
-    write_journal(&dir, "apart.json", &[&[p, o], &[v]], 3);
-    for _ in 0..3 {
-        let (code, out) = run(&venv, &dir, &["replay", "--journal", "together.json"]);
-        assert_eq!(code, 1, "polluter before victim on gw0 must fail\n{out}");
-        assert!(out.contains("[gw0] test_order.py::test_victim"), "{out}");
-        let (code, out) = run(&venv, &dir, &["replay", "--journal", "apart.json"]);
-        assert_eq!(code, 0, "victim alone on gw1 must pass\n{out}");
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// A worker that crashes mid-replay is replaced; the replacement must run only
 /// what the dead worker had left. Seeding it with the full recorded list re-ran
 /// finished tests and re-crashed until the restart budget ran out (exit 3).
@@ -325,40 +299,6 @@ fn replay_ignores_flaky_mark_reruns() {
     // even while the dropped report left the summary at "1 passed".
     assert!(out.contains("1 failed, 1 passed"), "{out}");
     assert_eq!(ran_on(&trace, "gw0"), ["test_f.py::test_f"], "{trace:?}");
-}
-
-/// CI often passes absolute paths (`$GITHUB_WORKSPACE/tests`). The journal
-/// stores them relative to the recording cwd, so the project replays from
-/// another location (another machine) unchanged.
-#[test]
-fn journal_args_are_portable_across_checkouts() {
-    let Some(venv) = pytest_env() else { return };
-    let dir = fresh_dir("portable");
-    write_suite(&dir);
-    let abs = std::fs::canonicalize(&dir).unwrap();
-    let file_nodeid = format!("{}/test_a.py", abs.display());
-    let (code, out) = run(
-        &venv,
-        &dir,
-        &["-n", "2", abs.to_str().unwrap(), &file_nodeid],
-    );
-    assert_eq!(code, 0, "{out}");
-    let latest = dir.join(".rstest_cache").join("replay").join("latest.json");
-    let j: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&latest).unwrap()).unwrap();
-    assert_eq!(j["args"], serde_json::json!([".", "test_a.py"]), "{j}");
-
-    // "Another machine": same project at a different path, no cache.
-    let moved = fresh_dir("portable-moved");
-    for f in ["test_a.py", "test_b.py"] {
-        std::fs::copy(dir.join(f), moved.join(f)).unwrap();
-    }
-    std::fs::copy(&latest, moved.join("ci.json")).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
-    let (rcode, rout) = run(&venv, &moved, &["replay", "--journal", "ci.json"]);
-    let _ = std::fs::remove_dir_all(&moved);
-    assert_eq!(rcode, 0, "{rout}");
-    assert!(rout.contains("6 passed"), "{rout}");
 }
 
 /// `[tool.rstest] reruns` must not apply under replay either: replay cleared

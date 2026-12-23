@@ -1,4 +1,10 @@
-"""e2e gate sections: `rstest replay` (record a parallel schedule, re-pin it)."""
+"""e2e gate sections: `rstest replay` (record a parallel schedule, re-pin it).
+
+Only what takes several runs lives here: record then replay, the same journal
+replayed repeatedly or from another checkout, what replays leave behind. What
+one `rstest replay` does with a given journal (pinned order, crash remainder,
+serial phase, reruns off, recorded --lf) is tested in
+crates/rstest-cli/tests/replay.rs."""
 
 import json
 import shutil
@@ -6,9 +12,7 @@ import tempfile
 from pathlib import Path
 
 from _harness import (
-    REPLAY_CRASH,
     REPLAY_ORDER,
-    SERIAL,
     check,
     clear_e2e_log,
     read_e2e_rows,
@@ -63,10 +67,6 @@ def _replay(g, d, journal, log, env=None):
     return r, read_e2e_rows(log)
 
 
-def _ran(rows, worker):
-    return [x["name"] for x in sorted(rows, key=lambda x: x["start"]) if x["worker"] == worker]
-
-
 def gate_replay(g, args, binary):
     print("== replay: record + pin ==")
     d = _project({"test_order.py": REPLAY_ORDER})
@@ -118,38 +118,6 @@ def gate_replay(g, args, binary):
     check("replay: polluter-then-victim fails 3/3", fails == 3, r.stdout[-300:])
     check("replay: split schedule passes 3/3", passes == 3, r.stdout[-300:])
 
-    # gw0 drains first while gw1 is busy: each worker runs exactly its pinned
-    # list once (the id-carrier fallback used to hand the whole suite out again).
-    _journal(d, "pinned.json", [[o], [v, s, p]])
-    r, rows = _replay(g, d, "pinned.json", log)
-    check("replay: pinned run green", r.returncode == 0, r.stdout[-300:])
-    check("replay: gw0 ran only its list", _ran(rows, "gw0") == ["other"], str(rows))
-    check(
-        "replay: gw1 ran its list in order",
-        _ran(rows, "gw1") == ["victim", "slow", "polluter"],
-        str(rows),
-    )
-    check("replay: no test ran twice", len(rows) == 4, str(rows))
-    check("replay: no fallback queue", "id-carrier" not in r.stdout + r.stderr)
-
-    # Reruns are off under replay: @mark.flaky AND [tool.rstest] reruns. A
-    # retried attempt had no queue to go to and the failure vanished.
-    (d / "pyproject.toml").write_text("[tool.rstest]\nreruns = 2\n", encoding="utf-8")
-    _journal(d, "flaky.json", [["test_order.py::test_always_fails"], [o]])
-    r, rows = _replay(g, d, "flaky.json", log, env={"RSTEST_REPLAY_FAIL": "1"})
-    check("replay: reruns off, failure kept", "1 failed, 1 passed" in r.stdout, r.stdout[-300:])
-    check("replay: failing test ran once", _ran(rows, "gw0") == ["always_fails"], str(rows))
-    (d / "pyproject.toml").unlink()
-
-    # A recorded --lf must not re-filter by this machine's pytest cache.
-    cache = d / ".pytest_cache" / "v" / "cache"
-    cache.mkdir(parents=True, exist_ok=True)
-    (cache / "lastfailed").write_text(json.dumps({o: True}), encoding="utf-8")
-    _journal(d, "lf.json", [[p, v], [o]], args=["--lf"])
-    r, rows = _replay(g, d, "lf.json", log)
-    check("replay: recorded --lf dropped", "ignoring recorded --lf" in r.stderr + r.stdout)
-    check("replay: --lf journal still reproduces", r.returncode == 1 and len(rows) == 3, str(rows))
-
     # Portability: the same project at another path (another machine) replays
     # the recorded journal unchanged.
     if latest.exists():
@@ -164,59 +132,6 @@ def gate_replay(g, args, binary):
             r.stdout[-300:],
         )
         shutil.rmtree(moved, ignore_errors=True)
-    shutil.rmtree(d, ignore_errors=True)
-
-
-def gate_replay_serial(g, args, binary):
-    print("== replay: serial tests stay exclusive ==")
-    d = _project({"test_serial.py": SERIAL})
-    log = d / "e2e.jsonl"
-    t = "test_serial.py::test_"
-    # Serial tests listed FIRST on gw0: replay must still hold them until every
-    # other worker has finished, as the recording's serial phase did.
-    _journal(
-        d,
-        "serial.json",
-        [
-            [t + "serial_one", t + "par_a", t + "serial_two", t + "par_b"],
-            [t + "par_c", t + "par_d"],
-            [t + "par_e", t + "par_f"],
-        ],
-    )
-    r, rows = _replay(g, d, "serial.json", log)
-    check("replay serial: green", "8 passed" in r.stdout, r.stdout[-200:])
-    serial = [x for x in rows if x["name"].startswith("serial")]
-    par = [x for x in rows if x["name"].startswith("par")]
-    overlap = any(
-        s["start"] < o["end"] and o["start"] < s["end"] for s in serial for o in rows if o is not s
-    )
-    check("replay serial: exclusive", not overlap and len(serial) == 2, str(rows))
-    check(
-        "replay serial: after parallel",
-        bool(serial) and min(s["start"] for s in serial) >= max(p["end"] for p in par),
-        str(rows),
-    )
-    shutil.rmtree(d, ignore_errors=True)
-
-
-def gate_replay_crash(g, args, binary):
-    print("== replay: crash replacement runs the remainder ==")
-    d = _project({"test_crash.py": REPLAY_CRASH})
-    log = d / "e2e.jsonl"
-    t = "test_crash.py::test_"
-    _journal(
-        d,
-        "crash.json",
-        [[t + "before", t + "crash", t + "after_1", t + "after_2"], [t + "elsewhere"]],
-    )
-    r, rows = _replay(g, d, "crash.json", log)
-    check("replay crash: plain failure (exit 1)", r.returncode == 1, r.stdout[-300:])
-    check(
-        "replay crash: gw0 ran each test once, in order",
-        _ran(rows, "gw0") == ["before", "crash", "after_1", "after_2"],
-        str(rows),
-    )
-    check("replay crash: 4 passed", "1 failed, 4 passed" in r.stdout, r.stdout[-300:])
     shutil.rmtree(d, ignore_errors=True)
 
 

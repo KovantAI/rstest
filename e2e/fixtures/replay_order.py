@@ -1,5 +1,4 @@
 import json, os, time
-import pytest
 
 # Order-dependent pair: the polluter leaves process state behind and the victim
 # fails if it shares a worker with the polluter and runs after it. Which of the
@@ -39,13 +38,12 @@ def test_other():
 
 
 def test_slow():
-    # Keeps its worker busy so the other one drains first: the case where a
-    # finished gw0 used to trip the id-carrier fallback and re-run everything.
     time.sleep(0.5)
     _log("slow")
 
 
-@pytest.mark.flaky(reruns=2)
 def test_always_fails():
+    # Kept out of the recorded runs with `-k "not always_fails"`: a -k
+    # expression with a space, which the journal must store and quote back.
     _log("always_fails")
-    assert os.environ.get("RSTEST_REPLAY_FAIL") != "1"
+    assert False

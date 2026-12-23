@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Fail if a GitHub workflow pulls in an unpinned dependency.
 
-Checks every .github/workflows/*.yml for:
+Checks every .github/workflows/*.yml, and every composite action under
+.github/actions/*/action.yml (which hold the toolchain pins the workflows
+share), for:
   - `uses:` actions not pinned to a full commit SHA (local `./` actions exempt),
   - `pip install` not hash-pinned, as OpenSSF Scorecard reads it: needs
     `--require-hashes` unless every argument is a `.whl` (`==` pins, `-r`
@@ -10,7 +12,8 @@ Checks every .github/workflows/*.yml for:
   - `uvx` tools without `@version` and `--with`/`--from` packages without a pin,
   - taiki-e/install-action `tool:` without `@version`,
   - astral-sh/setup-uv without a `version:` input,
-  - no top-level `permissions:` (the job token would get the repo default),
+  - no top-level `permissions:` (the job token would get the repo default;
+    workflows only, an action inherits its caller's),
   - release.yml not signing its assets (Sigstore bundle on the GitHub
     release, PEP 740 attestations on every PyPI publish).
 
@@ -28,6 +31,9 @@ from pathlib import Path
 SHA_USES = re.compile(r"@[0-9a-f]{40}\b")
 # pip options that take a value; the value is a file/group, not a package.
 PIP_VALUE_OPTS = {"-r", "--requirement", "-c", "--constraint", "--target", "-t"}
+# The user-facing action installs whichever rstest version its caller asks for
+# from PyPI: nothing to hash against.
+PUBLISHED_ACTIONS = {"rstest"}
 UVX_VALUE_OPTS = {"--python", "-p", "--with-requirements", "--index-url", "--index"}
 
 
@@ -94,10 +100,10 @@ def check_uvx(cmd: str) -> list[str]:
     return bad
 
 
-def check_file(path: Path) -> list[str]:
+def check_file(path: Path, workflow: bool = True) -> list[str]:
     errors = []
     lines = path.read_text().splitlines()
-    if not any(re.match(r"permissions:", line) for line in lines):
+    if workflow and not any(re.match(r"permissions:", line) for line in lines):
         errors.append(f"{path}: no top-level `permissions:` block")
     for n, line in enumerate(lines, 1):
         s = line.strip()
@@ -145,6 +151,12 @@ def check_release_signing(path: Path) -> list[str]:
 def main() -> int:
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".github/workflows")
     errors = [e for f in sorted(root.glob("*.yml")) for e in check_file(f)]
+    actions = [
+        f
+        for f in sorted((root.parent / "actions").glob("*/action.yml"))
+        if f.parent.name not in PUBLISHED_ACTIONS
+    ]
+    errors += [e for f in actions for e in check_file(f, workflow=False)]
     if (root / "release.yml").exists():
         errors += check_release_signing(root / "release.yml")
     print("\n".join(errors) or f"all workflow dependencies pinned ({root})")
