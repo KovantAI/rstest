@@ -1,11 +1,11 @@
 {
  "environment": {
-  "date": "2026-12-21",
+  "date": "2026-12-23",
   "platform": "macOS-26.6.1-arm64-arm-64bit-Mach-O",
   "logical_cpus": 14,
-  "load_1m_at_start": 0.99,
-  "rstest": "rstest 0.14.0",
-  "rstest_commit": "605f31cf",
+  "load_1m_at_start": 1.14,
+  "rstest": "rstest 0.16.0",
+  "rstest_commit": "6e166c20",
   "suite_commits": {
    "aiohttp": "12ea5a580ac02f5062b927ac3fa278000d7abb04",
    "anyio": "b7ea84c275fde6420ea242844bc7fb0fee6132f7",
@@ -43,37 +43,61 @@
   },
   "repeat": 5,
   "warmup": 1,
-  "rstest_cache": "warm",
+  "rstest_cache": "cold",
   "xdist_dist": "load (xdist default)",
-  "bench_python": "3.14.6",
+  "bench_python": "3.13.13",
   "suite_runtimes": {
-   "langgraph": {
-    "python": "3.12.12",
+   "aiohttp": {
+    "python": "3.13.13",
     "python_implementation": "CPython",
     "pytest": "9.2.0",
-    "pytest_xdist": null,
-    "rstest_worker": "0.14.0"
+    "pytest_xdist": "3.8.0",
+    "rstest_worker": "0.16.0"
    }
   }
  },
  "spectrum": [
   {
-   "suite": "langgraph",
-   "pytest_wall": 181.2,
-   "pytest_band": "181.2 (170.0-186.3)",
-   "rstest_wall": 24.9,
-   "rstest_band": "24.9 (24.1-26.2)",
-   "speedup": 7.29,
+   "suite": "aiohttp",
+   "pytest_wall": 194.0,
+   "pytest_band": "194.0 (192.9-194.1)",
+   "rstest_wall": 59.0,
+   "rstest_band": "59.0 (59.0-70.0)",
+   "speedup": 3.29,
    "parity": 100.0,
    "parity_missing": 0,
    "parity_mismatch": 0,
    "parity_unexplained": 0,
-   "baseline_collect_errors": 10,
-   "baseline_tests": 838,
-   "candidate_collect_errors": 10
+   "baseline_collect_errors": 0,
+   "baseline_tests": 4469,
+   "candidate_collect_errors": 0
   }
  ],
- "sweeps": [],
+ "sweeps": [
+  {
+   "suite": "aiohttp",
+   "pytest_wall": 194.0,
+   "pytest_band": "194.0 (192.9-194.1)",
+   "points": [
+    {
+     "workers": 8,
+     "rstest_wall": 60.0,
+     "rstest_band": "60.0 (60.0-71.0)",
+     "min": 60.01,
+     "max": 70.97,
+     "speedup": 3.23,
+     "efficiency": 0.4,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 4469,
+     "candidate_collect_errors": 0
+    }
+   ]
+  }
+ ],
  "memory": [],
  "grid": null
 }
