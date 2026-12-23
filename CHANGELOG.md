@@ -3,6 +3,19 @@
 All notable changes to rstest. Pre-1.0: minor behavior changes may occur
 between 0.x releases and are listed here.
 
+## Unreleased
+
+### Features
+
+- **`--watch --incremental` reruns only the edited tests.** With
+  `--cov=. --cov-context=test`, a save skips the tests in the picked files
+  that were green and whose body, covered functions and imports are
+  unchanged. A watch cycle on one file usually sizes `-n auto` to one
+  worker, which turned `--incremental` off with "needs the parallel pool"
+  on every cycle; at `-n 0/1` under `--watch` it now runs a one-worker pool
+  instead. See
+  [test-level reruns](docs/guides/watch-mode.md#test-level-reruns).
+
 ## 0.16.0 (2026-12-22)
 
 ### Features

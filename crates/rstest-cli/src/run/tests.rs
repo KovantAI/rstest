@@ -1220,7 +1220,7 @@ fn resolve_shuffle_seed_none_and_happy_path() {
 
 #[test]
 fn resolve_shuffle_seed_rejects_incompatible_modes() {
-    // Single-worker rerun pool: its own tailored message.
+    // One-worker pool: its own tailored message.
     assert!(resolve_shuffle_seed(
         Some("1"),
         1,
@@ -1232,7 +1232,7 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     )
     .unwrap_err()
     .to_string()
-    .contains("one-worker rerun pool"));
+    .contains("one-worker pool"));
     // Plain single-worker / passthrough.
     assert!(resolve_shuffle_seed(
         Some("1"),
@@ -1318,7 +1318,7 @@ fn resolve_shard_rejects_incompatible_modes() {
     assert!(resolve_shard(Some("2/3"), 1, false, true, false, "load")
         .unwrap_err()
         .to_string()
-        .contains("one-worker rerun pool"));
+        .contains("one-worker pool"));
     assert!(resolve_shard(Some("2/3"), 1, false, false, false, "load")
         .unwrap_err()
         .to_string()
@@ -1801,4 +1801,31 @@ fn banner_names_single_worker_mode() {
     let line = cap.out();
     assert!(line.contains("— single-worker mode"), "got {line}");
     assert!(!line.contains("pytest-exact"), "got {line}");
+}
+
+#[test]
+fn one_worker_pool_also_serves_watch_incremental() {
+    // --reruns at -n 0/1 already used it.
+    assert!(super::one_worker_pool(2, false, 1, false));
+    // --watch --incremental at -n 0/1 now does too, so a narrowed watch cycle
+    // (-n auto sized to 1) keeps the skip set instead of turning it off.
+    assert!(super::one_worker_pool(0, true, 1, false));
+    assert!(super::one_worker_pool(0, true, 0, false));
+    // Plain -n 0/1 stays the in-process session; -n >= 2 is the real pool;
+    // passthrough can't be pooled.
+    assert!(!super::one_worker_pool(0, false, 1, false));
+    assert!(!super::one_worker_pool(0, true, 4, false));
+    assert!(!super::one_worker_pool(0, true, 1, true));
+}
+
+#[test]
+fn one_worker_pool_note_only_for_reruns() {
+    let note = |reruns| {
+        let (mut sink, cap) = Sink::captured();
+        super::warn_run_modes(reruns, false, true, "auto", &mut sink);
+        cap.err()
+    };
+    assert!(note(2).contains("--reruns at -n auto runs a one-worker rerun pool"));
+    // `--watch --incremental` uses the same pool with no --reruns: no note.
+    assert_eq!(note(0), "");
 }

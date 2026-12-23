@@ -139,7 +139,9 @@ pub(super) fn resolve_incremental(
         && cli.changed.is_none()
         && dist_name.as_str() == "load"
         && !passthrough
-        && n >= 2
+        // The one-worker pool (`--watch --incremental` at -n 0/1) applies the
+        // skip set too; only the in-process session can't.
+        && (n >= 2 || single_worker_reruns)
         && shard.is_none()
         && shuffle_seed.is_none()
         && !is_lazy;
@@ -284,8 +286,8 @@ pub(super) fn warn_incremental_conflicts(
         let _ = writeln!(
             w,
             "rstest: --incremental needs the parallel pool with full collection and \
-             --dist load (not -n 0/1, --dist each/affinity, --collect lazy, --shard, or \
-             --shuffle); running everything this time"
+             --dist load (not -n 0/1 outside --watch, --dist each/affinity, --collect lazy, \
+             --shard, or --shuffle); running everything this time"
         );
     }
 }

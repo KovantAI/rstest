@@ -617,9 +617,9 @@ pub(super) fn resolve_shuffle_seed(
     if n <= 1 || passthrough {
         if single_worker_reruns {
             anyhow::bail!(
-                "--shuffle is not supported by the one-worker rerun pool \
-                 (--reruns at -n <= 1); raise -n to 2+ to combine shuffle \
-                 with reruns"
+                "--shuffle is not supported by the one-worker pool \
+                 (--reruns or --watch --incremental at -n <= 1); raise -n \
+                 to 2+ to combine them"
             );
         }
         anyhow::bail!(
@@ -668,9 +668,9 @@ pub(super) fn resolve_shard(
     if n <= 1 || passthrough {
         if single_worker_reruns {
             anyhow::bail!(
-                "--shard is not supported by the one-worker rerun pool \
-                 (--reruns at -n <= 1); raise -n to 2+ to combine shard \
-                 with reruns"
+                "--shard is not supported by the one-worker pool \
+                 (--reruns or --watch --incremental at -n <= 1); raise -n \
+                 to 2+ to combine them"
             );
         }
         anyhow::bail!(

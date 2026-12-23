@@ -316,7 +316,7 @@ fn run_stamp(scope: &Path, python: &Path, outputs: &[PathBuf], replay: bool) -> 
 struct RunConfig {
     /// Raw `--numprocesses` value (e.g. "auto"/"4"), kept for banner text.
     numprocesses: String,
-    /// Resolved worker count (forced to 1 for the single-worker rerun pool).
+    /// Resolved worker count (forced to 1 for the one-worker pool).
     n: usize,
     /// `--dist` name, validated but kept as a string (lazy/each check it).
     dist_name: String,
@@ -425,10 +425,12 @@ fn resolve_run_config(
     // owns a single process and its console; route it through the passthrough
     // path regardless of the session flags.
     let passthrough = needs_passthrough_io(args) || cli.debug.is_some();
-    // Honor `--reruns` in single-worker mode via a degenerate one-worker pool:
-    // the rerun loop is orchestrator-side (rerunfailures neutralized inside).
-    // Passthrough can't be pooled, so reruns stay inert there.
-    let single_worker_reruns = reruns > 0 && n <= 1 && !passthrough;
+    // A degenerate one-worker pool at -n 0/1, for `--reruns` (the rerun loop is
+    // orchestrator-side, rerunfailures neutralized inside) and for `--watch
+    // --incremental` (the skip set is applied by the pool; a narrowed watch
+    // cycle sizes `-n auto` to 1). The name predates the watch case.
+    let single_worker_reruns =
+        one_worker_pool(reruns, cli.watch && cli.incremental, n, passthrough);
     // Resolve `--order` here, not at pool dispatch, so a bad value errors on
     // every run path (same rule as `--dist` above).
     let order = resolve_order(cli, settings)?;
@@ -1401,6 +1403,12 @@ fn check_require_baseline(cli: &Cli, passthrough: bool) -> Result<()> {
 
 /// The one-line run banner. Json/Tap keep stdout a pure machine stream: no
 /// banner (TAP gets its version header instead).
+/// Whether an `-n 0/1` run goes through a one-worker pool instead of the
+/// in-process session. Passthrough can't be pooled, so it never does.
+fn one_worker_pool(reruns: u32, watch_incremental: bool, n: usize, passthrough: bool) -> bool {
+    (reruns > 0 || watch_incremental) && n <= 1 && !passthrough
+}
+
 fn print_run_banner(
     mode: progress::Mode,
     passthrough: bool,
@@ -1419,7 +1427,7 @@ fn print_run_banner(
         return;
     }
     let worker_desc = if single_worker_reruns {
-        "single worker (rerun pool; not byte-exact)".to_string()
+        "single worker (one-worker pool; not byte-exact)".to_string()
     } else if n <= 1 {
         "single-worker mode".to_string()
     } else {
@@ -1446,7 +1454,9 @@ fn warn_run_modes(
              (interactive single session); drop those flags to enable reruns",
         );
     }
-    if single_worker_reruns {
+    // The pool also serves `--watch --incremental`, which has no reruns to
+    // announce (and would repeat the note on every cycle).
+    if single_worker_reruns && reruns > 0 {
         sink.warn(&format!(
             "rstest: --reruns at -n {numprocesses} runs a one-worker rerun pool \
              (not byte-exact); use -n 0/1 without --reruns for the byte-exact session"

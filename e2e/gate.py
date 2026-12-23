@@ -193,6 +193,7 @@ from gates.serve_watch import (
     gate_bisect,
     gate_migrate_check,
     gate_try,
+    gate_watch_incremental,
     gate_watch_mode,
     gate_watch_rundone,
 )
@@ -401,6 +402,7 @@ def main():
         gate_bisect,
         gate_watch_mode,
         gate_watch_rundone,
+        gate_watch_incremental,
     )
     assert len(set(sections)) == len(sections), "a section is listed twice"
     shard_of = {s: SHARD_OF_MODULE[s.__module__] for s in sections}

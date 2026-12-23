@@ -480,7 +480,10 @@ count as passed and carry `"cached": true` in
   narrowed scope can't bust the skip).
 - Needs the parallel pool with full collection and `--dist load`. Under
   `-n 0/1`, another `--dist`, `--collect lazy`, `--shard` or `--shuffle`,
-  rstest warns and runs everything.
+  rstest warns and runs everything. The exception is `--watch`: at `-n 0/1`
+  (often what `-n auto` picks for one saved file) it runs a one-worker pool
+  instead, so the skip set still applies. See
+  [test-level reruns](../guides/watch-mode.md#test-level-reruns).
 - A test also reruns when any first-party module its test file or a
   `conftest.py` above it imports, directly or transitively (package
   `__init__.py` included), changed at module level: this catches import-time code (a module-level constant) that

@@ -158,6 +158,35 @@ pool (`RSTEST_WORKER_ID=gw0`), and it is inert under a passthrough flag
 (`--pdb`, `-s`, `--co`, ...), which rstest warns about. See
 [`--reruns`](../reference/cli.md#-reruns-n).
 
+### Test-level reruns { #test-level-reruns }
+
+By default a save reruns whole files: edit one test in a 40-test file and
+all 40 run. Add [`--incremental`](../reference/cli.md#-incremental) and
+coverage to rerun only the tests whose code changed:
+
+```console
+$ rstest --watch --incremental --cov=. --cov-context=test --cov-report=
+```
+
+Watch still picks the files; `--incremental` then skips the tests in them
+that were green last cycle and whose own body, covered functions and
+imports are unchanged. The pool prints
+`--incremental: 1 of 40 test(s) unchanged since last green -> skipped (cached)`.
+
+- A failing test always reruns while its file is selected.
+- A fixture body runs in setup, so editing a fixture reruns every test in
+  that file and in files that import it. A `conftest.py` or config edit
+  reruns the whole selection.
+- Without `--cov` the coverage index never advances, so an edited test keeps
+  rerunning on every cycle (rstest warns).
+- At `-n 0/1`, which `-n auto` often picks for one saved file, the cycle runs
+  a one-worker pool (`RSTEST_WORKER_ID=gw0`) instead of the byte-exact
+  session, as with `--reruns`.
+- A save that lands while a cycle runs is not recorded as green: the next
+  cycle reruns it.
+
+Coverage slows each cycle down, so this is opt-in.
+
 ### Dispatch order and worker count
 
 Watch reruns default to
