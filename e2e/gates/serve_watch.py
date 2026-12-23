@@ -8,20 +8,15 @@ import time
 from _harness import REPO, check
 
 
-def gate_watch_mode(g, args, binary):
-    print("== watch mode ==")
-    wd = g.tmp / "watch"
-    wd.mkdir(exist_ok=True)
-    (wd / "helper.py").write_text("VALUE = 1\n")
-    (wd / "test_w.py").write_text("from helper import VALUE\n\ndef test_one(): assert VALUE >= 1\n")
-    (wd / "test_other.py").write_text("def test_other(): assert True\n")
-    env = dict(
-        os.environ,
-        VIRTUAL_ENV=str(g.venv),
-        RSTEST_WORKER_PATH=str(REPO / "python"),
-    )
+def _watch(g, binary, wd, *argv):
+    """Start `rstest --watch *argv` in `wd`, stdout and stderr merged. Returns
+    the process and `wait_for(needle, timeout)` -> (found, output so far)."""
+    import queue
+    import threading
+
+    env = dict(os.environ, VIRTUAL_ENV=str(g.venv), RSTEST_WORKER_PATH=str(REPO / "python"))
     proc = subprocess.Popen(
-        [str(binary), "--watch", "-n", "2"],
+        [str(binary), "--watch", *argv],
         cwd=str(wd),
         env=env,
         stdin=subprocess.PIPE,
@@ -29,10 +24,6 @@ def gate_watch_mode(g, args, binary):
         stderr=subprocess.STDOUT,
         text=True,
     )
-
-    import queue
-    import threading
-
     lines: queue.Queue[str] = queue.Queue()
 
     def _pump():
@@ -56,6 +47,18 @@ def gate_watch_mode(g, args, binary):
             if needle in line:
                 return True, "".join(buf)
         return False, "".join(buf)
+
+    return proc, wait_for
+
+
+def gate_watch_mode(g, args, binary):
+    print("== watch mode ==")
+    wd = g.tmp / "watch"
+    wd.mkdir(exist_ok=True)
+    (wd / "helper.py").write_text("VALUE = 1\n")
+    (wd / "test_w.py").write_text("from helper import VALUE\n\ndef test_one(): assert VALUE >= 1\n")
+    (wd / "test_other.py").write_text("def test_other(): assert True\n")
+    proc, wait_for = _watch(g, binary, wd, "-n", "2")
 
     try:
         ok1, _ = wait_for("waiting for changes")
@@ -305,3 +308,71 @@ def gate_bisect(g, args, binary):
         r.returncode == 2 and "was not collected" in r.stdout,
         f"rc={r.returncode} " + r.stdout[-300:] + r.stderr[-200:],
     )
+
+
+def gate_watch_incremental(g, args, binary):
+    """`--watch --incremental` reruns only the tests whose key moved. A watch
+    cycle on one small file sizes -n auto to 1 worker, which used to turn
+    --incremental off on every cycle ("needs the parallel pool")."""
+    print("== watch + incremental: test-level reruns ==")
+    wd = g.tmp / "watchincr"
+    wd.mkdir(exist_ok=True)
+    one_ok = "def test_one():\n    assert 1 + 1 == 2\n"
+    one_bad = "def test_one():\n    assert 1 + 1 == 3\n"
+    two = "def test_two():\n    assert {} == {}\n"
+    (wd / "test_w.py").write_text(one_ok + "\n" + two.format(1, 1))
+    proc, wait_for = _watch(
+        g, binary, wd, "--incremental", "--cov=.", "--cov-context=test", "--cov-report="
+    )
+
+    def cycle(write, path="test_w.py"):
+        """Save once, return the output up to the cycle's end."""
+        time.sleep(0.5)  # land the save after the previous cycle's start stamp
+        (wd / path).write_text(write)
+        _, out = wait_for("waiting for changes", timeout=60)
+        return out
+
+    try:
+        ok, out = wait_for("waiting for changes", timeout=60)
+        check(
+            "watch+incremental: first cycle runs both, pool stays on",
+            ok and "2 passed" in out and "needs the parallel pool" not in out,
+            out[-400:],
+        )
+        # 1. Edit only test_two's body: test_one is cached.
+        out = cycle(one_ok + "\n" + two.format(2, 2))
+        check(
+            "watch+incremental: editing one test body reruns only it",
+            "1 of 2 test(s) unchanged" in out and "needs the parallel pool" not in out,
+            out[-400:],
+        )
+        # 2. Break test_one: it reruns and fails; test_two is cached.
+        out = cycle(one_bad + "\n" + two.format(2, 2))
+        check(
+            "watch+incremental: a broken test reruns and fails",
+            "1 of 2 test(s) unchanged" in out and "1 failed" in out,
+            out[-400:],
+        )
+        # 3. Edit test_two again: test_one is not green, so it reruns too.
+        out = cycle(one_bad + "\n" + two.format(3, 3))
+        check(
+            "watch+incremental: a failing test is never skipped",
+            "unchanged since" not in out and "1 failed, 1 passed" in out,
+            out[-400:],
+        )
+        # 4. Fix test_one, then add a conftest: the fingerprint change runs both.
+        out = cycle(one_ok + "\n" + two.format(3, 3))
+        check(
+            "watch+incremental: the fixed test reruns, the other is cached",
+            "1 of 2 test(s) unchanged" in out and "2 passed" in out and "(1 cached)" in out,
+            out[-400:],
+        )
+        out = cycle("import pytest\n\n@pytest.fixture\ndef f():\n    return 1\n", "conftest.py")
+        check(
+            "watch+incremental: a conftest edit runs everything",
+            "unchanged since" not in out and "2 passed" in out,
+            out[-400:],
+        )
+    finally:
+        if proc.poll() is None:
+            proc.kill()
