@@ -1,15 +1,13 @@
-"""Translate pytest report hooks into wire events, and emulate the xdist
-master-side node hooks each pool worker must play for itself."""
+"""Translate pytest report hooks into wire events. `StreamPlugin` also
+emulates the xdist master-side node hooks each pool worker must play for
+itself (`XdistNodeMixin`, xdistnode.py) and profiles fixtures
+(`FixtureProfileMixin`, fixtureprofile.py)."""
 
 from __future__ import annotations
 
-import hashlib
-import inspect
 import io
-import logging
 import os
 import sys
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -17,187 +15,24 @@ import pytest
 
 from rstest_worker._internal import inputs
 from rstest_worker._internal import pytest_private as pp
-from rstest_worker._internal.leakcheck import XLEAK_HELP, LeakTracker, _fixture_key
+from rstest_worker._internal.fixtureprofile import FixtureProfileMixin, _declared_fixtures
+from rstest_worker._internal.leakcheck import XLEAK_HELP, LeakTracker
 from rstest_worker._internal.marks import closest_marker
 from rstest_worker._internal.plugincompat import (
     _adopt_pytestrail_run,
-    _is_dist_internal,
     _neutralize_rerunfailures,
     _patch_pytest_benchmark,
-    _random_order_seed,
-    _randomly_workerinput_seed,
     _seed_pytest_mypy,
     _seed_pytest_retry,
     _warn_pytest_pins,
     forward_terminal_summaries,
 )
 from rstest_worker._internal.subtests import failed_subtests, is_subtest_report
-from rstest_worker._internal.wire import _wire_safe
-from rstest_worker._internal.xdistnode import (
-    _call_node_impl,
-    _XdistGatewayShim,
-    _XdistNodeShim,
-)
+from rstest_worker._internal.xdistnode import XdistNodeMixin
 
 if TYPE_CHECKING:
     from rstest_worker._internal import messages as m
     from rstest_worker._internal.netguard import NetGuard
-
-log = logging.getLogger("rstest.worker")
-
-# Identity fixtures StreamPlugin defines that pytest-xdist also defines; ours
-# must win the override chain (see pytest_sessionstart_identity_fixtures).
-_IDENTITY_FIXTURES = ("worker_id", "testrun_uid")
-
-# Sentinel for "no value fingerprinted yet" in the scope-promotion tracker.
-_UNSET = object()
-
-# Fixture scopes whose setup is costed per scope node (`scope_costs`). The
-# session's nodeid is "" (a rootdir package's too), so its cost is what each
-# worker pays once.
-_COSTED_SCOPES = ("session", "package", "module", "class")
-
-# Scope-promotion fingerprinting only accepts immutable builtin values:
-# exact scalar types, and tuples/frozensets of them. Anything else (a fresh
-# `[]`, a mock, a DataFrame, a lazy QuerySet, a user object) can't be proven
-# safe to share by looking at it, and calling its repr runs user code.
-_FP_SCALARS = frozenset({str, bytes, int, float, bool, complex, type(None)})
-# Total items walked per value (cost cap).
-_FP_MAX_ITEMS = 10_000
-
-
-def _fp_encode(value: Any, budget: list[int]) -> str | None:
-    t = type(value)
-    if t in _FP_SCALARS:
-        # Type-tagged so 1, 1.0 and True stay distinct; builtin reprs are
-        # deterministic and run no user code.
-        return f"{t.__name__}:{value!r}"
-    if t is tuple or t is frozenset:
-        budget[0] -= len(value)
-        if budget[0] < 0:
-            return None
-        parts = []
-        for item in value:
-            enc = _fp_encode(item, budget)
-            if enc is None:
-                return None
-            parts.append(enc)
-        if t is frozenset:
-            parts.sort()  # iteration order is not part of the value
-        return f"{t.__name__}({','.join(parts)})"
-    return None
-
-
-def _fixture_fingerprint(value: Any) -> str | None:
-    """A stable-across-calls fingerprint of a fixture's produced value, for
-    the scope-promotion advisor, or None when the value can't be proven safe
-    to share. Only immutable builtin values qualify (see ``_FP_SCALARS``);
-    everything else, and ``None`` itself, returns None. ``None`` is excluded
-    because side-effect-only fixtures (reset a global, truncate tables)
-    return it every call. None is conservative: the fixture is then never
-    flagged constant."""
-    if value is None:
-        return None
-    try:
-        enc = _fp_encode(value, [_FP_MAX_ITEMS])
-    except (RecursionError, ValueError):
-        # ValueError: int repr past sys.get_int_max_str_digits() (3.11+).
-        return None
-    if enc is None:
-        return None
-    return hashlib.blake2b(enc.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
-
-
-def _promotable_setup(fixturedef: Any, request: Any, finalizers_before: int | None) -> bool:
-    """Whether this successful function-scoped setup could run once per
-    session instead: no per-test teardown and no narrower-scoped inputs."""
-    # cached_result is (value, cache_key, exc_info). A failed or skipped
-    # setup stores (None, key, exc_info): no real value to judge.
-    cached = getattr(fixturedef, "cached_result", None)
-    if cached is None or cached[2] is not None:
-        return False
-    func = getattr(fixturedef, "func", None)
-    if _is_param_arg(fixturedef):
-        return False
-    # Per-test teardown (yield, or request.addfinalizer) does work a constant
-    # value can't vouch for. pytest queues both on fixturedef._finalizers
-    # during setup; fall back to the yield check if that's unavailable.
-    if inspect.isgeneratorfunction(func) or inspect.isasyncgenfunction(func):
-        return False
-    finalizers = pp.fixture_finalizers(fixturedef)
-    if (
-        finalizers_before is not None
-        and finalizers is not None
-        and len(finalizers) != finalizers_before
-    ):
-        return False
-    # Promoting to session scope requires session-scoped inputs; anything
-    # narrower (monkeypatch, tmp_path, a per-test DB) would raise
-    # ScopeMismatch, and its per-test effects are the point.
-    active = pp.active_fixture_defs(request)
-    for name in getattr(fixturedef, "argnames", ()):
-        if name == "request":
-            continue
-        dep = active.get(name) if isinstance(active, dict) else None
-        if dep is None or dep.scope != "session":
-            return False
-    return True
-
-
-def _is_param_arg(fixturedef: Any) -> bool:
-    """`@pytest.mark.parametrize` args are served by a synthetic
-    function-scoped fixturedef: not a fixture anyone wrote."""
-    func = getattr(fixturedef, "func", None)
-    return getattr(func, "__name__", "") == "get_direct_param_fixture_func"
-
-
-def _declared_fixtures(item: Any) -> list[str]:
-    """The fixtures `item` requests (its closure, autouse included), as
-    `baseid::argname`: the definition that wins the override chain, plus each
-    overridden one it reaches by requesting its own name (`def db(db)`), so
-    an overridden autouse fixture still counts the tests it serves. A
-    fixture fetched with `request.getfixturevalue` is not listed, nor are
-    parametrize args."""
-    info = pp.fixtureinfo(item)
-    if info is None:
-        return []
-    out = []
-    for name in info.names_closure:
-        defs = info.name2fixturedefs.get(name)
-        if not defs or name == "request" or _is_param_arg(defs[-1]):
-            continue
-        i = len(defs) - 1
-        out.append(_fixture_key(defs[i])[0])
-        while i > 0 and name in defs[i].argnames:
-            i -= 1
-            out.append(_fixture_key(defs[i])[0])
-    return out
-
-
-def _spy_dynamic_fetches(request: Any, frame: list[bool]) -> bool:
-    """Shadow ``request.getfixturevalue`` so a fixture body fetching a
-    narrower-scoped fixture taints ``frame``. The nested-setup check in
-    ``pytest_fixture_setup`` misses a fetch pytest serves from its cache (the
-    test already requested ``tmp_path``), since no setup hook fires. Returns
-    whether the spy was installed (undo with ``del request.getfixturevalue``)."""
-    orig = getattr(request, "getfixturevalue", None)
-    if not callable(orig):
-        return False
-
-    def getfixturevalue(argname: str) -> Any:
-        value = orig(argname)
-        if argname != "request":
-            active = pp.active_fixture_defs(request)
-            dep = active.get(argname) if isinstance(active, dict) else None
-            if dep is None or dep.scope != "session":
-                frame[0] = True
-        return value
-
-    try:
-        request.getfixturevalue = getfixturevalue
-    except AttributeError:
-        return False
-    return True
 
 
 class Timeout(BaseException):
@@ -361,10 +196,13 @@ class _PerTestHooks:
         # fixture work is counted as computing, not waiting.
         if stream._measure_cpu:
             stream._cpu_mark = _cpu_now()
+            stream._lean_ok = False
 
 
-class StreamPlugin:
-    """Translate pytest report hooks into wire events."""
+class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
+    """Translate pytest report hooks into wire events. xdist emulation lives in
+    `XdistNodeMixin` (xdistnode.py), fixture profiling in `FixtureProfileMixin`
+    (fixtureprofile.py): mixins, so this stays one registered plugin."""
 
     def __init__(self, conn: Any) -> None:
         self._conn = conn
@@ -394,112 +232,17 @@ class StreamPlugin:
         # Setup/teardown CPU: _cpu_now() at the last phase boundary (None until
         # the first test starts, or when CPU is not measured).
         self._cpu_mark: float | None = None
-        # (baseid::argname, scope) -> [count, secs, all_constant, first_fingerprint].
-        # all_constant/first_fingerprint track the scope-promotion advisor:
-        # only function-scoped fixtures whose value fingerprints identically on
-        # every call stay `all_constant`.
-        self._fixtures: dict[tuple[str, str], list[Any]] = {}
-        # Always on: module/class nodeid -> argname -> [setups, secs] of its
-        # module- and class-scoped fixtures. The orchestrator keeps the tests
-        # of a costly scope on one worker (fixture-cost-aware dispatch).
-        self._scope_costs: dict[str, dict[str, list[Any]]] = {}
-        # Always on: (baseid::argname, scope) -> [setups, setup secs, teardown
-        # secs], sent at session finish for the run history (fixture_times).
-        self._fixture_times: dict[tuple[str, str], list[Any]] = {}
-        # id(fixturedef) -> perf_counter at the start of its teardown.
-        self._teardown_started: dict[int, float] = {}
-        # nodeid -> its declared fixtures (baseid::argname), for its setup report.
-        self._uses: dict[str, list[str]] = {}
-        # Seconds the doctor's own bookkeeping took inside fixture setup hooks
-        # (fingerprinting the value, mostly), kept out of fixture_times.
-        self._overhead = 0.0
-        # Seconds of those setups since the current item's logstart, shipped
-        # on its setup report so the orchestrator learns the test's own
-        # (function fixture) setup apart from the wide fixtures it set up first.
-        self._wide_setup = 0.0
-        # Wide setups in progress: one fetched from another's body (a dynamic
-        # request.getfixturevalue) is already inside the outer one's time.
-        self._wide_depth = 0
-        # Doctor: one frame per fixture setup in progress, innermost last. A
-        # frame is [tainted]; a narrower-than-session setup starting inside it
-        # (request.getfixturevalue in the body) taints every enclosing frame.
-        self._setup_stack: list[list[bool]] = []
+        self._init_fixture_profile_state()
         # (when, category, message, filename, lineno, location, text) -> count;
         # aggregated because big suites emit thousands of duplicate warnings.
         self._warnings: dict[tuple[Any, ...], int] = {}
-        # xdist master-side hook emulation (pytest_configure_node etc.):
-        # the shim node standing in for xdist's WorkerController.
-        self._xdist_node: Any = None
-        self._node_configured: set[int] = set()  # plugin ids already given configure_node
+        # xdist master-side hook emulation (pytest_configure_node etc.).
+        self._init_xdist_node_state()
         self._config: Any = None  # set at pytest_configure
         self._deselected = 0  # items pytest deselected (-k/-m, hooks)
         self._collect_skips = 0  # skipped collectors seen (lazy: conftest skips)
         self._lastfailed: dict[str, bool] | None = None  # cache as of session start
-
-    # Native worker-identity fixtures. pytest-xdist ships `worker_id` /
-    # `testrun_uid` fixtures; a suite migrating off xdist that removes it from
-    # its config would otherwise lose them (fixture-not-found) even though
-    # rstest still populates `workerinput`. We provide them ourselves, with
-    # semantics byte-identical to xdist's, so `def test(worker_id)` resolves
-    # with or without pytest-xdist installed. When xdist IS installed it also
-    # defines these. In a real pool (>= 2 workers) both definitions return the
-    # same values, but xdist's report a worker identity whenever `workerinput`
-    # exists, which is wrong for the `--reruns` one-worker pool. So ours are
-    # moved to the end of the override chain (see
-    # `pytest_sessionstart_identity_fixtures`) and win over xdist's.
-    @staticmethod
-    def _pool_workerinput(config):
-        """`config.workerinput` when this worker is one of >= 2 in a pool, else
-        None. `--reruns` below `-n 2` runs a one-worker pool that still builds
-        workerinput; it is single-worker mode all the same, so the identity
-        fixtures must not report a worker identity for it."""
-        workerinput = getattr(config, "workerinput", None)
-        if workerinput is None or workerinput.get("workercount", 2) < 2:
-            return None
-        return workerinput
-
-    @pytest.fixture(scope="session")
-    def worker_id(self, request):
-        """The worker this test runs on: `gw0`, `gw1`, ...; `"master"` below
-        `-n 2` (single-worker mode, no worker identity)."""
-        workerinput = self._pool_workerinput(request.config)
-        if workerinput is not None:
-            return workerinput["workerid"]
-        return "master"
-
-    @pytest.fixture(scope="session")
-    def testrun_uid(self, request):
-        """A uid shared by every worker in one run (xdist's `testrun_uid`
-        contract). Below `-n 2` there is no run-level uid, so a fresh one is
-        generated per session, matching xdist's standalone behavior."""
-        workerinput = self._pool_workerinput(request.config)
-        if workerinput is not None:
-            return workerinput["testrun_uid"]
-        import uuid
-
-        return uuid.uuid4().hex
-
-    @pytest.hookimpl(specname="pytest_sessionstart", trylast=True)
-    def pytest_sessionstart_identity_fixtures(self, session):
-        """Make our `worker_id` / `testrun_uid` win over pytest-xdist's.
-
-        Both are global plugin fixtures, so the last one registered wins, and
-        rstest's plugin is registered (via `pytest.main(plugins=...)`) before
-        setuptools plugins such as xdist. trylast: the FixtureManager is built
-        by pytest's own sessionstart, which must run first. pytest files plugin
-        fixtures under the node they belong to, newest first, and the newest
-        wins; moving ours to the front of their node's list makes them the
-        newest there, while a conftest or test module override (filed under a
-        deeper node) still wins over ours, as before."""
-        fm = pp.fixture_manager(session)
-        if fm is None:
-            return
-        for name in _IDENTITY_FIXTURES:
-            for defs in pp.fixturedefs_by_node(fm).get(name, {}).values():
-                ours = [fd for fd in defs if getattr(fd.func, "__self__", None) is self]
-                for fd in ours:
-                    defs.remove(fd)
-                defs[:0] = ours
+        self._decide_lean()
 
     @pytest.hookimpl(wrapper=True)
     def pytest_cmdline_main(self, config):
@@ -518,23 +261,6 @@ class StreamPlugin:
         # rstest owns parallelism in every session it starts.
         self._disable_xdist_distribution(config)
         return (yield)
-
-    @staticmethod
-    def _disable_xdist_distribution(config):
-        opt = getattr(config, "option", None)
-        if opt is None:
-            return
-        if hasattr(opt, "numprocesses"):
-            opt.numprocesses = 0
-        if hasattr(opt, "distload"):
-            opt.distload = False
-        if hasattr(opt, "dist"):
-            opt.dist = "no"
-        # `--looponfail` from ini `addopts` (rstest refuses it on its own
-        # command line): xdist's cmdline_main would take the session over and
-        # loop forever.
-        if getattr(opt, "looponfail", False):
-            opt.looponfail = False
 
     @pytest.hookimpl(wrapper=True)
     def pytest_load_initial_conftests(self, early_config, parser, args):
@@ -590,6 +316,7 @@ class StreamPlugin:
             config.pluginmanager.register(self._leaks, "rstest-leakcheck")
         if not config.pluginmanager.is_registered(self._per_test):
             config.pluginmanager.register(self._per_test, "rstest-per-test")
+        self._decide_lean()
         worker_id = os.environ.get("RSTEST_WORKER_ID")
         if worker_id is None:
             return  # standalone run: nothing pool-specific to set up
@@ -622,19 +349,6 @@ class StreamPlugin:
         self._init_xdist_node(config, worker_id)
 
     @staticmethod
-    def _neutralize_xdist(config):
-        # Neutralize pytest-xdist if ini/addopts pulls it in: its options must
-        # PARSE but not engage (rstest owns parallelism). dist="no" keeps xdist
-        # inert; numprocesses stays set so plugins that gate parallel-master
-        # setup on it (pytest-retry) self-provision instead of KeyErroring.
-        opt = config.option
-        if hasattr(opt, "dist"):
-            opt.dist = "no"
-        if hasattr(opt, "numprocesses"):
-            wc = os.environ.get("RSTEST_WORKER_COUNT")
-            opt.numprocesses = int(wc) if (wc and os.environ.get("RSTEST_WORKER_ID")) else None
-
-    @staticmethod
     def _register_markers(config):
         config.addinivalue_line(
             "markers",
@@ -658,188 +372,8 @@ class StreamPlugin:
         )
         config.addinivalue_line("markers", XLEAK_HELP)
 
-    @staticmethod
-    def _build_workerinput(config, worker_id):
-        # When part of a pool, announce ourselves the way an xdist worker
-        # would: plugins key per-worker resources on `config.workerinput`
-        # (pytest-django suffixes test DB names with workerid, others detect
-        # "am I running in parallel?"). Research track 2: 5 of the top 50
-        # plugins sniff this attribute.
-        import socket
-
-        # The most-grepped xdist env vars: plugins (and conftests we
-        # cannot edit) read these directly. Assigned, not setdefault: a value
-        # inherited from the caller's environment would give every worker the
-        # same id and collide on per-worker resources.
-        os.environ["PYTEST_XDIST_WORKER"] = worker_id
-        os.environ["PYTEST_XDIST_WORKER_COUNT"] = os.environ.get("RSTEST_WORKER_COUNT", "1")
-        run_uid = os.environ.get("RSTEST_RUN_UID", "")
-        os.environ["PYTEST_XDIST_TESTRUNUID"] = run_uid
-        config.workerinput = {
-            "workerid": worker_id,
-            "workercount": int(os.environ.get("RSTEST_WORKER_COUNT", "1")),
-            # One uid per run, shared by every worker (xdist's
-            # testrun_uid contract); the orchestrator provides it. xdist's own
-            # worker and `testrun_uid` fixture read the `testrunuid` key;
-            # `testrun_uid` is kept for anything already reading that spelling.
-            "testrunuid": run_uid,
-            "testrun_uid": run_uid,
-            # pytest-randomly's master broadcasts one resolved seed; absent,
-            # the plugin KeyErrors at -n >= 2. rstest has no master, so we
-            # broadcast an explicit --randomly-seed, else derive one run-level
-            # seed from the shared uid (all workers agree).
-            "randomly_seed": _randomly_workerinput_seed(config, run_uid),
-            # pytest-random-order reads this key unconditionally when workerinput
-            # exists (even with reordering off, its default); absent, it KeyErrors
-            # at collection. Shared value so all workers agree (full-collect hash).
-            "random_order_seed": _random_order_seed(config, run_uid),
-            "mainargv": sys.argv,
-            # pytest-cov's worker mode expects these from the xdist master.
-            # Workers are collocated (same host/cwd), so they write suffixed
-            # .coverage.* files and the ORCHESTRATOR combines after the run.
-            "cov_master_host": socket.gethostname(),
-            "cov_master_topdir": os.getcwd(),
-            "cov_master_rsync_roots": [],
-        }
-        # xdist workers expose this channel dict; pytest-cov and others write
-        # into it. Nothing reads it here - provided so plugin paths don't crash.
-        config.workeroutput = {}
-
-    @staticmethod
-    def _set_basetemp(config, worker_id):
-        # Disjoint per-worker tmp roots (xdist popen-gwN pattern). A user
-        # --basetemp is the shared parent, as under xdist (<basetemp>/gwN):
-        # pytest rm_rf's its basetemp at startup, so a shared one would let
-        # each worker delete its siblings' live tmp_path dirs.
-        basetemp = config.option.basetemp or os.environ.get("RSTEST_BASETEMP")
-        if basetemp:
-            from pathlib import Path
-
-            # pytest mkdirs option.basetemp with parents=False, so the
-            # shared parent must already exist.
-            os.makedirs(basetemp, exist_ok=True)
-            config.option.basetemp = Path(basetemp) / worker_id
-
-    def _init_xdist_node(self, config, worker_id):
-        # xdist MASTER-side hook emulation: real xdist calls
-        # pytest_configure_node(node) before each worker, filling
-        # node.workerinput. rstest has no master, so each worker plays its own.
-        self._xdist_node = _XdistNodeShim(config, worker_id)
-        for plugin in config.pluginmanager.get_plugins():
-            self._call_configure_node(plugin, lenient=True)
-
-    def _call_configure_node(self, plugin, lenient=False):
-        """Direct-call a plugin's pytest_configure_node against our shim.
-
-        Direct (not via config.hook) so it lands in the registration window:
-        sqlalchemy reads workerinput["follower_ident"] on the line after it
-        registers XDistHooks, which only a synchronous call reaches.
-
-        pytest-retry instead stashes a ReportServer port AFTER registering, so
-        its configure_node KeyErrors if called then; `lenient` swallows that and
-        leaves it unmarked for the sessionstart sweep to retry once populated.
-
-        A registration-time call may also run before the plugin resolved its own
-        options: pytest-randomly registers XdistHooks first and resolves
-        --randomly-seed after, so its hook copies the unresolved "default" over
-        the seed rstest broadcast, and the plugin then reads that string back as
-        its seed. So a lenient call may ADD workerinput keys but not overwrite
-        one already set; a clobbered key is restored and the hook is retried at
-        sessionstart, when (as under a real xdist master) configure is done.
-        """
-        if self._xdist_node is None or _is_dist_internal(plugin):
-            return
-        if os.environ.get("RSTEST_CONTROLLER_INPUT"):
-            from rstest_worker._internal.reportreplay import controller_owns
-
-            if controller_owns(plugin):
-                return
-        impl = getattr(plugin, "pytest_configure_node", None)
-        if impl is None or id(plugin) in self._node_configured:
-            return
-        workerinput = getattr(self._xdist_node, "workerinput", None)
-        if not (lenient and isinstance(workerinput, dict)):
-            workerinput = None
-        before = dict(workerinput) if workerinput is not None else None
-        try:
-            impl(self._xdist_node)
-        except Exception:
-            if lenient:
-                return  # state not ready yet; retried strictly at sessionstart
-            raise
-        if workerinput is not None and before is not None:
-            clobbered = [k for k, v in before.items() if workerinput.get(k, v) is not v]
-            if clobbered:
-                workerinput.update({k: before[k] for k in clobbered})
-                return  # retried strictly at sessionstart
-        self._node_configured.add(id(plugin))
-
-    def _sweep_configure_node(self):
-        """Strict retry of any configure_node hooks the registration-time
-        (lenient) calls left unconfigured; by now every plugin's own
-        pytest_configure has run, so the state they read is populated."""
-        if self._xdist_node is None:
-            return
-        for plugin in self._xdist_node.config.pluginmanager.get_plugins():
-            self._call_configure_node(plugin)
-
-    def pytest_plugin_registered(self, plugin, manager):
-        # Late registrations (the sqlalchemy mid-configure pattern). Lenient:
-        # a hook that reads not-yet-set state (pytest-retry) is retried later.
-        self._call_configure_node(plugin, lenient=True)
-
-    def run_foreign_node_down(self, config, payload):
-        """pytest_testnodedown for a CRASHED sibling: shim built from the
-        dead worker's workerinput snapshot, not ours."""
-        winput = payload.get("workerinput") or {}
-        shim = _XdistNodeShim.__new__(_XdistNodeShim)
-        shim.config = config
-        shim.workerinput = winput
-        shim.gateway = _XdistGatewayShim(winput.get("workerid", "gw?"))
-        for plugin in config.pluginmanager.get_plugins():
-            if _is_dist_internal(plugin):
-                continue
-            impl = getattr(plugin, "pytest_testnodedown", None)
-            if impl is not None:
-                # Cleanup for a dead sibling must never poison THIS worker's
-                # session, so a misbehaving plugin hook is swallowed here — but
-                # logged (exc_info) so a real bug leaves a trace instead of
-                # vanishing silently.
-                try:
-                    _call_node_impl(impl, shim, error=payload.get("error"))
-                except Exception:
-                    log.warning(
-                        "dead-sibling pytest_testnodedown hook failed for %r",
-                        getattr(plugin, "__class__", type(plugin)).__name__,
-                        exc_info=True,
-                    )
-
-    def _call_node_hooks(self, config, name, **kwargs):
-        if self._xdist_node is None:
-            return
-        for plugin in config.pluginmanager.get_plugins():
-            if _is_dist_internal(plugin):
-                continue
-            impl = getattr(plugin, name, None)
-            if impl is not None:
-                # Loud: this is THIS worker's own local node hook, so a genuine
-                # bug should fail the session, not vanish (unlike the DEAD
-                # sibling's hook that run_foreign_node_down swallows).
-                _call_node_impl(impl, self._xdist_node, **kwargs)
-
     def pytest_sessionstart(self, session):
-        # Retry any configure_node hooks deferred during configure (state they
-        # read, e.g. pytest-retry's stashed server_port, is now populated).
-        self._sweep_configure_node()
-        self._call_node_hooks(session.config, "pytest_testnodeready")
-        if self._xdist_node is not None:
-            # Snapshot for crash cleanup: if this process dies, the
-            # orchestrator hands the dict to a surviving worker so
-            # pytest_testnodedown still fires with OUR idents.
-            self._conn.send(
-                "node_input",
-                {"workerinput": _wire_safe(self._xdist_node.workerinput)},
-            )
+        self._xdist_sessionstart(session)
         # Workers must not write shared last-failed/nodeids caches: each knows
         # only ITS failures and the last writer would win. The orchestrator
         # writes merged truth. (sessionstart, not configure: cache exists by now.)
@@ -962,109 +496,6 @@ class StreamPlugin:
             if self._measure_cpu:
                 self._cpu[item.nodeid] = _cpu_now() - t0
 
-    @pytest.hookimpl(wrapper=True)
-    def pytest_fixture_setup(self, fixturedef, request):
-        if fixturedef.argname == "request":
-            return (yield)
-        if _is_param_arg(fixturedef):
-            return (yield from self._fixture_setup(fixturedef, request))
-        t0 = time.perf_counter()
-        overhead0 = self._overhead
-        try:
-            return (yield from self._fixture_setup(fixturedef, request))
-        finally:
-            spent = time.perf_counter() - t0 - (self._overhead - overhead0)
-            self._time_fixture(fixturedef, spent)
-
-    def _time_fixture(self, fixturedef, secs: float) -> None:
-        # Every run, every scope: per fixture `baseid::argname` (so same-named
-        # fixtures from two conftests stay apart), setups, setup and teardown
-        # seconds. Setup is self time except for fixtures it fetched with
-        # request.getfixturevalue. Teardown starts with a finalizer added after
-        # the fixture's own (finalizers run last-added first) and ends at
-        # pytest_fixture_post_finalizer, which pytest runs after all of them.
-        key = _fixture_key(fixturedef)
-        entry = self._fixture_times.setdefault(key, [0, 0.0, 0.0])
-        entry[0] += 1
-        entry[1] += secs
-        started = self._teardown_started
-        fixturedef.addfinalizer(lambda: started.__setitem__(id(fixturedef), time.perf_counter()))
-
-    def pytest_fixture_post_finalizer(self, fixturedef, request):
-        t0 = self._teardown_started.pop(id(fixturedef), None)
-        entry = self._fixture_times.get(_fixture_key(fixturedef))
-        if t0 is not None and entry is not None:
-            entry[2] += time.perf_counter() - t0
-
-    def _fixture_setup(self, fixturedef, request):
-        if not self._doctor:
-            if fixturedef.scope not in _COSTED_SCOPES:
-                return (yield)
-            t0 = time.perf_counter()
-            self._wide_depth += 1
-            try:
-                return (yield)
-            finally:
-                self._wide_depth -= 1
-                self._add_scope_cost(fixturedef, request, time.perf_counter() - t0)
-        t_book = time.perf_counter()
-        fins = pp.fixture_finalizers(fixturedef)
-        fins_before = len(fins) if fins is not None else None
-        # Declared argnames are set up before this hook runs, so anything that
-        # starts while a frame is open was fetched dynamically from its body.
-        if fixturedef.scope != "session":
-            for frame in self._setup_stack:
-                frame[0] = True
-        frame = [False]
-        self._setup_stack.append(frame)
-        spied = fixturedef.scope == "function" and _spy_dynamic_fetches(request, frame)
-        wide = fixturedef.scope in _COSTED_SCOPES
-        self._wide_depth += wide
-        t0 = time.perf_counter()
-        self._overhead += t0 - t_book
-        try:
-            return (yield)
-        finally:
-            t_book = time.perf_counter()
-            self._wide_depth -= wide
-            if spied:
-                del request.getfixturevalue
-            self._setup_stack.pop()
-            self._add_scope_cost(fixturedef, request, time.perf_counter() - t0)
-            # Keyed like fixture_times, which the doctor joins this onto.
-            key = _fixture_key(fixturedef)
-            entry = self._fixtures.setdefault(key, [0, 0.0, True, _UNSET])
-            entry[0] += 1
-            entry[1] += time.perf_counter() - t0
-            # Value-identity tracking only matters for function-scoped fixtures
-            # (the only promotion candidates); wider scopes are already shared.
-            if fixturedef.scope != "function":
-                entry[2] = False
-            elif entry[2]:
-                ok = not frame[0] and _promotable_setup(fixturedef, request, fins_before)
-                fp = _fixture_fingerprint(fixturedef.cached_result[0]) if ok else None
-                if fp is None:
-                    entry[2] = False
-                elif entry[3] is _UNSET:
-                    entry[3] = fp
-                elif entry[3] != fp:
-                    entry[2] = False
-            self._overhead += time.perf_counter() - t_book
-
-    def _add_scope_cost(self, fixturedef, request, secs: float) -> None:
-        if fixturedef.scope not in _COSTED_SCOPES:
-            return
-        if not self._wide_depth:
-            self._wide_setup += secs
-        node = getattr(request, "node", None)
-        if node is None:
-            return
-        entry = self._scope_costs.setdefault(node.nodeid, {}).setdefault(
-            fixturedef.argname, [0, 0.0]
-        )
-        entry[0] += 1
-        entry[1] += secs
-
     def pytest_warning_recorded(self, warning_message, when, nodeid, location):
         from _pytest.warnings import warning_record_to_str
 
@@ -1144,58 +575,7 @@ class StreamPlugin:
                 ), count in self._warnings.items()
             ]
             self._conn.send("warnings", {"entries": entries})
-        if self._scope_costs:
-            # A scope with two costly fixtures is set up once, not twice: count
-            # its setups by its most-set-up fixture, add up their seconds.
-            costs: list[m.ScopeCost] = [
-                {
-                    "key": key,
-                    "total": round(sum(t for _, t in fx.values()), 4),
-                    "count": max(c for c, _ in fx.values()),
-                }
-                for key, fx in self._scope_costs.items()
-            ]
-            self._conn.send("scope_costs", {"costs": costs})
-        if self._doctor and self._fixtures:
-            fixtures: list[m.FixtureStat] = [
-                {
-                    "name": name,
-                    "scope": scope,
-                    "count": c,
-                    "total": round(t, 4),
-                    # Function-scoped and the value never varied across the
-                    # calls this worker saw. Not gated on c >= 2: a worker that
-                    # ran it once has no evidence against, and must not veto
-                    # the merge; `repeated` carries the evidence instead.
-                    # An _UNSET fingerprint means tracking never completed
-                    # (setup interrupted): no evidence, and not serializable.
-                    "constant": (cand := bool(scope == "function" and const and fp is not _UNSET)),
-                    # This session compared at least two values.
-                    "repeated": cand and c >= 2,
-                    # Setup seconds session scope would have skipped in this
-                    # session: every call after the first.
-                    "redundant": (c - 1) * t / c if cand and c >= 2 else 0.0,
-                    # The value itself, so the CLI can veto a fixture whose
-                    # value differs between workers (e.g. derived from
-                    # request.module under --dist loadfile). Deterministic
-                    # across processes: a digest of builtin values only.
-                    "fingerprint": fp if cand else None,
-                }
-                for (name, scope), (c, t, const, fp) in self._fixtures.items()
-            ]
-            self._conn.send("doctor_fixtures", {"fixtures": fixtures})
-        if self._fixture_times:
-            times: list[m.FixtureTime] = [
-                {
-                    "fixture": name,
-                    "scope": scope,
-                    "count": c,
-                    "setup": round(su, 6),
-                    "teardown": round(td, 6),
-                }
-                for (name, scope), (c, su, td) in self._fixture_times.items()
-            ]
-            self._conn.send("fixture_times", {"fixtures": times})
+        self._send_fixture_profile()
         self._send_fixture_leaks()
 
     def _send_fixture_leaks(self) -> None:
@@ -1210,40 +590,57 @@ class StreamPlugin:
         option = getattr(self._config, "option", None)
         return str(getattr(option, "tbstyle", "auto") or "auto")
 
+    def _decide_lean(self) -> None:
+        """Whether a plain passed setup / teardown may go out lean: true unless
+        a session-wide extra (live stream, CPU marks, leak check, network
+        recorder, input tracker) adds to every report. Decided once per
+        session instead of re-checked three times per test; rerun at configure
+        (the network recorder starts there), and cleared when CPU marks start."""
+        self._lean_ok = (
+            not self._stream_output
+            and self._cpu_mark is None
+            and self._leaks is None
+            and self._net is None
+            and inputs.TRACKER is None
+        )
+
     def pytest_runtest_logreport(self, report):
-        if report.when == "teardown":
+        when = report.when
+        if when == "teardown":
             # Wide-fixture setup time belongs to the next test's setup report;
             # anything counted after this one's (a module fixture fetched in
             # its call phase) is not that.
             self._wide_setup = 0.0
         if (
-            report.outcome == "passed"
-            and report.when != "call"
+            when != "call"
+            and report.outcome == "passed"
             and not report.sections
-            and not self._stream_output
-            and self._cpu_mark is None
-            and self._leaks is None
-            and self._net is None
-            and inputs.TRACKER is None
-            and not (report.when == "setup" and self._wide_setup)
+            and self._lean_ok
+            and not (when == "setup" and self._wide_setup)
         ):
             # A plain passed setup or teardown: nothing but the outcome and
             # its duration to say (the orchestrator fills in the rest), and
-            # every extra below is off. Two of every test's three reports.
+            # every extra `_full_report` adds is off. Two of every test's
+            # three reports.
             lean: m.ReportPayload = {
                 "nodeid": report.nodeid,
-                "when": report.when,
+                "when": when,
                 "outcome": "passed",
                 "duration": report.duration,
                 "longrepr": None,
                 "wasxfail": False,
             }
-            if report.when == "setup":
+            if when == "setup":
                 uses = self._uses.pop(report.nodeid, None)
                 if uses is not None:
                     lean["fixtures"] = uses
             self._conn.hold("report", lean)
             return
+        self._full_report(report)
+
+    def _full_report(self, report) -> None:
+        """Every other report: failures, skips, call phases, and any report
+        while a session-wide extra is on."""
         payload: m.ReportPayload = {
             "nodeid": report.nodeid,
             "when": report.when,

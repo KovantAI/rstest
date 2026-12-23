@@ -7,8 +7,9 @@ rstest owns what happens around the session: scheduling, output, exit codes.
 This module is the session entrypoint. The moving parts live alongside it:
   _wire         - wire-serialization helper
   _plugincompat - neutralizing third-party plugins under the pool
-  _xdistnode    - xdist master-side node shims + hook plumbing
-  stream        - StreamPlugin (report streaming + node-hook emulation)
+  _xdistnode    - XdistNodeMixin: xdist identity + master-side node hooks
+  fixtureprofile - FixtureProfileMixin: fixture timing, scope costs, doctor
+  stream        - StreamPlugin (report streaming, on the two mixins above)
   dispatch      - ItemDispatchPlugin / LazyDispatchPlugin (on-command running)
 """
 
