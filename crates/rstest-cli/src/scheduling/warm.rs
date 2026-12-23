@@ -147,10 +147,12 @@ impl WarmCoverage {
     /// Measure the template when the command line asks for coverage (and
     /// doesn't turn it off with `--no-cov`).
     fn of(args: &[String]) -> Option<Self> {
-        if !crate::coverage_skip::coverage_requested(args) || args.iter().any(|a| a == "--no-cov") {
+        if !crate::incremental::coverage_skip::coverage_requested(args)
+            || args.iter().any(|a| a == "--no-cov")
+        {
             return None;
         }
-        let mut cov_args = crate::cov_scope::coverage_args(args);
+        let mut cov_args = crate::incremental::cov_scope::coverage_args(args);
         if args.iter().any(|a| a == "--cov-branch") {
             cov_args.push("--cov-branch".into());
         }

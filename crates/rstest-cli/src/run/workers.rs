@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use crate::scheduling::durations;
 use crate::{collect, config};
 
-pub(super) fn parse_numprocesses(value: &str, args: &[String]) -> Result<usize> {
+pub(crate) fn parse_numprocesses(value: &str, args: &[String]) -> Result<usize> {
     if value == "auto" {
         return Ok(auto_workers(args));
     }

@@ -6,11 +6,11 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use super::bisect::MAXFAIL_LIFT;
-use super::{Outcomes, Phase};
 use crate::reporting::report::ReportDoc;
 use crate::reporting::sink::Sink;
 use crate::scheduling::worker;
+use crate::triage::bisect::MAXFAIL_LIFT;
+use crate::triage::{Outcomes, Phase};
 
 /// One timed child run (the pytest baseline or the rstest run), read back
 /// from the JSON it wrote (recorder snapshot / `--report-json`).
@@ -36,7 +36,9 @@ pub(super) fn time_run(mut cmd: std::process::Command, record_path: &Path) -> Ti
     let wall = t0.elapsed().as_secs_f64();
     let doc: Option<ReportDoc> = ReportDoc::read(record_path).ok();
     TimedRun {
-        outcomes: doc.as_ref().map(|d| super::parse_outcomes(d, false)),
+        outcomes: doc
+            .as_ref()
+            .map(|d| crate::triage::parse_outcomes(d, false)),
         collect_errors: doc
             .as_ref()
             .map(|d| d.collect_errors.clone())

@@ -78,7 +78,7 @@ fn outputs() -> Vec<Output> {
             name: "audit",
             title: "Audit",
             source: "`audit --audit-json`",
-            schema: schema_of::<crate::migrate::audit::AuditDoc>(),
+            schema: schema_of::<crate::triage::audit::AuditDoc>(),
         },
         Output {
             name: "plugin-check",
@@ -90,7 +90,7 @@ fn outputs() -> Vec<Output> {
             name: "bisect",
             title: "Bisect",
             source: "`bisect --bisect-json`",
-            schema: schema_of::<crate::migrate::bisect::BisectDoc>(),
+            schema: schema_of::<crate::triage::bisect::BisectDoc>(),
         },
         Output {
             name: "explain",
@@ -120,7 +120,7 @@ fn outputs() -> Vec<Output> {
             name: "since-green",
             title: "Since green",
             source: "`since-green --json`",
-            schema: schema_of::<crate::since_green::SinceGreen>(),
+            schema: schema_of::<crate::incremental::since_green::SinceGreen>(),
         },
         Output {
             name: "flags",

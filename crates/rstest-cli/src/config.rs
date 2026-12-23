@@ -723,6 +723,14 @@ pub(crate) fn settings_pyproject(
     None
 }
 
+/// The `auto-quarantine` flip threshold the read-only history views
+/// (`explain`, `flaky`, `report`) show: the configured value, else the default.
+pub(crate) fn auto_quarantine_at(start: &Path, err: &mut dyn Write) -> u32 {
+    rstest_settings(start, err)
+        .auto_quarantine
+        .unwrap_or(crate::cli::AUTO_QUARANTINE)
+}
+
 pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
     let Some((path, doc)) = settings_pyproject(start, err) else {
         return RstestSettings::default();

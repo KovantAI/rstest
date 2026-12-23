@@ -18,12 +18,12 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::Serialize;
 
-use super::bisect::{child_pins, run_selection, MAXFAIL_LIFT};
 use super::check::MigrateMeta;
 use super::xdist_scan::{hook_specs, scan_plugin_source, scan_source};
-use super::{collect_session, run_session_capture, Outcomes, Phase};
 use crate::config;
 use crate::reporting::sink::Sink;
+use crate::triage::bisect::{child_pins, run_selection, MAXFAIL_LIFT};
+use crate::triage::{collect_session, run_session_capture, Outcomes, Phase};
 
 /// The `--xdist-removal-json` document (schema 1). Fields are alphabetical, as
 /// in the other migrate documents.

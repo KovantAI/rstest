@@ -44,7 +44,7 @@ fn outcomes(files: &[&str]) -> Outcomes {
     files
         .iter()
         .map(|f| {
-            let rec = crate::migrate::Rec {
+            let rec = crate::triage::Rec {
                 phase: Phase::Pass,
                 wall: 0.0,
                 cpu: None,
@@ -215,8 +215,8 @@ fn verdict_title_and_advice_present_for_every_variant() {
     assert!(Verdict::Inconclusive.advice().1.contains("migrate-check"));
 }
 
-fn collected(rootdir: Option<&str>) -> super::super::Collected {
-    super::super::Collected {
+fn collected(rootdir: Option<&str>) -> crate::triage::Collected {
+    crate::triage::Collected {
         ids: Vec::new(),
         rootdir: rootdir.map(String::from),
         args_source: None,

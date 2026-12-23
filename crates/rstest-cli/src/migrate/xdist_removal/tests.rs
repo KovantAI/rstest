@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::migrate::Rec;
+use crate::triage::Rec;
 
 #[test]
 fn probe_command_scrubs_the_remote_cache_token() {
@@ -489,7 +489,7 @@ fn trial_counts_pass_to_skip_as_a_regression() {
     // as "none regressed", though the uninstall drops it from the run.
     let doc = |t: serde_json::Value| {
         let doc = serde_json::from_value(serde_json::json!({"tests": {"t.py::t": t}})).unwrap();
-        crate::migrate::parse_outcomes(&doc, false)
+        crate::triage::parse_outcomes(&doc, false)
     };
     let base = doc(serde_json::json!({"setup": "passed", "call": "passed"}));
     let hidden = doc(serde_json::json!({"setup": "skipped", "teardown": "passed"}));

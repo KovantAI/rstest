@@ -53,7 +53,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::cache;
-use crate::cov_scope::CovScope;
+use crate::incremental::cov_scope::CovScope;
 use crate::select::{current_sha256, CoverageFile, CoverageIndex, ModuleKey, COVERAGE_INDEX_FILE};
 
 /// Filename of the per-test outcome store within the cache dir.
@@ -272,7 +272,7 @@ pub struct ConfigState {
     /// edit doesn't bust every test; [`skippable_now`] instead busts only when a
     /// changed one is NOT a recorded test module (i.e. it is a shared helper).
     pub test_named: HashMap<String, String>,
-    /// The coverage-shaping args ([`crate::cov_scope::coverage_args`]) of the
+    /// The coverage-shaping args ([`crate::incremental::cov_scope::coverage_args`]) of the
     /// run that WROTE the coverage index skipping trusts: this run's when it
     /// requests coverage, else the ones recorded last time
     /// ([`stored_index_cov_args`]). `None` = unknown (e.g. an index from a

@@ -449,11 +449,12 @@ fn strip(h: &History) -> Vec<String> {
 }
 
 fn green_seg(id: &str, at: u64, shard: Option<(usize, usize)>) -> Segment {
-    let snapshot: crate::since_green::Snapshot = serde_json::from_value(serde_json::json!({
-        "schema": 1, "commit": "c1", "epoch": at, "python": "3.12.4",
-        "packages": {"httpx": "0.28.1"}, "env": {}
-    }))
-    .unwrap();
+    let snapshot: crate::incremental::since_green::Snapshot =
+        serde_json::from_value(serde_json::json!({
+            "schema": 1, "commit": "c1", "epoch": at, "python": "3.12.4",
+            "packages": {"httpx": "0.28.1"}, "env": {}
+        }))
+        .unwrap();
     Segment {
         green: Some(GreenPart { snapshot, shard }),
         ..seg(id, at, &[], &[])
@@ -480,18 +481,18 @@ fn a_sharded_green_run_completes_across_compaction() {
     // left alone when the local one is newer.
     let dir = tmp_dir("green-local");
     std::fs::create_dir_all(&dir).unwrap();
-    let local = dir.join(crate::since_green::FILE);
+    let local = dir.join(crate::incremental::since_green::FILE);
     write_local_in(&dir, &m);
     assert_eq!(
-        crate::since_green::load_from(&local).map(|g| g.epoch),
+        crate::incremental::since_green::load_from(&local).map(|g| g.epoch),
         Some(105)
     );
     let mut newer = m.green.clone().unwrap();
     newer.epoch = 200;
-    crate::since_green::record_to(&local, &newer);
+    crate::incremental::since_green::record_to(&local, &newer);
     write_local_in(&dir, &m);
     assert_eq!(
-        crate::since_green::load_from(&local).map(|g| g.epoch),
+        crate::incremental::since_green::load_from(&local).map(|g| g.epoch),
         Some(200)
     );
     let _ = std::fs::remove_dir_all(&root);

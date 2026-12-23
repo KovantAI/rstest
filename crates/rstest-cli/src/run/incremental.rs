@@ -10,8 +10,9 @@ use super::dispatch::{check_order_shuffle, resolve_shard, resolve_shuffle_seed};
 use super::lazy::{collect_lazy, DurationCache};
 use super::RunConfig;
 use crate::cli::Cli;
+use crate::incremental::{cov_scope, coverage_skip};
 use crate::reporting::sink::Sink;
-use crate::{cov_scope, coverage_skip, remote, select};
+use crate::{remote, select};
 
 /// Resolved dispatch selection (`--shuffle`/`--shard`) plus the `--incremental`
 /// dispatch-level skip set and the state the post-run carry-forward needs.

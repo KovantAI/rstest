@@ -1,9 +1,9 @@
 use super::super::try_cmd::TimedRun;
-use super::super::{Outcomes, Phase, Rec};
 #[cfg(unix)]
 use super::probe;
 use super::{leg, names_plugin, no_verdict, note, plugin_name, row, verdict, Verdict};
 use crate::reporting::sink::Sink;
+use crate::triage::{Outcomes, Phase, Rec};
 
 #[test]
 fn verdict_follows_the_table() {

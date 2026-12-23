@@ -155,7 +155,7 @@ fn incremental_config_threads_cov_scope() {
     let (_, state) = incremental_config(&scope, &scope, &sv(&[]));
     assert_eq!(state.index_cov_args, None, "nothing recorded yet");
     let (_, cov_run) = incremental_config(&scope, &scope, &sv(&["--cov=pkg"]));
-    crate::coverage_skip::record(
+    crate::incremental::coverage_skip::record(
         &scope,
         &cov_run,
         Default::default(),

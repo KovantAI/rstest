@@ -17,12 +17,12 @@ use std::path::Path;
 use anyhow::Result;
 use serde::Serialize;
 
-use super::bisect::MAXFAIL_LIFT;
 use super::classify::{
     bisect_polluter, classify, classify_failures, split_param, Kind, Polluter, Verdict,
 };
-use super::{collect_ids, run_session_capture};
 use crate::reporting::sink::Sink;
+use crate::triage::bisect::MAXFAIL_LIFT;
+use crate::triage::{collect_ids, run_session_capture};
 
 /// The `--migrate-check-json` document (schema 1). Field order is alphabetical
 /// to match the historical `serde_json` map output (no `preserve_order`), so
@@ -298,7 +298,7 @@ pub fn run_migrate_check(
     }
 
     // Phase 2: run in parallel and classify any parallel-only failures.
-    let n = super::parallel_n();
+    let n = crate::triage::parallel_n();
     sink.warn(&format!(
         "rstest migrate-check: running -n {n} to check parallel behaviour…"
     ));
@@ -377,7 +377,7 @@ pub fn run_migrate_check(
         }
     }
 
-    let resources = super::resources(&par);
+    let resources = crate::triage::resources(&par);
     let mut by_verdict: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut advice: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
     for (nodeid, v) in &migration {
@@ -636,7 +636,7 @@ fn polluter_json(p: Option<&Polluter>) -> Option<PolluterJson> {
 fn findings_json(
     migration: &[&(String, Verdict)],
     polluter: &BTreeMap<&str, Polluter>,
-    resources: &BTreeMap<String, super::Resource>,
+    resources: &BTreeMap<String, crate::triage::Resource>,
     allowed: impl Fn(&str) -> bool,
 ) -> Vec<Finding> {
     migration

@@ -31,9 +31,9 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::cache;
+use crate::incremental::since_green::{GreenPart, Snapshot};
 use crate::reporting::flakes::FlakeStats;
 use crate::reporting::history::{self, History, RunSlice};
-use crate::since_green::{GreenPart, Snapshot};
 
 /// Green shards kept in the base while their run's other shards are missing.
 const GREEN_PARTS_KEPT: usize = 256;
@@ -152,7 +152,7 @@ pub struct Merged {
     pub flakes: HashMap<String, FlakeStats>,
     pub cov_index: CoverageIndex,
     pub history: History,
-    /// The newest proven green run (see [`crate::since_green::newest_complete`]).
+    /// The newest proven green run (see [`crate::incremental::since_green::newest_complete`]).
     pub green: Option<Snapshot>,
     /// Green shards still waiting for the rest of their run.
     pub green_parts: Vec<GreenPart>,
@@ -231,7 +231,7 @@ fn merge_inner(base: Option<Base>, segments: Vec<Segment>) -> (Merged, HashMap<S
         }
         merge_cov_slice(&mut cov, &mut cov_ts, seg.cov_index, seg.generated_at);
     }
-    let newest = crate::since_green::newest_complete(green, GREEN_PARTS_KEPT);
+    let newest = crate::incremental::since_green::newest_complete(green, GREEN_PARTS_KEPT);
     // Stamp the schema so a written merge loads back as a valid index (the base
     // may have carried schema 0 when no coverage segment ever contributed).
     if !cov.files.is_empty() {
@@ -505,9 +505,9 @@ fn write_local_in(dir: &Path, merged: &Merged) {
         // The shared green snapshot replaces the local one only when newer:
         // a local full green run since then stays the baseline.
         if let Some(g) = &merged.green {
-            let path = dir.join(crate::since_green::FILE);
-            if crate::since_green::load_from(&path).is_none_or(|l| l.epoch < g.epoch) {
-                crate::since_green::record_to(&path, g);
+            let path = dir.join(crate::incremental::since_green::FILE);
+            if crate::incremental::since_green::load_from(&path).is_none_or(|l| l.epoch < g.epoch) {
+                crate::incremental::since_green::record_to(&path, g);
             }
         }
     });

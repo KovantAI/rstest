@@ -900,7 +900,7 @@ impl<'a> EagerLoop<'a> {
             .map(|d| std::mem::take(&mut d.fixture_groups))
             .unwrap_or_default();
         self.collect_times.sort_by(f64::total_cmp);
-        out.collect_seconds = crate::explain::median(&self.collect_times);
+        out.collect_seconds = crate::reporting::history::median(&self.collect_times);
         out
     }
 }

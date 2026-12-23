@@ -2,7 +2,7 @@ use super::{
     commits_per_day, compute_parity, dead_master_warnings, fmt_secs, not_comparable, red_note,
     rstest_leg, workers_clause,
 };
-use crate::migrate::{Outcomes, Phase, Rec};
+use crate::triage::{Outcomes, Phase, Rec};
 
 #[test]
 fn not_comparable_on_a_collection_error_names_it() {
@@ -157,7 +157,7 @@ fn compute_parity_tells_skipped_from_passed() {
     // only rstest sets), and the reverse, showed as identical outcomes.
     let doc = |a: serde_json::Value, b: serde_json::Value| {
         let doc = serde_json::from_value(serde_json::json!({"tests": {"a": a, "b": b}})).unwrap();
-        crate::migrate::parse_outcomes(&doc, false)
+        crate::triage::parse_outcomes(&doc, false)
     };
     let ran = || serde_json::json!({"setup": "passed", "call": "passed"});
     let skipped = || serde_json::json!({"setup": "skipped", "teardown": "passed"});
