@@ -39,13 +39,14 @@ use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
 use crate::scheduling::orchestrator::{self, Dedup};
 
+use crate::scheduling::inflight::Finish;
 use crate::scheduling::orchestrator::PoolCtl;
-use crate::scheduling::pool_run::{Next, PoolRun};
+use crate::scheduling::pool_run::{spawn_session, start_session, Next, PoolRun};
 use crate::scheduling::reruns::Reruns;
 use dispatch::{build_dispatch, Dispatch};
-use io::{dispatch_to, feed, release_lookahead, seed_each, spawn_into, start_into};
+use io::{dispatch_to, feed, release_lookahead, seed_each};
 use replay::{seed_replay, ReplayState};
-use state::WorkerState;
+use state::{Eager, WorkerState};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Dist {
@@ -381,8 +382,14 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
         budget,
         pinned,
     } = plan;
+    let session = proto::Command::RunItemsSession {
+        args: args.to_vec(),
+    };
     let (mut pr, mut states) = PoolRun::start(cfg, track_durations, sink, |w, idx, tx| {
-        Ok(WorkerState::fresh(start_into(w, idx, args, tx)?))
+        Ok(WorkerState::fresh(
+            start_session(w, idx, &session, tx)?,
+            Eager::default(),
+        ))
     })?;
     // Each worker's collection phase (seconds), for `PoolOutcome::collect_seconds`.
     let mut collect_times: Vec<f64> = Vec::new();
@@ -480,7 +487,7 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
             Next::Timeout => {
                 if seed_round_open
                     && seed_round_due(
-                        states.iter().map(|s| s.seeded || s.dead),
+                        states.iter().map(|s| s.extra.seeded || s.dead),
                         seed_round_deadline,
                         std::time::Instant::now(),
                     )
@@ -710,15 +717,13 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                     }
                     ids_store.get_or_insert(ids);
                 }
-                states[idx].collected = true;
+                states[idx].extra.collected = true;
             }
             Ok(Event::NodeInput { workerinput }) => {
-                states[idx].node_input = Some(workerinput);
+                states[idx].extra.node_input = Some(workerinput);
             }
             Ok(Event::ItemStart { index, timeout }) => {
-                states[idx].running = Some(index);
-                states[idx].running_since = Some(std::time::Instant::now());
-                states[idx].running_watchdog = orchestrator::watchdog_for(worker_timeout, timeout);
+                states[idx].start(index, orchestrator::watchdog_for(worker_timeout, timeout));
                 let resolved = nodeid_at(&ids_store, index).map(str::to_string);
                 // Journal the emergent schedule: worker `idx` started this
                 // nodeid, in order. Recorded per worker so replay can re-pin it.
@@ -738,11 +743,9 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                 // --sw): those items never ran there.
                 let s = &mut states[idx];
                 s.finishing = true;
-                s.stopped = true;
+                s.extra.stopped = true;
                 for i in &unrun {
-                    if let Some(pos) = s.outstanding.iter().position(|x| x == i) {
-                        s.outstanding.remove(pos);
-                    }
+                    s.forget(i);
                 }
                 if !ctl.stopping {
                     // Not a global stop: the worker left its run loop, so it
@@ -774,12 +777,7 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                 // every worker finishes its test in flight and starts nothing
                 // more. The calling test never finished, so (like pytest) it
                 // has no outcome. The worker's Done follows.
-                let s = &mut states[idx];
-                s.attempt.clear();
-                s.attempt_failed = false;
-                s.running_since = None;
-                s.running_watchdog = None;
-                if let Some(i) = s.running.take() {
+                if let Some(i) = states[idx].session_exit() {
                     if let Some(id) = nodeid_at(&ids_store, i) {
                         let id = if dist == Dist::Each {
                             format!("{id} [gw{idx}]")
@@ -826,7 +824,7 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                 // Name the cause (exit status, stderr tail) before anything below
                 // reaps the worker, which kills first and would hide it.
                 let e = states[idx].worker.explain_failure(e);
-                if let Some(winput) = states[idx].node_input.take() {
+                if let Some(winput) = states[idx].extra.node_input.take() {
                     pending_downs.push_back((winput, format!("{e:#}")));
                 }
                 // The limit that killed it, when the watchdog did (names it in the
@@ -836,21 +834,16 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                 } else {
                     None
                 };
-                let crashed = states[idx].running.take();
-                states[idx].attempt.clear();
-                states[idx].attempt_failed = false;
-                // Gotcha: the crashed item appears in BOTH `running` and
-                // `outstanding`; `rest` excludes it by identity so it never
-                // runs twice (whether retried below or reported failed).
-                let rest: Vec<u64> = states[idx]
-                    .outstanding
-                    .drain(..)
-                    .filter(|&i| Some(i) != crashed)
-                    .collect();
-                let restartable = pr.restartable(states[idx].collected);
-                let report_crash =
-                    retry_crashed(crashed, restartable, &mut retry, &ids_store, &mut dispatch);
-                if let Some(i) = report_crash {
+                let restartable = pr.restartable(states[idx].extra.collected);
+                // Same known-flaky gate as the ItemDone path, on the clean nodeid.
+                let crash = states[idx].crash(restartable, &mut retry, |&i| {
+                    nodeid_at(&ids_store, i).map(str::to_string)
+                });
+                let rest = crash.rest;
+                if let (Some(i), Some(d)) = (crash.retry, dispatch.as_mut()) {
+                    d.requeued.push_back(i);
+                }
+                if let Some(i) = crash.report {
                     let fab = orchestrator::fabricate_crash_report(
                         report_nodeid(&ids_store, dist, idx, i),
                         killed_by,
@@ -862,7 +855,7 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                 if restartable {
                     if dist == Dist::Each {
                         each_remnant[idx] = Some(rest);
-                    } else if pinned.is_some() && states[idx].seeded {
+                    } else if pinned.is_some() && states[idx].extra.seeded {
                         // Replay: the replacement runs only what this worker
                         // had left, in order. Without this it would be seeded
                         // with the full recorded list and re-run tests that
@@ -875,7 +868,10 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                         d.requeued.extend(rest);
                     }
                     pr.respawn(idx, &mut states, sink, |tx| {
-                        Ok(WorkerState::fresh(spawn_into(python, idx, n, args, tx, worker_env)?))
+                        Ok(WorkerState::fresh(
+                            spawn_session(python, idx, n, worker_env, &session, tx)?,
+                            Eager::default(),
+                        ))
                     })?;
                 } else {
                     // No replacement. Under --dist each and replay the items
@@ -900,7 +896,7 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
                     }
                     // A finishing worker keeps listening, as for reruns.
                     if pr.retire(idx, &e, &mut states, &mut ctl.designate, |s| {
-                        !s.dead && !s.ended && !s.stopped
+                        !s.dead && !s.ended && !s.extra.stopped
                     }) {
                         break;
                     }
@@ -1188,35 +1184,6 @@ fn select_keep(
     }
 }
 
-/// The crashed item retries only when BOTH the rerun and the restart budgets
-/// allow (segfault-loop guard); otherwise it is reported failed, not retried.
-/// Returns the item to report as crashed, if any.
-fn retry_crashed(
-    crashed: Option<u64>,
-    restartable: bool,
-    retry: &mut Reruns<u64>,
-    ids_store: &Option<Vec<String>>,
-    dispatch: &mut Option<Dispatch>,
-) -> Option<u64> {
-    let mut report_crash = crashed;
-    if let (true, Some(i)) = (restartable, crashed) {
-        // Same known-flaky gate as the ItemDone path: a crash of a
-        // non-known-flaky, unmarked test is not retried when
-        // --reruns-only-known-flaky is on.
-        let known_ok = retry.known_flaky_ok(&i, nodeid_at(ids_store, i));
-        let budget = retry.budget(&i);
-        let used = retry.used.entry(i).or_insert(0);
-        if *used < budget && known_ok {
-            *used += 1;
-            if let Some(d) = dispatch.as_mut() {
-                d.requeued.push_back(i);
-            }
-            report_crash = None;
-        }
-    }
-    report_crash
-}
-
 /// A worker died for good under `--dist each` or replay: its items are bound
 /// to its slot (each worker runs its own copy; replay pins the recorded
 /// worker), so they cannot move to a survivor. Report them as not run.
@@ -1266,57 +1233,22 @@ fn on_item_done(
         .as_ref()
         .map_or_else(|| chunk_size(ctl.total_items, states.len()), |d| d.chunk);
     let s = &mut states[idx];
-    s.running = None;
-    s.running_since = None;
-    s.running_watchdog = None;
-    if let Some(pos) = s.outstanding.iter().position(|&x| x == index) {
-        s.outstanding.remove(pos);
-    }
+    s.done(&index);
     // --dist each / replay: top up from the unsent backlog.
     feed(s, ctl.stopping);
-    let item_budget = retry.budget(&index);
-    if item_budget > 0 {
-        // --only-rerun: failures must match a pattern to retry.
-        let rerun_allowed = orchestrator::rerun_allowed(retry.only_rerun, &s.attempt);
-        // --reruns-only-known-flaky: gate on prior flaky history.
-        // An explicit @mark.flaky (present in `retry.marked`) is an
-        // author declaration and always bypasses the gate. Match on
-        // the CLEAN nodeid from ids_store (keyed by index), not
-        // s.attempt's report nodeid: in Dist::Each the report id
-        // carries a ` [gwN]` suffix (added on receipt) and would
-        // never match the un-suffixed history set. Same lookup the
-        // crash path uses, keeping the two gates consistent.
-        let flaky_ok = retry.known_flaky_ok(&index, nodeid_at(ids_store, index));
-        let used = retry.used.entry(index).or_insert(0);
-        if s.attempt_failed && *used < item_budget && rerun_allowed && flaky_ok {
-            // Failed attempt with budget left: discard its
-            // reports and requeue the item.
-            *used += 1;
-            s.attempt.clear();
-            s.attempt_failed = false;
+    // Match the known-flaky gate on the CLEAN nodeid from ids_store, not the
+    // report's: under Dist::Each that carries a ` [gwN]` suffix and would
+    // never match the history set. The crash path uses the same lookup.
+    match s.finish(index, nodeid_at(ids_store, index), retry) {
+        None => {}
+        Some(Finish::Requeue(i)) => {
             if let Some(d) = dispatch.as_mut() {
-                d.requeued.push_back(index);
+                d.requeued.push_back(i);
             }
-        } else {
-            let attempts = *used;
-            let failed_now = s.attempt_failed;
-            let flaky_key = s.attempt.first().map(|r| r.nodeid.clone());
-            let attempt = std::mem::take(&mut s.attempt);
-            s.attempt_failed = false;
+        }
+        Some(Finish::Finalize(attempt)) => {
             let counted = ctl.fail_count.n;
-            orchestrator::finalize_attempt(
-                sink,
-                run,
-                prog,
-                &mut ctl.fail_count,
-                idx,
-                orchestrator::FinishedAttempt {
-                    attempts_used: attempts,
-                    reports: attempt,
-                    failed: failed_now,
-                    flaky_key,
-                },
-            );
+            orchestrator::finalize_attempt(sink, run, prog, &mut ctl.fail_count, idx, attempt);
             if ctl.fail_count.n > counted {
                 promote_partners(dispatch, Some(index));
             }
@@ -1357,13 +1289,13 @@ fn seed_new_workers(
     seed_round_deadline: &mut Option<std::time::Instant>,
 ) -> Result<()> {
     let chunk = d.chunk;
-    let mut unseeded = states.iter().filter(|s| !s.seeded && !s.dead).count();
+    let mut unseeded = states.iter().filter(|s| !s.extra.seeded && !s.dead).count();
     for (i, s) in states
         .iter_mut()
         .enumerate()
-        .filter(|(_, s)| s.collected && !s.seeded && !s.dead)
+        .filter(|(_, s)| s.extra.collected && !s.extra.seeded && !s.dead)
     {
-        s.seeded = true;
+        s.extra.seeded = true;
         unseeded -= 1;
         if stopping {
             // Late collector during a global stop: end it cleanly.
@@ -1376,14 +1308,14 @@ fn seed_new_workers(
             seed_round_deadline.get_or_insert_with(|| std::time::Instant::now() + SEED_ROUND_WAIT);
         }
         if *seed_round_open && !s.finishing && seed_defers_lookahead(d, chunk, unseeded) {
-            s.awaiting_lookahead = true;
+            s.extra.awaiting_lookahead = true;
         } else {
             dispatch_to(s, d, chunk, i == designate)?;
         }
     }
     if *seed_round_open
         && seed_round_due(
-            states.iter().map(|s| s.seeded || s.dead),
+            states.iter().map(|s| s.extra.seeded || s.dead),
             *seed_round_deadline,
             std::time::Instant::now(),
         )
@@ -1409,7 +1341,12 @@ fn kick_idle_for_requeued(
         if d.requeued.is_empty() {
             break;
         }
-        if s.seeded && !s.dead && !s.ended && !s.awaiting_lookahead && s.outstanding.is_empty() {
+        if s.extra.seeded
+            && !s.dead
+            && !s.ended
+            && !s.extra.awaiting_lookahead
+            && s.outstanding.is_empty()
+        {
             dispatch_to(s, d, chunk, i == designate)?;
             dispatch_to(s, d, chunk, i == designate)?;
         }
@@ -1423,7 +1360,8 @@ fn kick_idle_for_requeued(
             if d.requeued.is_empty() {
                 break;
             }
-            if s.seeded && !s.dead && !s.ended && !s.stopped && s.outstanding.is_empty() {
+            if s.extra.seeded && !s.dead && !s.ended && !s.extra.stopped && s.outstanding.is_empty()
+            {
                 dispatch_to(s, d, chunk, i == designate)?;
                 dispatch_to(s, d, chunk, i == designate)?;
             }
@@ -1604,7 +1542,7 @@ fn end_drained_sessions(
     if parallel_resolved {
         let serial_pending = !stopping && !d.serial.is_empty();
         for (i, s) in states.iter_mut().enumerate() {
-            if s.dead || s.ended || !s.seeded {
+            if s.dead || s.ended || !s.extra.seeded {
                 continue;
             }
             if serial_pending && i == designate {

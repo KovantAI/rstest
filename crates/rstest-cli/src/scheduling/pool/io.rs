@@ -1,48 +1,12 @@
-//! Worker process I/O: spawn a worker into a slot (with its reader thread)
-//! and push item batches to it, honoring the dispatch queue's chunking.
-
-use std::path::Path;
-use std::sync::mpsc;
+//! Worker process I/O: push item batches to a worker, honoring the dispatch
+//! queue's chunking.
 
 use anyhow::Result;
 
 use crate::proto;
-use crate::scheduling::pool_run::{spawn_reader, Tagged};
-use crate::scheduling::worker::Worker;
 
 use super::dispatch::{Dispatch, Take};
 use super::state::WorkerState;
-
-/// Spawn a worker into slot `idx` and start its reader thread. Used for the
-/// crash-respawn path (one fresh, independently spawned worker); the initial
-/// pool uses [`Worker::spawn_pool`] + [`start_into`] so it can fork-prewarm.
-pub(super) fn spawn_into(
-    python: &Path,
-    idx: usize,
-    n: usize,
-    args: &[String],
-    tx: &mpsc::Sender<Tagged>,
-    env: &crate::scheduling::worker::WorkerEnv,
-) -> Result<Worker> {
-    let worker = Worker::spawn(python, Some((idx, n)), env)?;
-    start_into(worker, idx, args, tx)
-}
-
-/// Send the eager-session command to an already-spawned worker and start its
-/// reader thread, mapping events to slot `idx`. Shared by [`spawn_into`] and the
-/// fork-prewarmed initial pool.
-pub(super) fn start_into(
-    mut worker: Worker,
-    idx: usize,
-    args: &[String],
-    tx: &mpsc::Sender<Tagged>,
-) -> Result<Worker> {
-    worker.send(&proto::Command::RunItemsSession {
-        args: args.to_vec(),
-    })?;
-    spawn_reader(worker.take_reader()?, idx, tx);
-    Ok(worker)
-}
 
 /// Indices per `RunItems` message when feeding a backlog. Small enough that a
 /// message (at most ~5 bytes per index) fits any pipe buffer (4 KiB on
@@ -57,8 +21,8 @@ pub(super) const FEED_CHUNK: usize = 512;
 /// this worker ran most of its list.
 pub(super) fn seed_list(s: &mut WorkerState, indices: Vec<u64>) {
     s.outstanding.extend(indices.iter().copied());
-    s.backlog.extend(indices);
-    s.release_after_backlog = true;
+    s.extra.backlog.extend(indices);
+    s.extra.release_after_backlog = true;
     feed(s, false);
 }
 
@@ -73,15 +37,15 @@ pub(super) fn feed(s: &mut WorkerState, stopping: bool) {
         return;
     }
     if stopping {
-        let unsent = s.backlog.len();
-        s.backlog.clear();
+        let unsent = s.extra.backlog.len();
+        s.extra.backlog.clear();
         s.outstanding.truncate(s.outstanding.len() - unsent);
-        s.release_after_backlog = false;
+        s.extra.release_after_backlog = false;
         return;
     }
-    while !s.backlog.is_empty() && s.outstanding.len() - s.backlog.len() <= FEED_CHUNK {
-        let take = FEED_CHUNK.min(s.backlog.len());
-        let indices: Vec<u64> = s.backlog.drain(..take).collect();
+    while !s.extra.backlog.is_empty() && s.outstanding.len() - s.extra.backlog.len() <= FEED_CHUNK {
+        let take = FEED_CHUNK.min(s.extra.backlog.len());
+        let indices: Vec<u64> = s.extra.backlog.drain(..take).collect();
         // Best-effort (see dispatch_to): a dying worker's crash event
         // reclaims `outstanding`, which still holds these and the backlog.
         if s.worker
@@ -91,9 +55,9 @@ pub(super) fn feed(s: &mut WorkerState, stopping: bool) {
             return;
         }
     }
-    if s.backlog.is_empty() && s.release_after_backlog {
+    if s.extra.backlog.is_empty() && s.extra.release_after_backlog {
         // No shared queue and no reruns: release the held last item.
-        s.release_after_backlog = false;
+        s.extra.release_after_backlog = false;
         s.finishing = true;
         let _ = s.worker.send(&proto::Command::NoMoreItems);
     }
@@ -106,7 +70,7 @@ pub(super) fn dispatch_to(
     is_designate: bool,
 ) -> Result<()> {
     // Any dispatch gives a held first item its successor (or releases it).
-    s.awaiting_lookahead = false;
+    s.extra.awaiting_lookahead = false;
     if s.dead || s.ended {
         return Ok(());
     }
@@ -152,7 +116,7 @@ pub(super) fn release_lookahead(
     stopping: bool,
 ) -> Result<()> {
     for (i, s) in states.iter_mut().enumerate() {
-        if std::mem::take(&mut s.awaiting_lookahead) && !stopping {
+        if std::mem::take(&mut s.extra.awaiting_lookahead) && !stopping {
             dispatch_to(s, d, chunk, i == designate)?;
         }
     }
@@ -178,9 +142,9 @@ pub(super) fn seed_each(
         for (i, s) in states
             .iter_mut()
             .enumerate()
-            .filter(|(_, s)| s.collected && !s.seeded && !s.dead)
+            .filter(|(_, s)| s.extra.collected && !s.extra.seeded && !s.dead)
         {
-            s.seeded = true;
+            s.extra.seeded = true;
             if stopping {
                 let _ = s.worker.send(&proto::Command::EndSession);
                 s.ended = true;
@@ -200,7 +164,7 @@ pub(super) fn seed_each(
     }
     for s in states
         .iter_mut()
-        .filter(|s| s.seeded && !s.dead && !s.ended && s.outstanding.is_empty())
+        .filter(|s| s.extra.seeded && !s.dead && !s.ended && s.outstanding.is_empty())
     {
         let _ = s.worker.send(&proto::Command::EndSession);
         s.ended = true;

@@ -18,7 +18,6 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
 
 use anyhow::Result;
 
@@ -26,18 +25,19 @@ use crate::proto::{self, Event};
 use crate::reporting::progress::Progress;
 use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
+use crate::scheduling::inflight::{Finish, InFlight};
 use crate::scheduling::orchestrator::{self, Dedup, PoolCtl};
 use crate::scheduling::pool::PoolOutcome;
-use crate::scheduling::pool_run::{spawn_reader, Next, PoolRun, Tagged};
+use crate::scheduling::pool_run::{spawn_session, start_session, Next, PoolRun};
 use crate::scheduling::reruns::Reruns;
-use crate::scheduling::worker::Worker;
 
-struct WorkerState {
-    worker: Worker,
+type WorkerState = InFlight<String, Lazy>;
+
+/// What only the lazy pool tracks per worker, beside the shared [`InFlight`].
+#[derive(Default)]
+struct Lazy {
+    /// Sent LazyReady.
     ready: bool,
-    finishing: bool,
-    ended: bool,
-    dead: bool,
     /// File paths assigned and not yet collected (reclaimed on crash).
     uncollected_files: Vec<String>,
     /// Ids collected by this worker, not yet dispatched anywhere
@@ -47,67 +47,6 @@ struct WorkerState {
     /// [`stealable`]), kept as ids come and go: picking a victim must not
     /// scan every queue on every event (packaging: 50k-id queues, 730s).
     stealable: usize,
-    /// Nodeids dispatched here (RunIds) and not done.
-    outstanding: Vec<String>,
-    running: Option<String>,
-    running_since: Option<std::time::Instant>,
-    running_watchdog: Option<orchestrator::Watchdog>,
-    timeout_killed: bool,
-    attempt: Vec<proto::Report>,
-    attempt_failed: bool,
-}
-
-impl orchestrator::Slot for WorkerState {
-    fn dead(&self) -> bool {
-        self.dead
-    }
-    fn set_finishing(&mut self, v: bool) {
-        self.finishing = v;
-    }
-    fn timeout_killed(&self) -> bool {
-        self.timeout_killed
-    }
-    fn set_timeout_killed(&mut self) {
-        self.timeout_killed = true;
-    }
-    fn running_since(&self) -> Option<std::time::Instant> {
-        self.running_since
-    }
-    fn running_watchdog(&self) -> Option<orchestrator::Watchdog> {
-        self.running_watchdog
-    }
-    fn kill_worker(&mut self) {
-        self.worker.kill();
-    }
-    fn send_stop_run(&mut self) {
-        let _ = self.worker.send(&proto::Command::StopRun);
-    }
-    fn reap_dead(&mut self) {
-        self.worker.reap();
-        self.dead = true;
-    }
-}
-
-impl WorkerState {
-    fn fresh(worker: Worker) -> Self {
-        Self {
-            worker,
-            ready: false,
-            finishing: false,
-            ended: false,
-            dead: false,
-            uncollected_files: Vec::new(),
-            own_queue: VecDeque::new(),
-            stealable: 0,
-            outstanding: Vec::new(),
-            running: None,
-            running_since: None,
-            running_watchdog: None,
-            timeout_killed: false,
-            attempt: Vec::new(),
-            attempt_failed: false,
-        }
-    }
 }
 
 /// A file at least `1 / POLE_SHARE` of a worker's share of the cached time is
@@ -254,8 +193,14 @@ pub fn run_lazy_pool(
         quarantine,
         ..
     } = cfg;
+    let session = proto::Command::RunLazySession {
+        args: args.to_vec(),
+    };
     let (mut pr, mut states) = PoolRun::start(cfg, track_durations, sink, |w, idx, tx| {
-        Ok(WorkerState::fresh(start_into(w, idx, args, tx)?))
+        Ok(WorkerState::fresh(
+            start_session(w, idx, &session, tx)?,
+            Lazy::default(),
+        ))
     })?;
 
     let cwd = std::env::current_dir()?;
@@ -338,7 +283,7 @@ pub fn run_lazy_pool(
                 match home {
                     Some(o) if !ctl.stopping => {
                         let s = &mut states[o];
-                        s.outstanding.push(path.clone());
+                        s.outstanding.push_back(path.clone());
                         let _ = s.worker.send(&proto::Command::RunIds { ids: vec![path] });
                         s.finishing = false;
                     }
@@ -398,7 +343,7 @@ pub fn run_lazy_pool(
                 if let Some(rd) = &rootdir {
                     pr.sources.set_rootdir(rd);
                 }
-                states[idx].ready = true;
+                states[idx].extra.ready = true;
             }
             Ok(Event::FileCollected {
                 path,
@@ -417,31 +362,29 @@ pub fn run_lazy_pool(
                         .or_insert(idx);
                 }
                 let s = &mut states[idx];
-                if let Some(pos) = s.uncollected_files.iter().position(|f| *f == path) {
-                    s.uncollected_files.remove(pos);
+                if let Some(pos) = s.extra.uncollected_files.iter().position(|f| *f == path) {
+                    s.extra.uncollected_files.remove(pos);
                 }
                 // Serial items run on the designate, post-parallel; the
                 // rest queue for dispatch (owner-preferred).
                 let ser_set: std::collections::HashSet<&String> = ser.iter().collect();
                 let queued = ids.iter().filter(|i| !ser_set.contains(i));
-                s.stealable += queued
+                s.extra.stealable += queued
                     .clone()
                     .filter(|i| stealable(steal, &over_share, i))
                     .count();
-                s.own_queue.extend(queued.cloned());
+                s.extra.own_queue.extend(queued.cloned());
                 serial.extend(ser);
                 retry.marked.extend(flaky);
                 // Every file collected: the run's test count is final, so the
                 // auto-quarantine cap can settle the held failures.
-                if file_queue.is_empty() && states.iter().all(|s| s.uncollected_files.is_empty()) {
+                if file_queue.is_empty() && states.iter().all(|s| s.extra.uncollected_files.is_empty()) {
                     ctl.fail_count.set_total(ctl.total_items);
                     ctl.trip_maxfail(&mut pr.run, &mut states);
                 }
             }
             Ok(Event::ItemStartId { id, timeout }) => {
-                states[idx].running = Some(id.clone());
-                states[idx].running_since = Some(std::time::Instant::now());
-                states[idx].running_watchdog = orchestrator::watchdog_for(worker_timeout, timeout);
+                states[idx].start(id.clone(), orchestrator::watchdog_for(worker_timeout, timeout));
                 if journaling {
                     if journaled.insert(id.clone()) {
                         recorder.start(idx, id.clone());
@@ -469,9 +412,7 @@ pub fn run_lazy_pool(
                 let s = &mut states[idx];
                 s.finishing = true;
                 for id in &unrun {
-                    if let Some(pos) = s.outstanding.iter().position(|x| x == id) {
-                        s.outstanding.remove(pos);
-                    }
+                    s.forget(id);
                 }
                 if !ctl.stopping {
                     // The worker's own session stopped (not a global stop):
@@ -484,12 +425,7 @@ pub fn run_lazy_pool(
             Ok(Event::SessionExit { reason, returncode }) => {
                 // pytest.exit() in a test ends the whole run (see the full
                 // pool): stop every worker; the calling test has no outcome.
-                let s = &mut states[idx];
-                s.attempt.clear();
-                s.attempt_failed = false;
-                s.running_since = None;
-                s.running_watchdog = None;
-                if let Some(id) = s.running.take() {
+                if let Some(id) = states[idx].session_exit() {
                     pr.run.forget_unfinished(&id);
                 }
                 pr.run
@@ -508,9 +444,9 @@ pub fn run_lazy_pool(
                 // after it left its loop. Hand it to the live workers, unless
                 // the run is stopping (as the crash path does).
                 let left = std::mem::take(&mut s.outstanding);
-                let own: Vec<String> = s.own_queue.drain(..).collect();
-                s.stealable = 0;
-                let files = std::mem::take(&mut s.uncollected_files);
+                let own: Vec<String> = s.extra.own_queue.drain(..).collect();
+                s.extra.stealable = 0;
+                let files = std::mem::take(&mut s.extra.uncollected_files);
                 if !ctl.stopping {
                     requeued.extend(left);
                     requeued.extend(own);
@@ -542,24 +478,21 @@ pub fn run_lazy_pool(
                 } else {
                     None
                 };
-                let crashed = states[idx].running.take();
-                states[idx].attempt.clear();
-                states[idx].attempt_failed = false;
-                let mut orphaned: Vec<String> = std::mem::take(&mut states[idx].outstanding);
+                let restartable = pr.restartable(states[idx].extra.ready);
+                // The id IS the nodeid for the known-flaky gate.
+                let crash = states[idx].crash(restartable, &mut retry, |id| Some(id.clone()));
+                let mut orphaned = crash.rest;
+                requeued.extend(crash.retry);
+                let x = &mut states[idx].extra;
                 // Collected-but-undispatched ids die with their owner's
                 // item cache; survivors re-collect the files.
-                orphaned.extend(states[idx].own_queue.drain(..));
-                states[idx].stealable = 0;
-                // The crashed id is in `outstanding` too; drop it by identity
-                // so it never runs twice (retried below or reported failed).
-                orphaned.retain(|id| Some(id) != crashed.as_ref());
+                orphaned.extend(x.own_queue.drain(..));
+                x.stealable = 0;
                 // Assigned-but-uncollected files go back to the queue.
-                for f in states[idx].uncollected_files.drain(..) {
+                for f in x.uncollected_files.drain(..) {
                     file_queue.push_front(f);
                 }
-                let restartable = pr.restartable(states[idx].ready);
-                let report_crash = retry_crashed(crashed, restartable, &mut retry, &mut requeued);
-                if let Some(id) = report_crash {
+                if let Some(id) = crash.report {
                     let fab = orchestrator::fabricate_crash_report(id, killed_by, idx, &e);
                     orchestrator::record_fabricated(sink, &mut pr.run, &mut pr.prog, Some(idx), fab);
                 }
@@ -569,7 +502,10 @@ pub fn run_lazy_pool(
                 requeued.extend(orphaned);
                 if restartable {
                     pr.respawn(idx, &mut states, sink, |tx| {
-                        Ok(WorkerState::fresh(spawn_into(python, idx, n, args, tx, worker_env)?))
+                        Ok(WorkerState::fresh(
+                            spawn_session(python, idx, n, worker_env, &session, tx)?,
+                            Lazy::default(),
+                        ))
                     })?;
                 } else if pr.retire(idx, &e, &mut states, &mut ctl.designate, |s| {
                     !s.dead && !s.ended
@@ -626,7 +562,7 @@ pub fn run_lazy_pool(
         };
         let unrun: Vec<String> = requeued
             .drain(..)
-            .chain(states.iter_mut().flat_map(|s| s.own_queue.drain(..)))
+            .chain(states.iter_mut().flat_map(|s| s.extra.own_queue.drain(..)))
             .chain(serial.drain(..))
             .collect();
         for id in unrun {
@@ -639,7 +575,7 @@ pub fn run_lazy_pool(
             .chain(
                 states
                     .iter()
-                    .flat_map(|s| s.uncollected_files.iter().cloned()),
+                    .flat_map(|s| s.extra.uncollected_files.iter().cloned()),
             )
             .collect();
         for f in uncollected {
@@ -650,7 +586,7 @@ pub fn run_lazy_pool(
     // run) make `total_items` a partial count; record 0 then, which skips
     // replay's size-drift check instead of flagging a suite change.
     let fully_collected =
-        file_queue.is_empty() && states.iter().all(|s| s.uncollected_files.is_empty());
+        file_queue.is_empty() && states.iter().all(|s| s.extra.uncollected_files.is_empty());
     // -x can stop the run before every file is collected, leaving the count
     // unsettled: the collected files still bound it better than what reported.
     pr.run.cap_total = Some(ctl.fail_count.total.unwrap_or(ctl.total_items));
@@ -697,17 +633,20 @@ fn assign_files(
     chunk: usize,
 ) {
     let workers = states.len();
-    for s in states.iter_mut().filter(|s| s.ready && !s.dead && !s.ended) {
+    for s in states
+        .iter_mut()
+        .filter(|s| s.extra.ready && !s.dead && !s.ended)
+    {
         if wants_files(
-            s.uncollected_files.len(),
-            s.own_queue.len(),
+            s.extra.uncollected_files.len(),
+            s.extra.own_queue.len(),
             s.outstanding.len(),
             chunk,
         ) {
             let take = file_batch(file_queue, file_weights, workers);
             let paths: Vec<String> = file_queue.drain(..take).collect();
             if !paths.is_empty() {
-                s.uncollected_files.extend(paths.iter().cloned());
+                s.extra.uncollected_files.extend(paths.iter().cloned());
                 // Best-effort, as in the eager pool: a worker that died
                 // (EPIPE) is handled by its reader's error, which puts
                 // the files back on the queue.
@@ -753,7 +692,7 @@ fn dispatch_ids(
     chunk: usize,
 ) {
     for i in 0..states.len() {
-        if !states[i].ready || states[i].dead || states[i].ended {
+        if !states[i].extra.ready || states[i].dead || states[i].ended {
             continue;
         }
         // Top up safely above the hold threshold: the worker holds
@@ -769,16 +708,16 @@ fn dispatch_ids(
                     ids.push(id);
                     continue;
                 }
-                if let Some(id) = states[i].own_queue.front() {
+                if let Some(id) = states[i].extra.own_queue.front() {
                     if single(steal, over_share, id)
                         && (!ids.is_empty() || states[i].outstanding.len() >= SINGLE_IN_FLIGHT)
                     {
                         break; // goes out alone, once a slot frees
                     }
                     let alone = single(steal, over_share, id);
-                    let id = states[i].own_queue.pop_front().unwrap();
+                    let id = states[i].extra.own_queue.pop_front().unwrap();
                     if stealable(steal, over_share, &id) {
-                        states[i].stealable -= 1;
+                        states[i].extra.stealable -= 1;
                     }
                     ids.push(id);
                     if alone {
@@ -794,25 +733,25 @@ fn dispatch_ids(
                 // steals would re-collect the file per chunk.
                 let victim = (0..states.len())
                     .filter(|&j| j != i)
-                    .map(|j| (j, states[j].stealable))
+                    .map(|j| (j, states[j].extra.stealable))
                     .max_by_key(|&(_, c)| c);
                 match victim {
                     Some((j, c)) if c > 0 => {
                         let take = (c / 2).max(chunk.min(c));
-                        let queue = std::mem::take(&mut states[j].own_queue);
+                        let queue = std::mem::take(&mut states[j].extra.own_queue);
                         let mut stolen = Vec::with_capacity(take);
                         for id in queue.into_iter().rev() {
                             if stolen.len() < take && stealable(steal, over_share, &id) {
                                 stolen.push(id);
                             } else {
-                                states[j].own_queue.push_front(id);
+                                states[j].extra.own_queue.push_front(id);
                             }
                         }
-                        states[j].stealable -= stolen.len();
+                        states[j].extra.stealable -= stolen.len();
                         // Into the thief's own queue: dispatched from there
                         // one at a time, and stealable again in turn.
-                        states[i].stealable += stolen.len();
-                        states[i].own_queue.extend(stolen.into_iter().rev());
+                        states[i].extra.stealable += stolen.len();
+                        states[i].extra.own_queue.extend(stolen.into_iter().rev());
                         continue;
                     }
                     _ => break,
@@ -848,66 +787,21 @@ fn on_item_done_id(
 ) {
     prog.item_finished(sink, idx);
     let s = &mut states[idx];
-    s.running = None;
-    s.running_since = None;
-    s.running_watchdog = None;
-    if let Some(pos) = s.outstanding.iter().position(|x| *x == id) {
-        s.outstanding.remove(pos);
-    }
-    let item_budget = retry.budget(&id);
-    if item_budget > 0 {
-        let rerun_allowed = orchestrator::rerun_allowed(retry.only_rerun, &s.attempt);
-        // --reruns-only-known-flaky: id IS the nodeid in lazy mode.
-        let known_flaky_ok = retry.known_flaky_ok(&id, Some(&id));
-        let used = retry.used.entry(id.clone()).or_insert(0);
-        if s.attempt_failed && *used < item_budget && rerun_allowed && known_flaky_ok {
-            *used += 1;
-            s.attempt.clear();
-            s.attempt_failed = false;
-            requeued.push_back(id);
-        } else {
-            let attempts = *used;
-            let failed_now = s.attempt_failed;
-            let attempt = std::mem::take(&mut s.attempt);
-            s.attempt_failed = false;
-            orchestrator::finalize_attempt(
-                sink,
-                run,
-                prog,
-                &mut ctl.fail_count,
-                idx,
-                orchestrator::FinishedAttempt {
-                    attempts_used: attempts,
-                    reports: attempt,
-                    failed: failed_now,
-                    flaky_key: Some(id),
-                },
-            );
+    s.done(&id);
+    // --reruns-only-known-flaky: id IS the nodeid in lazy mode.
+    let nodeid = id.clone();
+    match s.finish(id, Some(&nodeid), retry) {
+        None => {}
+        Some(Finish::Requeue(id)) => requeued.push_back(id),
+        Some(Finish::Finalize(attempt)) => {
+            let attempt = orchestrator::FinishedAttempt {
+                flaky_key: Some(nodeid),
+                ..attempt
+            };
+            orchestrator::finalize_attempt(sink, run, prog, &mut ctl.fail_count, idx, attempt);
             ctl.trip_maxfail(run, states);
         }
     }
-}
-
-/// The crashed id retries only when BOTH the rerun and the restart budgets
-/// allow (segfault-loop guard). Returns the id to report as crashed, if any.
-fn retry_crashed(
-    crashed: Option<String>,
-    restartable: bool,
-    retry: &mut Reruns<String>,
-    requeued: &mut VecDeque<String>,
-) -> Option<String> {
-    let mut report_crash = crashed;
-    if let (true, Some(id)) = (restartable, &report_crash) {
-        let known_ok = retry.known_flaky_ok(id, Some(id));
-        let budget = retry.budget(id);
-        let used = retry.used.entry(id.clone()).or_insert(0);
-        if *used < budget && known_ok {
-            *used += 1;
-            requeued.push_back(id.clone());
-            report_crash = None;
-        }
-    }
-    report_crash
 }
 
 /// After each event: start the serial phase once only the designate is left,
@@ -921,7 +815,7 @@ fn release_or_end(
     requeued: &VecDeque<String>,
     file_queue: &VecDeque<String>,
 ) {
-    let ids_left = !requeued.is_empty() || states.iter().any(|s| !s.own_queue.is_empty());
+    let ids_left = !requeued.is_empty() || states.iter().any(|s| !s.extra.own_queue.is_empty());
 
     // Serial phase: once every non-designate worker is Done, the held
     // designate runs the serial ids exclusively.
@@ -950,13 +844,12 @@ fn release_or_end(
     // worker whose fixtures were torn down (premature NoMoreItems = re-setup).
     let collecting = states
         .iter()
-        .any(|s| !s.dead && !s.uncollected_files.is_empty());
+        .any(|s| !s.dead && !s.extra.uncollected_files.is_empty());
     let queue_empty = file_queue.is_empty() && !ids_left && !collecting;
     if queue_empty || ctl.stopping {
-        for s in states
-            .iter_mut()
-            .filter(|s| s.ready && !s.dead && !s.finishing && s.uncollected_files.is_empty())
-        {
+        for s in states.iter_mut().filter(|s| {
+            s.extra.ready && !s.dead && !s.finishing && s.extra.uncollected_files.is_empty()
+        }) {
             s.finishing = true;
             let _ = s.worker.send(&proto::Command::NoMoreItems);
         }
@@ -969,7 +862,7 @@ fn release_or_end(
             && !in_flight
             && states
                 .iter()
-                .all(|s| s.dead || s.uncollected_files.is_empty())
+                .all(|s| s.dead || s.extra.uncollected_files.is_empty())
     };
     if parallel_resolved {
         let serial_pending = !ctl.stopping && (!serial.is_empty() || *serial_active && in_flight);
@@ -977,7 +870,7 @@ fn release_or_end(
             // Gate on `ready` (sent LazyReady), NOT "was assigned a file":
             // a collection error can trip `stopping` before a ready worker
             // gets one, and skipping it hangs the run (done_workers < n).
-            if s.dead || s.ended || !s.ready {
+            if s.dead || s.ended || !s.extra.ready {
                 continue;
             }
             if serial_pending && i == ctl.designate {
@@ -987,35 +880,6 @@ fn release_or_end(
             s.ended = true;
         }
     }
-}
-
-/// Respawn path: one fresh, independently spawned lazy worker. The initial pool
-/// uses [`Worker::spawn_pool`] + [`start_into`] so it can fork-prewarm.
-fn spawn_into(
-    python: &Path,
-    idx: usize,
-    n: usize,
-    args: &[String],
-    tx: &mpsc::Sender<Tagged>,
-    env: &crate::scheduling::worker::WorkerEnv,
-) -> Result<Worker> {
-    let worker = Worker::spawn(python, Some((idx, n)), env)?;
-    start_into(worker, idx, args, tx)
-}
-
-/// Send the lazy-session command to an already-spawned worker and start its
-/// reader thread. Shared by [`spawn_into`] and the fork-prewarmed initial pool.
-fn start_into(
-    mut worker: Worker,
-    idx: usize,
-    args: &[String],
-    tx: &mpsc::Sender<Tagged>,
-) -> Result<Worker> {
-    worker.send(&proto::Command::RunLazySession {
-        args: args.to_vec(),
-    })?;
-    spawn_reader(worker.take_reader()?, idx, tx);
-    Ok(worker)
 }
 
 #[cfg(test)]
