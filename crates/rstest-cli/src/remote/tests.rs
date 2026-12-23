@@ -1166,11 +1166,11 @@ fn own_setup_rides_push_and_pull_into_the_scheduling_cost() {
 
 #[test]
 fn write_local_overlays_pulled_scope_costs() {
-    use crate::scheduling::durations;
+    use crate::scheduling::scope_costs::SCOPE_FILE;
     let dir = std::env::temp_dir().join(format!("rstest-write-local-scope-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(durations::SCOPE_FILE);
+    let path = dir.join(SCOPE_FILE);
     std::fs::write(&path, r#"{"local.py": 1.0, "db.py": 0.1}"#).unwrap();
     let merged = Merged {
         scope_costs: HashMap::from([("db.py".to_string(), 4.0)]),

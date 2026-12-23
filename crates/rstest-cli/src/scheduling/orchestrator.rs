@@ -461,7 +461,7 @@ pub(crate) fn finalize_exit(
 
 /// How repeats of session-wide bookkeeping events are deduplicated.
 pub(crate) enum Dedup<'a> {
-    /// One session (`run::fold_run_event`): every event counts once.
+    /// One session (`session::fold_run_event`): every event counts once.
     Single,
     /// Eager pool: every worker collects the whole suite, so config and
     /// collection warnings and collect-skips repeat on each worker; count those

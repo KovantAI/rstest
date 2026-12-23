@@ -486,8 +486,8 @@ fn write_local_in(dir: &Path, merged: &Merged) {
             );
         }
         if !merged.scope_costs.is_empty() {
-            durations::overlay_scope_costs_in(
-                &dir.join(durations::SCOPE_FILE),
+            crate::scheduling::scope_costs::overlay_scope_costs_in(
+                &dir.join(crate::scheduling::scope_costs::SCOPE_FILE),
                 merged.scope_costs.iter().map(|(k, &v)| (k.clone(), v)),
             );
         }

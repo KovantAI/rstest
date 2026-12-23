@@ -275,10 +275,10 @@ fn rc_to_result_maps_nonzero_to_err() {
 fn docs_name_every_persisted_cache_file() {
     let files = [
         crate::scheduling::durations::FILE,
-        crate::scheduling::durations::WALL_FILE,
-        crate::scheduling::durations::COLLECT_FILE,
-        crate::scheduling::durations::MODE_WALL_FILE,
-        crate::scheduling::durations::SELECTED_FILES_FILE,
+        crate::scheduling::walls::WALL_FILE,
+        crate::scheduling::walls::COLLECT_FILE,
+        crate::scheduling::walls::MODE_WALL_FILE,
+        crate::scheduling::selection::SELECTED_FILES_FILE,
         crate::reporting::flakes::FILE,
         crate::reporting::history::FILE,
         crate::reporting::fixture_uses::FILE,

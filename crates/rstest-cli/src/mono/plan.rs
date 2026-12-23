@@ -88,7 +88,7 @@ pub fn plan_shares(costs: &[Option<f64>], budget: usize) -> Vec<usize> {
 /// the project's cache dir as its child run sees it (see
 /// [`crate::cache::mono_override`]).
 pub fn project_cost(cache_dir: &Path) -> Option<f64> {
-    if let Some(wall) = crate::scheduling::durations::load_wall_in(cache_dir) {
+    if let Some(wall) = crate::scheduling::walls::load_wall_in(cache_dir) {
         return Some(wall);
     }
     crate::scheduling::durations::sum_secs_in(cache_dir)

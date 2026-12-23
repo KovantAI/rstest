@@ -2,8 +2,8 @@ use super::cache::{
     parse_duration_secs, resolve_retention_policy, run_cache_compact, validate_cache_flags,
 };
 use super::dispatch::{
-    check_order_shuffle, fold_run_event, mark_session_flaky, order_ignored_warning, resolve_order,
-    resolve_shard, resolve_shuffle_seed, RunPath,
+    check_order_shuffle, order_ignored_warning, resolve_order, resolve_shard, resolve_shuffle_seed,
+    RunPath,
 };
 use super::incremental::{incremental_config, resolve_budget, warn_incremental_conflicts};
 use super::lazy::{
@@ -26,6 +26,7 @@ use crate::reporting::sink::Sink;
 use crate::reporting::{progress, report};
 use crate::scheduling::lazy::Steal;
 use crate::scheduling::pool;
+use crate::scheduling::session::{fold_run_event, mark_session_flaky};
 use clap::Parser;
 
 #[test]
@@ -72,7 +73,7 @@ fn single_worker_interrupts_drop_does_not_wait_out_the_poll_tick() {
         .arg("5")
         .spawn()
         .unwrap();
-    let guard = super::dispatch::SingleWorkerInterrupts::install(Some(child.id()));
+    let guard = crate::scheduling::session::SingleWorkerInterrupts::install(Some(child.id()));
     std::thread::sleep(std::time::Duration::from_millis(5));
     let t = std::time::Instant::now();
     drop(guard);
@@ -794,7 +795,7 @@ fn lazy_layout_rejects_a_file_longer_than_a_worker_share() {
 
 #[test]
 fn lazy_measured_slower_only_on_a_comparable_slower_lazy_run() {
-    use crate::scheduling::durations::{ModeWall, ModeWalls};
+    use crate::scheduling::walls::{ModeWall, ModeWalls};
     let w = |secs: f64, workers: usize, tests: usize| ModeWall {
         secs,
         workers,

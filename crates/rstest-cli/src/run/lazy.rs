@@ -11,7 +11,7 @@ use super::workers::PER_TEST_OVERHEAD_SECS;
 use crate::cli::Cli;
 use crate::reporting::sink::Sink;
 use crate::scheduling::lazy::Steal;
-use crate::scheduling::{durations, pool};
+use crate::scheduling::{durations, pool, selection, walls};
 use crate::{collect, config};
 
 /// Auto-lazy floor: below this many known tests, full collection's locality
@@ -282,14 +282,14 @@ pub(super) fn collect_lazy(
                         .replace('\\', "/")
                 })
                 .collect();
-            let selected = durations::load_selected_files(&durations::selection_key(args));
+            let selected = selection::load_selected_files(&selection::selection_key(args));
             lazy_layout_fits(
                 cache.get(),
                 selected.as_ref(),
                 &rel,
                 n,
-                durations::load_collect(),
-            ) && !lazy_measured_slower(&durations::load_mode_walls(), n)
+                walls::load_collect(),
+            ) && !lazy_measured_slower(&walls::load_mode_walls(), n)
         }),
     }
 }
@@ -323,7 +323,7 @@ pub(super) fn requests_doctests<'a>(mut opts: impl Iterator<Item = &'a str>) -> 
 /// pole the eager pool avoids by spreading its tests (this also covers
 /// `files < n`). Lazy pays that excess but saves each worker most of the
 /// whole-suite collection eager repeats per worker: `collect` (cached seconds
-/// one worker spends collecting, `durations::COLLECT_FILE`) times
+/// one worker spends collecting, `walls::COLLECT_FILE`) times
 /// `(1 - 1/n)`. The excess may use that saving, never less than
 /// [`LAZY_LONG_POLE_SLACK_SECS`] (the whole budget while nothing is recorded).
 ///
@@ -372,7 +372,7 @@ pub(super) const LAZY_SLOWER_MARGIN: f64 = 1.05;
 /// against 47s full (its files share one-time setup that full collection
 /// pays once per worker). An aged-out record (`RSTEST_WALL_TTL_DAYS`) lets
 /// auto try lazy again.
-pub(super) fn lazy_measured_slower(walls: &durations::ModeWalls, n: usize) -> bool {
+pub(super) fn lazy_measured_slower(walls: &walls::ModeWalls, n: usize) -> bool {
     let (Some(full), Some(lazy)) = (walls.full, walls.lazy) else {
         return false;
     };

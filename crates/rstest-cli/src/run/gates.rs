@@ -17,7 +17,7 @@ use crate::reporting::ci::{
 };
 use crate::reporting::sink::Sink;
 use crate::reporting::{color, flakes, history, html, junit, progress, report, status};
-use crate::scheduling::{durations, pool, worker};
+use crate::scheduling::{durations, pool, regress, scope_costs, selection, walls, worker};
 use crate::{cache, coverage_skip, doctor, incremental, remote, select};
 
 /// Assemble the report-json run metadata; `duration_seconds`/`argv` are the same
@@ -191,17 +191,15 @@ fn covtool_command(python: &std::path::Path, args: &[String]) -> std::process::C
     cmd
 }
 
-/// Reconcile the coverage-reporting subprocess result into the run exit status.
-/// `status` is `Ok(success)` once the child exited, `Err(msg)` if it never ran.
-/// A covtool failure only turns an otherwise-green run red; it never lowers a
-/// non-zero status. A spawn error warns (to `w`) but doesn't fail the run.
-fn reconcile_cov_status(w: &mut dyn Write, status: Result<bool, String>, exitstatus: i32) -> i32 {
+/// Whether the coverage-reporting subprocess breached (exited non-zero, e.g. a
+/// missed `--cov-fail-under`). `status` is `Ok(success)` once the child exited,
+/// `Err(msg)` if it never ran: a spawn error warns (to `w`) but is no breach.
+fn cov_failed(w: &mut dyn Write, status: Result<bool, String>) -> bool {
     match status {
-        Ok(false) if exitstatus == 0 => 1,
-        Ok(_) => exitstatus,
+        Ok(ok) => !ok,
         Err(e) => {
             let _ = writeln!(w, "rstest: coverage reporting failed to run: {e}");
-            exitstatus
+            false
         }
     }
 }
@@ -209,22 +207,20 @@ fn reconcile_cov_status(w: &mut dyn Write, status: Result<bool, String>, exitsta
 /// Decide the `--cov-diff-fail-under` outcome from covtool's scored diff
 /// coverage. `pct` is the covered-added-lines percentage covtool wrote, or
 /// `None` when there was no result to read (nothing scored / covtool produced
-/// no output). Returns the (possibly raised) exit status and the message to
-/// warn. Like the other gates, it only turns a green run red — never lowers a
-/// non-zero status.
-fn diff_cov_gate(pct: Option<f64>, threshold: f64, exitstatus: i32) -> (i32, String) {
+/// no output). Returns whether the gate breached and the message to warn.
+fn diff_cov_gate(pct: Option<f64>, threshold: f64) -> (bool, String) {
     match pct {
         // The 1e-9 slop keeps a value that rounds to the threshold from failing.
         Some(p) if p + 1e-9 < threshold => (
-            if exitstatus == 0 { 1 } else { exitstatus },
+            true,
             format!("rstest: --cov-diff-fail-under: diff coverage {p:.1}% is below {threshold}%"),
         ),
         Some(p) => (
-            exitstatus,
+            false,
             format!("rstest: --cov-diff-fail-under: diff coverage {p:.1}% meets {threshold}%"),
         ),
         None => (
-            exitstatus,
+            false,
             "rstest: --cov-diff-fail-under: no added executable lines to score \
              (nothing changed, or the changed files aren't under --cov)"
                 .to_string(),
@@ -265,22 +261,17 @@ fn build_diff_lines(
 }
 
 /// Apply the diff-coverage gate: read covtool's scored percentage from `out_path`,
-/// gate it against `threshold`, warn the verdict (to `w`), and return the
-/// (possibly raised) exit status. A missing/unreadable result scores as `None`,
-/// which `diff_cov_gate` reports without failing.
-fn apply_diff_cov_gate(
-    w: &mut dyn Write,
-    out_path: &std::path::Path,
-    threshold: f64,
-    exitstatus: i32,
-) -> i32 {
+/// gate it against `threshold`, warn the verdict (to `w`), and return whether it
+/// breached. A missing/unreadable result scores as `None`, which
+/// `diff_cov_gate` reports without failing.
+fn apply_diff_cov_gate(w: &mut dyn Write, out_path: &std::path::Path, threshold: f64) -> bool {
     let pct = std::fs::read(out_path)
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .and_then(|v| v.get("pct").and_then(|p| p.as_f64()));
-    let (status, msg) = diff_cov_gate(pct, threshold, exitstatus);
+    let (breached, msg) = diff_cov_gate(pct, threshold);
     let _ = writeln!(w, "{msg}");
-    status
+    breached
 }
 
 /// Copy covtool's scored result at `src` to the `--cov-diff-json` `dst`. A copy
@@ -448,12 +439,62 @@ fn write_teamcity_flaky(w: &mut dyn Write, flaky: &[(String, u32)]) {
     }
 }
 
-/// Post-run gates and side-effects, in order: the doctor report + `--doctor-fail-on`
-/// gate, junit/html reports, merged lastfailed cache, duration-regression gate,
-/// coverage combine/report, duration+flake save, `--cache-push`, report-json,
-/// the `--incremental` green-set record, and the `--fail-on-leak` gate. Returns
-/// the reconciled process exit status (starting from the pool's, raised by any
-/// gate breach).
+/// One flag per post-run gate that can fail an otherwise-green run. The gates
+/// set them as they are evaluated; [`Self::exit_code`] folds them into the run's
+/// exit status in one place, before anything records the run as green.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct GateVerdicts {
+    /// covtool exited non-zero (a missed `--cov-fail-under`).
+    coverage: bool,
+    /// `--cov-diff-fail-under`: diff coverage below the threshold.
+    diff_coverage: bool,
+    /// `--doctor-fail-on`: a doctor threshold breached.
+    doctor: bool,
+    /// `--fail-on-leak`: an unexpected leak, or a stale xleak marker under
+    /// `xleak-strict`.
+    leaks: bool,
+    /// `--durations-regress`: at least one test regressed vs the baseline.
+    durations_regress: bool,
+}
+
+impl GateVerdicts {
+    /// Any breach turns a green run (0) red (1). A non-zero status (failed
+    /// tests, interrupted, usage error, nothing collected) is never changed:
+    /// a gate only raises a green run, never lowers or rewrites a red one.
+    fn exit_code(self, base: i32) -> i32 {
+        let Self {
+            coverage,
+            diff_coverage,
+            doctor,
+            leaks,
+            durations_regress,
+        } = self;
+        let breached = coverage || diff_coverage || doctor || leaks || durations_regress;
+        if base == 0 && breached {
+            1
+        } else {
+            base
+        }
+    }
+}
+
+/// Post-run gates and side-effects, in three phases whose order is part of
+/// the observable output:
+///
+/// 1. evaluate: coverage combine/report and `--cov-diff-fail-under`, the
+///    doctor report and `--doctor-fail-on`, `--fail-on-leak`
+///    ([`evaluate_gates`]);
+/// 2. write artifacts: leak marks, junit/html, merged lastfailed
+///    ([`write_artifacts`]), then the `--durations-regress` gate;
+/// 3. record: durations/flakes/history, `--cache-push`, report-json,
+///    `--since-green`, coverage carry-forward, the green env ([`record_run`]).
+///
+/// The split is not clean in two places, kept as they always were: the doctor
+/// writes its `--doctor-json`/`--doctor-md` while being evaluated, and the
+/// durations gate runs after junit/html (it marks regressed tests on the run,
+/// which those reports never carried; report-json, written later, does).
+/// Returns the pool's exit status folded with the verdicts
+/// ([`GateVerdicts::exit_code`]).
 pub(super) fn run_post_gates(
     cfg: &RunConfig,
     outcome: &mut pool::PoolOutcome,
@@ -463,26 +504,19 @@ pub(super) fn run_post_gates(
     sink: &mut Sink,
 ) -> Result<i32> {
     let RunConfig {
-        n,
         ref doctor_gate,
-        dist,
         ref scope,
         ..
     } = *cfg;
     let passthrough = cfg.path.is_passthrough();
     let PostRun {
         start,
-        started_epoch,
         incremental_active,
-        prev_index,
-        baseline,
-        replay,
         ..
     } = *post;
     // A passthrough-IO run (-s/--pdb/--co) skips doctor instrumentation, so the
     // gate can't evaluate; say so instead of a silent false green.
     warn_doctor_gate_passthrough(sink.err(), doctor_gate.is_empty(), passthrough);
-    let want_doctor = cfg.doctor && !passthrough;
     // The doctor and the run reports come after covtool (the doctor needs this
     // run's coverage index), so pin the suite's wall time here: covtool's own
     // time is not test time.
@@ -521,26 +555,102 @@ pub(super) fn run_post_gates(
     // otherwise, to fold the unrun tests back in below.
     let own_prev_index =
         (!passthrough && has_cov && !incremental_active).then(remote::load_local_cov_index);
-    let prev_index = own_prev_index.as_ref().unwrap_or(prev_index);
-    let mut exitstatus = outcome.exitstatus;
+    let (mut verdicts, fresh_index) = evaluate_gates(
+        cfg,
+        post,
+        outcome,
+        args,
+        has_cov,
+        want_diff,
+        suite_wall,
+        &mut history,
+        sink,
+    )?;
+    write_artifacts(cfg, post, outcome, suite_wall, &mut history)?;
+    let duration_regressions = match cfg.durations_regress {
+        // Validated before the run (run::resolve_run_config).
+        Some(ratio) => gate_durations_regress(ratio, &mut outcome.run, &mut history, sink),
+        None => 0,
+    };
+    verdicts.durations_regress = duration_regressions > 0;
+    if duration_regressions > 0 {
+        sink.warn(&format!(
+            "rstest: {duration_regressions} duration regression{} vs baseline (--durations-regress)",
+            if duration_regressions > 1 { "s" } else { "" }
+        ));
+    }
+    if verdicts.doctor {
+        sink.warn("rstest: --doctor-fail-on: threshold breach (see doctor gate failures above)");
+    }
+    // Every exit-code gate is settled here, before the green records below.
+    let exitstatus = verdicts.exit_code(outcome.exitstatus);
+    record_run(
+        cfg,
+        post,
+        outcome,
+        args,
+        exitstatus,
+        history,
+        own_prev_index.as_ref(),
+        fresh_index,
+        sink,
+    )?;
+    Ok(exitstatus)
+}
+
+/// Phase 1 of [`run_post_gates`]: coverage (+ diff coverage), the doctor and
+/// the leak gate, in that order. Returns their verdicts (the durations gate
+/// is settled later) and whether covtool wrote a fresh coverage index.
+#[allow(clippy::too_many_arguments)]
+fn evaluate_gates(
+    cfg: &RunConfig,
+    post: &PostRun,
+    outcome: &mut pool::PoolOutcome,
+    args: &[String],
+    has_cov: bool,
+    want_diff: bool,
+    suite_wall: f64,
+    history: &mut history::RunHistory,
+    sink: &mut Sink,
+) -> Result<(GateVerdicts, bool)> {
+    let passthrough = cfg.path.is_passthrough();
+    let want_doctor = cfg.doctor && !passthrough;
+    let mut verdicts = GateVerdicts::default();
     let mut fresh_index = false;
     if !passthrough && has_cov {
-        (exitstatus, fresh_index) = gate_coverage(cfg, post, outcome, args, want_diff, sink);
+        fresh_index = gate_coverage(cfg, post, outcome, args, want_diff, &mut verdicts, sink);
     }
-    let culprits = absorbed_waits(&mut outcome.run, &mut history, post.run_uid, want_doctor);
-    let doctor_gate_failed = want_doctor
+    let culprits = absorbed_waits(&mut outcome.run, history, post.run_uid, want_doctor);
+    verdicts.doctor = want_doctor
         && gate_doctor(
             cfg,
             outcome,
             suite_wall,
             fresh_index,
-            &mut history,
+            history,
             &culprits,
             sink,
         )?;
-    if gate_leaks(cfg, outcome, sink) && exitstatus == 0 {
-        exitstatus = 1;
-    }
+    verdicts.leaks = gate_leaks(cfg, outcome, sink);
+    Ok((verdicts, fresh_index))
+}
+
+/// Phase 2 of [`run_post_gates`]: per-test leak marks and cached line numbers
+/// onto the run, then the junit/html reports and the merged lastfailed cache.
+fn write_artifacts(
+    cfg: &RunConfig,
+    post: &PostRun,
+    outcome: &mut pool::PoolOutcome,
+    suite_wall: f64,
+    history: &mut history::RunHistory,
+) -> Result<()> {
+    let PostRun {
+        start,
+        started_epoch,
+        incremental_active,
+        baseline,
+        ..
+    } = *post;
     // Per-test leaks onto the report entries (report-json, HTML). Empty
     // unless leak-check instrumentation ran (`--fail-on-leak` / `--doctor`).
     let mut leaks = doctor::detect_leaks(&outcome.run);
@@ -555,7 +665,7 @@ pub(super) fn run_post_gates(
     // Both reports get the pre-covtool wall, as they did when they ran first.
     let report_meta = report::RunMeta {
         duration_seconds: suite_wall,
-        ..build_run_meta(start, outcome.exitstatus, started_epoch, n)
+        ..build_run_meta(start, outcome.exitstatus, started_epoch, cfg.n)
     };
     write_run_reports(
         cfg.junitxml.as_deref(),
@@ -563,62 +673,67 @@ pub(super) fn run_post_gates(
         &outcome.run,
         suite_wall,
         &report_meta,
-        &mut history,
+        history,
     )?;
     if let Some(cache_dir) = &outcome.cache_dir {
         write_merged_lastfailed(cache_dir, &outcome.run);
     }
-    let duration_regressions = match cfg.durations_regress {
-        // Validated before the run (run::resolve_run_config).
-        Some(ratio) => gate_durations_regress(ratio, &mut outcome.run, &mut history, sink),
-        None => 0,
-    };
-    // Every exit-code gate is settled here, before the green records below.
-    if duration_regressions > 0 {
-        sink.warn(&format!(
-            "rstest: {duration_regressions} duration regression{} vs baseline (--durations-regress)",
-            if duration_regressions > 1 { "s" } else { "" }
-        ));
-        if exitstatus == 0 {
-            exitstatus = 1;
-        }
-    }
-    if doctor_gate_failed {
-        sink.warn("rstest: --doctor-fail-on: threshold breach (see doctor gate failures above)");
-        if exitstatus == 0 {
-            exitstatus = 1;
-        }
-    }
+    Ok(())
+}
+
+/// Phase 3 of [`run_post_gates`], once `exitstatus` is final. report-json is
+/// written between the records, as it always was: failing to write it skips
+/// the since-green and green-env records but not the history save.
+/// `own_prev_index` is the coverage index snapshot a non-incremental `--cov`
+/// run took before covtool rewrote it.
+#[allow(clippy::too_many_arguments)]
+fn record_run(
+    cfg: &RunConfig,
+    post: &PostRun,
+    outcome: &pool::PoolOutcome,
+    args: &[String],
+    exitstatus: i32,
+    history: history::RunHistory,
+    own_prev_index: Option<&select::CoverageIndex>,
+    fresh_index: bool,
+    sink: &mut Sink,
+) -> Result<()> {
+    let PostRun {
+        incremental_active,
+        prev_index,
+        replay,
+        ..
+    } = *post;
     // Each-mode ids carry the [gwN] suffix and every test ran N times, so
     // they would poison the duration cache used for LPT scheduling.
-    if dist != pool::Dist::Each && !replay {
+    if cfg.dist != pool::Dist::Each && !replay {
         save_run_records(cfg, post, outcome, args, exitstatus, history, sink);
     }
-    write_final_report_json(cfg, post, outcome, n)?;
+    write_final_report_json(cfg, post, outcome, cfg.n)?;
     record_since_green(cfg, post, exitstatus, sink)?;
     // --incremental: persist this run's green set (tests that ran green + the
     // carried-forward cached passes) so the next run skips what stays unchanged.
-    // Recorded regardless of exit status — failures simply aren't in the green
+    // Recorded regardless of exit status: failures simply aren't in the green
     // set, so they re-run next time. Best-effort. Any other --cov run only
     // carries the unrun tests' coverage forward.
     if incremental_active || own_prev_index.is_some() {
         carry_forward_coverage(
-            scope,
+            &cfg.scope,
             &cfg.python,
             post,
             &outcome.run,
-            prev_index,
+            own_prev_index.unwrap_or(prev_index),
             fresh_index,
         );
     }
     if !replay {
         record_green_env(cfg, post, &outcome.run, args, exitstatus, sink);
     }
-    Ok(exitstatus)
+    Ok(())
 }
 
-/// Combine and report coverage through covtool, score `--cov-diff-fail-under`,
-/// and return the exit status after both plus whether covtool wrote a fresh
+/// Combine and report coverage through covtool, score `--cov-diff-fail-under`
+/// (both verdicts into `verdicts`), and return whether covtool wrote a fresh
 /// coverage index for this run.
 fn gate_coverage(
     cfg: &RunConfig,
@@ -626,8 +741,9 @@ fn gate_coverage(
     outcome: &mut pool::PoolOutcome,
     args: &[String],
     want_diff: bool,
+    verdicts: &mut GateVerdicts,
     sink: &mut Sink,
-) -> (i32, bool) {
+) -> bool {
     let RunConfig {
         path,
         mode,
@@ -635,7 +751,6 @@ fn gate_coverage(
         ..
     } = *cfg;
     let changed_base = post.changed_base;
-    let exitstatus = outcome.exitstatus;
     // Whether covtool rewrote the coverage index during this run (it does only
     // under per-test contexts): the doctor's coverage-waste input.
     let index_mtime = || {
@@ -701,11 +816,11 @@ fn gate_coverage(
     // missed --cov-fail-under exits 1 but still writes this run's index.
     let after = index_mtime();
     let fresh_index = after.is_some() && after != before;
-    let mut exitstatus = reconcile_cov_status(sink.err(), cov_status, exitstatus);
+    verdicts.coverage = cov_failed(sink.err(), cov_status);
 
     if let Some((lp, op)) = diff_paths {
         if let Some(threshold) = cfg.cov_diff_fail_under {
-            exitstatus = apply_diff_cov_gate(sink.err(), &op, threshold, exitstatus);
+            verdicts.diff_coverage = apply_diff_cov_gate(sink.err(), &op, threshold);
         }
         if let Some(dst) = &cfg.cov_diff_json {
             copy_diff_cov_json(sink.err(), &op, dst);
@@ -713,7 +828,7 @@ fn gate_coverage(
         let _ = std::fs::remove_file(&lp);
         let _ = std::fs::remove_file(&op);
     }
-    (exitstatus, fresh_index)
+    fresh_index
 }
 
 /// Absorbed-wait culprits from the run history and the replay journals, and
@@ -980,7 +1095,7 @@ fn gate_durations_regress(
              (.rstest_cache/durations.json); comparison skipped",
         );
     } else {
-        let rows = durations::regressions(run, &baseline, history.get(), ratio);
+        let rows = regress::regressions(run, &baseline, history.get(), ratio);
         if rows.is_empty() {
             sink.warn(&format!(
                 "rstest: --durations-regress: no regressions (>= {ratio}x baseline)"
@@ -1047,20 +1162,20 @@ fn save_run_records(
         }
     }
     durations::save(&outcome.run, &outcome.sources);
-    durations::save_scope_costs(&outcome.run);
+    scope_costs::save_scope_costs(&outcome.run);
     // Whole-suite wall (fixtures included) for the monorepo planner: a
     // fixture-bound project has near-zero call time in durations.json but
     // real elapsed cost here, so weighting by call time alone starves it
     // to one worker on the warm run. See `mono::project_cost`.
-    durations::save_wall(start.elapsed().as_secs_f64());
+    walls::save_wall(start.elapsed().as_secs_f64());
     // Per-worker whole-suite collection, auto-lazy's long-pole budget.
     if let Some(secs) = outcome.collect_seconds {
-        durations::save_collect(secs);
+        walls::save_collect(secs);
     }
     // The wall per collection mode, so auto-lazy can stop picking lazy
     // where it measured slower. Parallel pool runs only.
     if cfg.parallel() {
-        durations::save_mode_wall(
+        walls::save_mode_wall(
             outcome.lazy,
             start.elapsed().as_secs_f64(),
             n,
@@ -1068,7 +1183,7 @@ fn save_run_records(
         );
     }
     // The files this selection touched, so auto-lazy judges only those.
-    durations::save_selected_files(&durations::selection_key(args), &outcome.run);
+    selection::save_selected_files(&selection::selection_key(args), &outcome.run);
     // The workers' peak RSS, for the next memory-aware `-n auto`.
     if let Some(peak) = outcome.peak_rss {
         crate::scheduling::memory::record(peak);

@@ -145,7 +145,7 @@ impl std::str::FromStr for Order {
 
 /// The `-v` line saying what fail-fast pulled to the front, so a run's order
 /// is explainable.
-fn failfast_note(l: crate::scheduling::durations::FailFastLead) -> String {
+fn failfast_note(l: crate::scheduling::ordering::FailFastLead) -> String {
     if l.len() == 0 {
         return "rstest: fail-fast: no recent failures, changes or flakes; throughput order"
             .to_string();
@@ -276,11 +276,11 @@ pub struct PoolOutcome {
     /// duration cache tags this run's timings with.
     pub sources: crate::scheduling::durations::Collected,
     /// Seconds one worker spends collecting the whole suite, for auto-lazy's
-    /// long-pole budget (see `durations::COLLECT_FILE`). `None` when no worker
+    /// long-pole budget (see `walls::COLLECT_FILE`). `None` when no worker
     /// reported it (single session, lazy pool).
     pub collect_seconds: Option<f64>,
     /// The run used lazy collection (its wall is recorded per mode, see
-    /// `durations::MODE_WALL_FILE`).
+    /// `walls::MODE_WALL_FILE`).
     pub lazy: bool,
     /// Workers already sent `Shutdown` but not yet reaped, so their teardown
     /// (atexit handlers, coverage data files) overlaps the post-run saves.
@@ -347,7 +347,7 @@ pub struct PoolPlan<'a> {
     /// `select::near_changes`). Empty under throughput or with no signal.
     pub near_changes: HashMap<String, u8>,
     /// `--budget`: run only what fits, picked after the shard and incremental
-    /// filters (see `durations::budget_select`).
+    /// filters (see `ordering::budget_select`).
     pub budget: Option<&'a Budget>,
     /// `rstest replay`: a recorded per-worker schedule to re-pin. When Some,
     /// the dynamic dispatch queue is bypassed entirely (each worker runs
@@ -388,14 +388,14 @@ pub fn run_pool(cfg: &PoolConfig, plan: PoolPlan, sink: &mut Sink) -> Result<Poo
     let mut collect_times: Vec<f64> = Vec::new();
 
     let duration_cache = crate::scheduling::durations::load_costs();
-    let scope_costs = crate::scheduling::durations::load_scope_costs();
+    let scope_costs = crate::scheduling::scope_costs::load_scope_costs();
     // Fail-fast ranks on flake records, proximity to changes and co-failure
     // partners; --budget ranks on the first two. All empty (and untouched)
     // under the throughput default so a cold cache costs nothing. The run
     // history behind co-failure can be big (tens of MB), so it loads on a
     // thread while workers spawn and collect, and is joined only when the
     // queue is built.
-    let mut signals = crate::scheduling::durations::FailFastSignals::default();
+    let mut signals = crate::scheduling::ordering::FailFastSignals::default();
     let mut cofail_job = None;
     if order == Order::FailFast || budget.is_some() {
         let q = quarantine.map(|q| q.all.clone());
@@ -1098,7 +1098,7 @@ fn select_keep(
     budget: Option<&Budget>,
     duration_cache: &HashMap<String, f64>,
     scope_costs: &HashMap<String, f64>,
-    signals: &crate::scheduling::durations::FailFastSignals,
+    signals: &crate::scheduling::ordering::FailFastSignals,
     workers: usize,
     ctl: &mut PoolCtl,
     pr: &mut PoolRun,
@@ -1165,7 +1165,7 @@ fn select_keep(
             let cost = budget_costs(ids, duration_cache, b);
             let spent = pr.spawn_start.elapsed().as_secs_f64();
             let in_keep = |i: u64| keep.as_ref().is_none_or(|k| k.contains(&i));
-            let mut pick = crate::scheduling::durations::budget_select(
+            let mut pick = crate::scheduling::ordering::budget_select(
                 ids,
                 &cost,
                 scope_costs,
@@ -1637,7 +1637,7 @@ pub(crate) fn merge_statuses(statuses: &[i32]) -> i32 {
 /// The `--budget` line: what was picked and why, against the estimate.
 fn budget_summary(
     b: &Budget,
-    pick: &crate::scheduling::durations::BudgetPick,
+    pick: &crate::scheduling::ordering::BudgetPick,
     spent: f64,
     workers: usize,
 ) -> String {
