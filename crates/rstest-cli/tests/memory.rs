@@ -52,7 +52,11 @@ fn a_recorded_peak_caps_the_next_auto_run() {
     assert!(peak > 10 << 20, "{doc}");
 
     // A peak no machine fits twice: the next auto run uses one worker.
-    std::fs::write(&memory, format!("{{\"peaks\": [{}]}}", u64::MAX / 4)).unwrap();
+    std::fs::write(
+        &memory,
+        format!("{{\"schema\": 1, \"peaks\": [{}]}}", u64::MAX / 4),
+    )
+    .unwrap();
     let out = run(&venv, &dir, &["-n", "auto"]);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(

@@ -96,26 +96,62 @@ fn ci_installs_python_deps_before_cargo_test_and_requires_them() {
     )
     .expect("read ci.yml"));
 
-    // Gate job: the dev group (pytest, msgpack) lands before `cargo test`,
-    // which then refuses to skip on Linux and macOS.
-    let (install_at, install) = step(&ci, "install python test deps");
-    let (test_at, test) = step(&ci, "cargo test");
+    // The shared dev-setup action installs the dev group (pytest, msgpack)
+    // when asked to.
+    let action = lf(&std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/actions/dev-setup/action.yml"),
+    )
+    .expect("read dev-setup/action.yml"));
+    let (_, install) = step(&action, "install python dev deps");
     assert!(install.contains("--only-group dev"), "{install}");
     assert!(
-        install_at < test_at,
-        "deps must be installed before cargo test"
+        install.contains("if: inputs.dev-deps == 'true'"),
+        "{install}"
     );
+
+    // Rust tests job: dev-setup with the dev group runs before `cargo test`,
+    // which then refuses to skip on Linux and macOS.
+    let rust = job(&ci, "rust-tests");
+    dev_setup_with_deps_before(rust, "cargo test");
+    let test = step(rust, "cargo test").1;
     assert!(
         test.contains("RSTEST_TEST_REQUIRE: ${{ matrix.os != 'windows-latest' && '1' || '' }}"),
         "{test}"
     );
 
     // Coverage job: same contract for its instrumented `cargo test`.
-    let (deps_at, deps) = step(&ci, "install worker + persona spec deps");
-    let (cov_at, cov) = step(&ci, "collect rust unit coverage");
-    assert!(deps.contains("--only-group dev"), "{deps}");
-    assert!(deps_at < cov_at, "deps must be installed before cargo test");
+    let coverage = job(&ci, "coverage");
+    dev_setup_with_deps_before(coverage, "collect rust unit coverage");
+    let cov = step(coverage, "collect rust unit coverage").1;
     assert!(cov.contains("RSTEST_TEST_REQUIRE: \"1\""), "{cov}");
+}
+
+/// The text of the job keyed `name` in `workflow`, up to the next job.
+fn job<'a>(workflow: &'a str, name: &str) -> &'a str {
+    let marker = format!("\n  {name}:\n");
+    let start = workflow
+        .find(&marker)
+        .unwrap_or_else(|| panic!("ci.yml has no job `{name}`"))
+        + marker.len();
+    let rest = &workflow[start..];
+    let end = rest
+        .match_indices("\n  ")
+        .find(|(i, _)| !rest[i + 3..].starts_with(' '))
+        .map_or(rest.len(), |(i, _)| i);
+    &rest[..end]
+}
+
+/// Asserts `job` runs dev-setup with `dev-deps: "true"` before step `name`.
+fn dev_setup_with_deps_before(job: &str, name: &str) {
+    let setup_at = job
+        .find("- uses: ./.github/actions/dev-setup\n")
+        .expect("job does not use dev-setup");
+    let (step_at, _) = step(job, name);
+    assert!(setup_at < step_at, "deps must be installed before {name}");
+    assert!(
+        job[setup_at..step_at].contains("dev-deps: \"true\""),
+        "dev-setup before {name} does not install the dev group"
+    );
 }
 
 #[test]

@@ -155,7 +155,7 @@ fn incremental_config_threads_cov_scope() {
     let (_, state) = incremental_config(&scope, &scope, &sv(&[]));
     assert_eq!(state.index_cov_args, None, "nothing recorded yet");
     let (_, cov_run) = incremental_config(&scope, &scope, &sv(&["--cov=pkg"]));
-    crate::coverage_skip::record(
+    crate::incremental::coverage_skip::record(
         &scope,
         &cov_run,
         Default::default(),
@@ -1099,7 +1099,7 @@ fn require_baseline_accepts_the_baseline_the_regress_gate_uses() {
     assert!(check_require_baseline(&cli, true).is_ok());
     std::fs::write(
         dir.join("durations.json"),
-        br#"{"gone.py::t":{"secs":1.0,"src":"rstest-no-such-dir/gone.py","hash":"00"}}"#,
+        br#"{"schema":1,"tests":{"gone.py::t":{"secs":1.0,"src":"rstest-no-such-dir/gone.py","hash":"00"}}}"#,
     )
     .unwrap();
     assert!(crate::scheduling::durations::load().is_empty());

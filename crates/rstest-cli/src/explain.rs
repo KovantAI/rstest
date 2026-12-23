@@ -21,7 +21,9 @@ use serde::Serialize;
 use crate::reporting::color::Palette;
 use crate::reporting::flakes::FlakeStats;
 pub(crate) use crate::reporting::history::glyph;
-use crate::reporting::history::{failing_now, is_fail, is_pass, Entry, RunMeta};
+use crate::reporting::history::{
+    failing_now, is_fail, is_pass, median, Entry, FixtureTiming, RunMeta,
+};
 use crate::reporting::sink::Sink;
 use crate::select::{load_coverage_index, CoverageIndex};
 
@@ -182,15 +184,8 @@ fn fixture_breakdown(
                 .iter()
                 .filter(|((f, _), _)| f == id)
                 .max_by_key(|(_, s)| s.len());
-            let per = |pick: fn(&crate::reporting::history::FixtureTiming) -> f32| {
-                best.and_then(|(_, s)| {
-                    let mut v: Vec<f64> = s
-                        .iter()
-                        .map(|(_, f)| f64::from(pick(f)) / f64::from(f.count.max(1)))
-                        .collect();
-                    v.sort_by(f64::total_cmp);
-                    median(&v).map(round)
-                })
+            let per = |pick: fn(&FixtureTiming) -> f32| {
+                best.and_then(|(_, s)| per_setup_median(s, pick).map(round))
             };
             FixtureBreakdown {
                 fixture: id.clone(),
@@ -220,14 +215,18 @@ fn is_neutral(outcome: &str) -> bool {
     !is_pass(outcome) && !is_fail(outcome)
 }
 
-/// Middle value (mean of the two middles for an even count). `v` sorted.
-pub(crate) fn median(v: &[f64]) -> Option<f64> {
-    let n = v.len();
-    match n {
-        0 => None,
-        _ if n % 2 == 1 => Some(v[n / 2]),
-        _ => Some((v[n / 2 - 1] + v[n / 2]) / 2.0),
-    }
+/// Median over a fixture's runs of `pick` seconds per setup (a run that set it
+/// up `count` times contributes `pick / count`). `None` for no runs.
+pub(crate) fn per_setup_median<R>(
+    runs: &[(R, &FixtureTiming)],
+    pick: fn(&FixtureTiming) -> f32,
+) -> Option<f64> {
+    let mut v: Vec<f64> = runs
+        .iter()
+        .map(|(_, f)| f64::from(pick(f)) / f64::from(f.count.max(1)))
+        .collect();
+    v.sort_by(f64::total_cmp);
+    median(&v)
 }
 
 /// Nearest-rank 95th percentile. `v` sorted.
@@ -359,7 +358,7 @@ fn gather(nodeid: &str) -> ExplainReport {
 
     let duration_seconds = crate::scheduling::durations::load().get(nodeid).copied();
     let flakes = crate::reporting::flakes::load().get(nodeid).copied();
-    let (green, lines) = crate::coverage_skip::load_raw(&scope);
+    let (green, lines) = crate::incremental::coverage_skip::load_raw(&scope);
     let last_outcome = green.contains(nodeid).then_some("passed");
     // The outcomes store keeps pytest's 0-based `location` line; report it
     // 1-based like every other human-facing surface (e.g. CI annotations).
@@ -372,9 +371,7 @@ fn gather(nodeid: &str) -> ExplainReport {
             h.suspect_commits = suspects(last, first, crate::select::git_stdout);
         }
         // Config warnings belong to a run, not to this read-only view.
-        h.auto_quarantine_at = crate::config::rstest_settings(&scope, &mut std::io::sink())
-            .auto_quarantine
-            .unwrap_or(crate::cli::AUTO_QUARANTINE);
+        h.auto_quarantine_at = crate::config::auto_quarantine_at(&scope, &mut std::io::sink());
         h.auto_quarantined_next_run = quarantines_next_run(h);
     }
 

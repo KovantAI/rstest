@@ -25,6 +25,7 @@ import time
 import pytest
 
 from rstest_worker._internal import pytest_private as pp
+from rstest_worker._internal import workerenv
 from rstest_worker._internal.marks import closest_marker, drop_unless_marked
 
 
@@ -172,7 +173,7 @@ class PoolMarkReruns(_TagRuledOut):
     retried the worker waits the mark's `reruns_delay` before its next item."""
 
     def __init__(self, prune: bool = False) -> None:
-        self._reruns = os.environ.get("RSTEST_RERUNS") == "1"
+        self._reruns = workerenv.get().reruns
         self._prune = prune
 
     def pytest_collection_finish(self, session):
@@ -198,7 +199,7 @@ def _quarantine_patterns() -> list[re.Pattern]:
     RSTEST_QUARANTINE: one anchored regex per line (its `*` globs already
     translated). Unparsable lines are skipped."""
     out = []
-    for line in os.environ.get("RSTEST_QUARANTINE", "").splitlines():
+    for line in workerenv.get().quarantine.splitlines():
         if not line:
             continue
         try:
@@ -212,9 +213,10 @@ def _auto_quarantine() -> tuple[set[str], int]:
     """The auto-quarantined nodeids (RSTEST_AUTO_QUARANTINE, one per line)
     and their cap, a percent of the session's tests
     (RSTEST_AUTO_QUARANTINE_MAX)."""
-    ids = {line for line in os.environ.get("RSTEST_AUTO_QUARANTINE", "").splitlines() if line}
+    env = workerenv.get()
+    ids = {line for line in env.auto_quarantine.splitlines() if line}
     try:
-        max_pct = int(os.environ.get("RSTEST_AUTO_QUARANTINE_MAX", ""))
+        max_pct = int(env.auto_quarantine_max or "")
     except ValueError:
         max_pct = 0
     return ids, max_pct
@@ -232,7 +234,7 @@ class MaxfailExemptions:
 
     def __init__(self, pool: bool) -> None:
         self._pool = pool
-        self._reruns = pool and os.environ.get("RSTEST_RERUNS") == "1"
+        self._reruns = pool and workerenv.get().reruns
         self._quarantine = _quarantine_patterns()
         self._auto, self._auto_max = _auto_quarantine()
         self._auto_failed: set[str] = set()

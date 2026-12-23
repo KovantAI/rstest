@@ -146,9 +146,7 @@ pub(crate) fn gather(h: &History, auto: u32, top: usize) -> FlakyReport {
 
 pub fn run_flaky(sink: &mut Sink, top: usize, json: bool) -> Result<i32> {
     let cwd = std::env::current_dir()?;
-    let auto = crate::config::rstest_settings(&cwd, sink.err())
-        .auto_quarantine
-        .unwrap_or(crate::cli::AUTO_QUARANTINE);
+    let auto = crate::config::auto_quarantine_at(&cwd, sink.err());
     let report = gather(&crate::reporting::history::load(), auto, top);
     if json {
         let mut bytes = serde_json::to_vec_pretty(&report)?;

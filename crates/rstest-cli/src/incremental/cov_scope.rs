@@ -2,7 +2,7 @@
 //! trusts per-file coverage hashes, so a file coverage never measures is
 //! invisible to it: editing one would leave a dependent test cached on a stale
 //! pass. [`CovScope`] models the measured set the way pytest-cov + coverage.py
-//! build it, so [`crate::coverage_skip`] can fold every UNMEASURED file into its
+//! build it, so [`crate::incremental::coverage_skip`] can fold every UNMEASURED file into its
 //! fingerprint instead.
 //!
 //! Inputs, as pytest sees them: the ini `addopts`, then `PYTEST_ADDOPTS`, then

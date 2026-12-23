@@ -46,10 +46,10 @@ pub(crate) fn passing_calls(h: &History, nodeid: &str) -> Option<Vec<f64>> {
 fn history_baseline(h: &History, nodeid: &str) -> Option<(f64, f64, usize)> {
     let mut calls = passing_calls(h, nodeid)?;
     calls.sort_by(f64::total_cmp);
-    let med = crate::explain::median(&calls)?;
+    let med = crate::reporting::history::median(&calls)?;
     let mut dev: Vec<f64> = calls.iter().map(|x| (x - med).abs()).collect();
     dev.sort_by(f64::total_cmp);
-    let mad = crate::explain::median(&dev)? * MAD_SCALE;
+    let mad = crate::reporting::history::median(&dev)? * MAD_SCALE;
     Some((med, med + NOISE_MADS * mad, calls.len()))
 }
 

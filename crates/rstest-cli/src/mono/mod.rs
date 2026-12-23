@@ -11,11 +11,13 @@
 //! - [`changes`] — classify which projects `--changed` must run (direct edits,
 //!   dependents, unaffected) from declared + scanned inter-project edges.
 //! - [`merge`] — fold per-project report-json into one root-relative document.
+//! - [`run`] - the root driver: one child `rstest` per project, results merged.
 
 mod changes;
 mod discover;
 mod merge;
 mod plan;
+pub(crate) mod run;
 
 pub use changes::{classify_changes, project_python, ChangeImpact};
 pub use discover::{discover_projects, slug, suffixed};

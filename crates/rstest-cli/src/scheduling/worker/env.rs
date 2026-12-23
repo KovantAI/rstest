@@ -121,7 +121,10 @@ pub(super) fn apply_shared_fixtures_env(command: &mut Command, env: &WorkerEnv) 
 /// and never inherited. Deliberately absent: `RSTEST_RUN_UID` (a monorepo
 /// parent hands it to each project's rstest so they share one run id, and
 /// every worker gets it set explicitly anyway), `RSTEST_WORKER_PATH` and
-/// `RSTEST_MAX_MESSAGE_BYTES` (user settings rstest honors).
+/// `RSTEST_MAX_MESSAGE_BYTES` (user settings rstest honors). The worker parses
+/// these (plus the run uid and version) once, in
+/// `rstest_worker/_internal/workerenv.py`; `python/tests/test_workerenv.py`
+/// fails when that list and this file drift apart.
 pub(super) const INTERNAL_ENV: &[&str] = &[
     "RSTEST_WORKER_ID",
     "RSTEST_WORKER_COUNT",

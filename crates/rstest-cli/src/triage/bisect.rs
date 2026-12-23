@@ -81,7 +81,7 @@ fn needs_fresh_cache(order_flags: &[String]) -> bool {
 /// is pinned back to what the collection had: the loaded config's directory,
 /// else the rootdir (never the stand-in's temp dir, which would let conftest
 /// lookup wander the whole temp tree, seconds per run).
-pub(super) fn child_pins(rootdir: &Path, inifile: &Path, confcutdir: &Path) -> Vec<String> {
+pub(crate) fn child_pins(rootdir: &Path, inifile: &Path, confcutdir: &Path) -> Vec<String> {
     vec![
         "--rootdir".into(),
         rootdir.display().to_string(),
@@ -95,13 +95,13 @@ pub(super) fn child_pins(rootdir: &Path, inifile: &Path, confcutdir: &Path) -> V
 /// Lifts `-x`/`--maxfail`, which would stop a run at an unrelated earlier
 /// failure before the victim runs. The last `--maxfail` wins, so this goes
 /// after `addopts` and after the user's own args alike.
-pub(super) const MAXFAIL_LIFT: &str = "--maxfail=0";
+pub(crate) const MAXFAIL_LIFT: &str = "--maxfail=0";
 
 /// A temp directory removed (with its contents) on drop.
-pub(super) struct TempDir(PathBuf);
+pub(crate) struct TempDir(PathBuf);
 
 impl TempDir {
-    pub(super) fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -115,7 +115,7 @@ impl Drop for TempDir {
 /// A private scratch directory, removed when dropped. bisect keeps the
 /// sessions' cache (`cache/`) and, when needed, the stand-in config there;
 /// the parallel classifier uses it for the stand-in config only.
-pub(super) fn workdir() -> Result<TempDir> {
+pub(crate) fn workdir() -> Result<TempDir> {
     let dir = crate::scratch::dir().join(format!("bisect-{}", run_session_seq()));
     std::fs::create_dir_all(&dir)?;
     Ok(TempDir(dir))
@@ -126,7 +126,7 @@ pub(super) fn workdir() -> Result<TempDir> {
 /// up a nested one. The stand-in gets a directory of its own, so nothing
 /// unrelated sits beside a config pytest loads (the conftest cutoff is pinned
 /// separately, see [`child_pins`]).
-pub(super) fn pinned_inifile(inifile: Option<&str>, work: &Path) -> Result<PathBuf> {
+pub(crate) fn pinned_inifile(inifile: Option<&str>, work: &Path) -> Result<PathBuf> {
     if let Some(ini) = inifile {
         return Ok(PathBuf::from(ini));
     }
@@ -194,7 +194,7 @@ fn argsfile_body(rootdir: &Path, sel: &[String]) -> String {
 /// Run exactly `sel` (rootdir-relative nodeids) at `-n 0`. The selection rides
 /// a pytest `@argsfile`, not argv: a victim late in a large suite has a prefix
 /// of thousands of ids, past the OS argv limit.
-pub(super) fn run_selection(
+pub(crate) fn run_selection(
     python: &Path,
     rootdir: &Path,
     pytest_args: &[String],

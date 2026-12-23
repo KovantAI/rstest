@@ -18,11 +18,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+      - uses: ./.github/actions/dev-setup
         with:
-          components: rustfmt, clippy
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+          rust-components: rustfmt, clippy
 
       # Debug clippy for fast feedback (release build lives in the gate job).
       # Same invocation as the pre-commit hook, so local == CI.
@@ -38,13 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
+      - uses: ./.github/actions/dev-setup
 
       # Gate on the SHAPE of the decode curve, not absolute ns (hardware- and
       # load-dependent on shared runners). The bench decodes collection_done for
@@ -112,25 +104,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.12.7"
-
       # The end-to-end Rust tests (interrupt, replay, audit, bisect,
       # migrate_check, xdist_removal) need pytest and msgpack in this
       # interpreter. The dev group carries them, installed from uv.lock.
-      - name: install python test deps
-        run: |
-          uv export --frozen --only-group dev --no-emit-project -o "${{ runner.temp }}/dev-requirements.txt"
-          python -m pip install -q --require-hashes -r "${{ runner.temp }}/dev-requirements.txt"
+      - uses: ./.github/actions/dev-setup
+        with:
+          dev-deps: "true"
 
       # RSTEST_TEST_REQUIRE=1 makes those tests fail instead of skipping when
       # the interpreter lacks their deps. Not on Windows: those tests drive
@@ -151,27 +130,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # gate.py's `personas` shard runs the Gherkin persona specs
+      # (e2e/personas) under pytest-bdd; the dev group carries it.
+      - uses: ./.github/actions/dev-setup
         with:
-          python-version: "3.13"
+          dev-deps: "true"
 
       - name: build
         run: cargo build --release
-
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.12.7"
-
-      # gate.py's `personas` shard runs the Gherkin persona specs
-      # (e2e/personas) under pytest-bdd; the dev group carries it.
-      - name: install python test deps
-        run: |
-          uv export --frozen --only-group dev --no-emit-project -o "${{ runner.temp }}/dev-requirements.txt"
-          python -m pip install -q --require-hashes -r "${{ runner.temp }}/dev-requirements.txt"
 
       - name: test gate
         run: python e2e/gate.py --shard ${{ matrix.shard }}
@@ -190,7 +156,9 @@ jobs:
         run: uv lock --check
 
       - name: workflow dependencies pinned
-        run: python3 .github/scripts/check_workflow_pins.py
+        run: |
+          python3 .github/scripts/check_workflow_pins.py
+          uvx --python 3.13 pytest@9.2.0 .github/scripts/test_check_workflow_pins.py
 
       - name: ruff check
         run: uvx ruff@0.16.5 check python/rstest_worker python/tests
@@ -228,40 +196,29 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
-        # The full gate on every interpreter, split over two runners.
-        shard: [a, "b,personas"]
+        # The full gate on every interpreter, split over two runners
+        # balanced by duration (see SHARD_OF_MODULE in gate.py).
+        shard: ["a,personas", b]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       # The interpreter the whole compat check runs under. gate.py builds its own
       # venv from sys.executable (find_python), and pytest below runs directly,
       # so this version is what actually exercises the worker end to end.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # gate.py's `personas` section runs the Gherkin persona specs
+      # (e2e/personas) under pytest-bdd in this interpreter; the dev group
+      # carries pytest + pytest-bdd, installed from uv.lock.
+      - uses: ./.github/actions/dev-setup
         with:
           python-version: ${{ matrix.python-version }}
+          dev-deps: "true"
 
       - name: build
         run: cargo build --release
 
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.12.7"
-
       # e2e gate: drives the built binary, which spawns the worker under this
       # python. The real cross-version compatibility signal.
-      # gate.py's `personas` section runs the Gherkin persona specs
-      # (e2e/personas) under pytest-bdd in this interpreter; the dev group
-      # carries pytest + pytest-bdd, installed from uv.lock.
-      - name: install persona spec deps
-        run: |
-          uv export --frozen --only-group dev --no-emit-project -o "${{ runner.temp }}/dev-requirements.txt"
-          python -m pip install -q --require-hashes -r "${{ runner.temp }}/dev-requirements.txt"
-
       - name: test gate
         run: python e2e/gate.py --binary target/release/rstest --shard ${{ matrix.shard }}
 
@@ -269,10 +226,10 @@ jobs:
       # conditional deps, so a runtime dep missing from pyproject.toml (e.g.
       # exceptiongroup/tomli below 3.11) passes there. Install the package
       # alone into a clean venv and run a real test through the vendored core.
-  # Its runtime deps come hash-pinned from uv.lock (the wheel goes in
-  # --no-deps); `pip check` confirms they satisfy what the wheel declares.
+      # Its runtime deps come hash-pinned from uv.lock (the wheel goes in
+      # --no-deps); `pip check` confirms they satisfy what the wheel declares.
       - name: declared deps suffice
-        if: matrix.shard == 'a'
+        if: matrix.shard == 'a,personas'
         shell: bash
         run: |
           python -m venv /tmp/bare
@@ -292,7 +249,7 @@ jobs:
       # Worker unit tests under the matrix interpreter (pure-python helpers).
       # msgpack/coverage/pytest come from the dev group installed above.
       - name: worker unit tests
-        if: matrix.shard == 'a'
+        if: matrix.shard == 'a,personas'
         run: python -m pytest python/tests
 
   # Service-backed plugin gates: the plugins that need an external resource
@@ -309,13 +266,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
+      - uses: ./.github/actions/dev-setup
 
       # postgres binaries (initdb/pg_ctl) for pytest-postgresql's postgresql_proc;
       # ubuntu ships them under /usr/lib/postgresql/<ver>/bin — put that on PATH.
@@ -349,11 +300,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
+      - uses: ./.github/actions/dev-setup
       - name: build wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
@@ -400,32 +347,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-        with:
-          components: llvm-tools-preview
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
-        with:
-          tool: cargo-llvm-cov@0.9.1
-
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.12.7"
-
       # The serve.rs live-worker tests need a python that can host the worker
       # (pytest for the probe, msgpack for the worker's protocol). Without it
       # they skip, leaving the warm-worker branches uncovered. The dev group
       # also carries pytest-bdd for gate.py's `personas` section below.
-      - name: install worker + persona spec deps
-        run: |
-          uv export --frozen --only-group dev --no-emit-project -o "${{ runner.temp }}/dev-requirements.txt"
-          python -m pip install -q --require-hashes -r "${{ runner.temp }}/dev-requirements.txt"
+      - uses: ./.github/actions/dev-setup
+        with:
+          rust-components: llvm-tools-preview
+          dev-deps: "true"
+
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-llvm-cov@0.9.1
 
       # Unit and e2e coverage upload under distinct flags. `show-env` exports
       # the RUSTFLAGS / LLVM_PROFILE_FILE the build and binary inherit, so

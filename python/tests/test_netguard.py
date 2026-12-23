@@ -146,7 +146,8 @@ class FakeConn:
 
 def _plugin(net):
     p = StreamPlugin(FakeConn())
-    p._net = net
+    p._net = net  # as pytest_configure would set it
+    p._decide_lean()
     return p
 
 

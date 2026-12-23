@@ -10,6 +10,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 
 use super::{PostRun, RunConfig, RunPath};
+use crate::incremental::{self, coverage_skip};
 use crate::proto;
 use crate::reporting::absorbed::{self, AbsorbedWait};
 use crate::reporting::ci::{
@@ -18,11 +19,11 @@ use crate::reporting::ci::{
 use crate::reporting::sink::Sink;
 use crate::reporting::{color, flakes, history, html, junit, progress, report, status};
 use crate::scheduling::{durations, pool, regress, scope_costs, selection, walls, worker};
-use crate::{cache, coverage_skip, doctor, incremental, remote, select};
+use crate::{cache, doctor, remote, select};
 
 /// Assemble the report-json run metadata; `duration_seconds`/`argv` are the same
 /// for every run path, only exit status / start epoch / worker count vary.
-pub(super) fn build_run_meta(
+pub(crate) fn build_run_meta(
     start: Instant,
     exitstatus: i32,
     started_at_epoch: u64,
@@ -539,9 +540,9 @@ pub(super) fn run_post_gates(
         warn_cov_only_in_addopts(
             sink.err(),
             has_cov,
-            crate::coverage_skip::coverage_requested(&crate::cov_scope::effective_pytest_args(
-                scope, args,
-            )),
+            crate::incremental::coverage_skip::coverage_requested(
+                &crate::incremental::cov_scope::effective_pytest_args(scope, args),
+            ),
             cfg.path.is_pool(),
         );
     }
@@ -1272,8 +1273,8 @@ fn push_run(
     // A dirty tree's green proves nothing about HEAD (as `after_run`).
     let dirty = history_commit.is_some_and(|c| c.ends_with("-dirty"));
     let green = (exitstatus == 0 && !dirty && whole_suite(cfg, post, run, args)).then(|| {
-        crate::since_green::GreenPart {
-            snapshot: crate::since_green::capture(
+        crate::incremental::since_green::GreenPart {
+            snapshot: crate::incremental::since_green::capture(
                 scope,
                 python,
                 head.as_deref(),
@@ -1435,7 +1436,7 @@ fn whole_suite(cfg: &RunConfig, post: &PostRun, run: &report::Run, args: &[Strin
         && cfg.budget.is_none()
         && !cfg.watch
         && run.cached_nodeids().is_empty()
-        && !crate::since_green::run_narrows_suite(args, &cfg.scope)
+        && !crate::incremental::since_green::run_narrows_suite(args, &cfg.scope)
 }
 
 /// What changed since green: a green run records its environment, a red
@@ -1466,8 +1467,14 @@ fn record_green_env(
     } = *post;
     let full_suite = shard.is_none() && whole_suite(cfg, post, run, args);
     let dirty = history_commit.is_some_and(|c| c.ends_with("-dirty"));
-    let now = crate::since_green::capture(scope, python, head.as_deref(), dirty, started_epoch);
-    crate::since_green::after_run(sink, exitstatus, full_suite, &now);
+    let now = crate::incremental::since_green::capture(
+        scope,
+        python,
+        head.as_deref(),
+        dirty,
+        started_epoch,
+    );
+    crate::incremental::since_green::after_run(sink, exitstatus, full_suite, &now);
 }
 
 pub(super) fn finalize_output(

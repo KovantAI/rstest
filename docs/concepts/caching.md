@@ -4,6 +4,10 @@ rstest keeps two caches in your project, its own `.rstest_cache/` and pytest's `
 
 ## `.rstest_cache/` (rstest's own)
 
+Each JSON file below carries a `schema` field, the version of its format. A
+file of another version, or one written by an older rstest without the field,
+is ignored and rebuilt by the next run, as if it were missing.
+
 - `durations.json`: per-test call durations, merged over runs (a filtered
   run updates only the tests it ran), and the setup time of each test's own
   function-scoped fixtures (0 under 1ms). Scheduling adds the two;
@@ -111,10 +115,14 @@ rstest keeps two caches in your project, its own `.rstest_cache/` and pytest's `
   union into a full index (see [Shared cache backend](#shared-cache-backend)).
   Paths in it are relative to the rootdir, so a run from a subdirectory writes
   the same keys as a run from the root.
-- `last_green.json`: the commit of the last fully green run on a clean
-  working tree, stamped with an environment fingerprint (interpreter, dependency manifests and installed distributions). Read by
-  [`--since-green`](../reference/cli.md#-since-green); an environment change
-  busts it, so the next run selects everything. Safe to delete.
+- `since_green_baseline.json`: the commit
+  [`--since-green`](../reference/cli.md#-since-green) diffs against. A green
+  `--since-green` run on a clean working tree moves it forward. It is stamped
+  with an environment fingerprint (interpreter, dependency manifests and
+  installed distributions); an environment change busts it, so the next run
+  selects everything. Never pushed or pulled through a shared cache. Not the
+  same as `green_env.json`, the environment of the last whole-suite green run,
+  which `rstest since-green` reads. Safe to delete.
 - `incremental_outcomes.json`: per-test outcomes, source lines and coverage
   hashes from the last [`--incremental`](../reference/cli.md#-incremental)
   run, so an unchanged green test can be skipped. Also read by
@@ -216,6 +224,32 @@ effect over the next full run: a test's results are trimmed to the new cap
 when it runs again, so tests left out of the run keep theirs. Results older
 than `RSTEST_FLAKE_RETENTION_DAYS` (default 90) are dropped whatever the
 cap.
+
+### Flake counts and run history { #flake-counts-and-run-history }
+
+`flakes.json` and `history.msgpack` both describe flaky tests, over
+different windows, so they can disagree:
+
+- `flakes.json` keeps one counter per test, for every test that flaked or
+  failed within `RSTEST_FLAKE_RETENTION_DAYS` (default 90 days), however
+  many runs ago. It is small and cheap to read at the start of every run.
+- `history.msgpack` keeps each test's last `RSTEST_HISTORY_RUNS` runs
+  (default 50), also cut at `RSTEST_FLAKE_RETENTION_DAYS`. It holds the order
+  of outcomes and their commits, which flip detection needs, but on a busy
+  suite 50 runs can be a day of CI.
+
+A test that flaked twice two months ago therefore still counts in
+`flakes.json` but has no flips left in the history. Neither is wrong: the
+counter answers "has this test ever been flaky lately", the history answers
+"is it flipping now".
+
+| Reads `flakes.json` | Reads `history.msgpack` |
+|---|---|
+| `--reruns-only-known-flaky` | `--auto-quarantine` |
+| `--order fail-fast` and `--budget` (flaky tests rank first) | `--order fail-fast` (tests that fail together) |
+| the end-of-run flaky and quarantined summary | `rstest flaky` (also through `rstest mcp`) |
+| `rstest explain` (flake counts) | `rstest explain` (outcome strip, commits) |
+| | `rstest report` (and `--cost`), the doctor |
 
 ## Shared cache backend
 
@@ -331,8 +365,8 @@ or corrupted segment can:
   failures non-fatal and `rstest flaky` ranks the wrong tests;
 - skew durations or the history's per-run times, which unbalances shards and
   shifts the `--durations-regress` median, so it passes or fails wrongly;
-- publish a fake green snapshot, so `--since-green` diffs against a commit
-  that never passed.
+- publish a fake green snapshot, so the red-run diff and `rstest since-green`
+  compare against a commit that never passed.
 
 Recommended setup:
 

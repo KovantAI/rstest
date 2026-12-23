@@ -728,10 +728,32 @@ fn render_survives_non_ascii_commit() {
 fn median_and_p95() {
     assert_eq!(median(&[]), None);
     assert_eq!(median(&[1.0, 2.0, 4.0, 8.0]), Some(3.0));
+    assert_eq!(median(&[1.0, 2.0, 4.0]), Some(2.0));
     assert_eq!(p95(&[]), None);
     assert_eq!(p95(&[5.0]), Some(5.0));
     let v: Vec<f64> = (1..=20).map(f64::from).collect();
     assert_eq!(p95(&v), Some(19.0));
+}
+
+#[test]
+fn per_setup_median_divides_by_count_then_takes_the_middle() {
+    let ft = |setup: f32, count: u32| FixtureTiming {
+        id: "f".into(),
+        scope: "function".into(),
+        count,
+        setup,
+        teardown: 0.0,
+    };
+    let pick: fn(&FixtureTiming) -> f32 = |f| f.setup;
+    assert_eq!(per_setup_median::<()>(&[], pick), None);
+    // count 0 counts as 1; odd count takes the middle.
+    let (a, b, c) = (ft(1.0, 0), ft(4.0, 2), ft(9.0, 3));
+    assert_eq!(
+        per_setup_median(&[((), &a), ((), &b), ((), &c)], pick),
+        Some(2.0)
+    );
+    // even count averages the two middles.
+    assert_eq!(per_setup_median(&[((), &a), ((), &c)], pick), Some(2.0));
 }
 
 #[test]

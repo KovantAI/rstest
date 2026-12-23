@@ -17,6 +17,14 @@
 //! (no discoverable site-packages), or a same-version in-place reinstall, remains
 //! the residual gap: bust the baseline (delete the cache file, or do one explicit
 //! `--changed`/full run).
+//!
+//! Submodules: [`coverage_skip`] (the coverage-skip index and its baseline),
+//! [`cov_scope`] (the `--cov` scope of a run) and [`since_green`] (the
+//! `green_env.json` snapshot behind `rstest since-green`).
+
+pub(crate) mod cov_scope;
+pub(crate) mod coverage_skip;
+pub(crate) mod since_green;
 
 use std::path::{Path, PathBuf};
 
@@ -26,7 +34,7 @@ use sha2::{Digest, Sha256};
 use crate::cache;
 
 /// Filename of the last-green baseline within the cache dir.
-pub const FILE: &str = "last_green.json";
+pub const FILE: &str = "since_green_baseline.json";
 
 const SCHEMA: u32 = 2;
 

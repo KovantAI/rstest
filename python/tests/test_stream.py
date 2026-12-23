@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from rstest_worker._internal import stream
+from rstest_worker._internal import fixtureprofile, stream, xdistnode
 from rstest_worker._internal.plugincompat import PROVISIONED_KEYS
 from rstest_worker._internal.stream import StreamPlugin
 
@@ -345,7 +345,7 @@ def test_identity_fixtures_win_over_xdist_in_real_session(tmp_path, monkeypatch)
 
 
 def test_call_configure_node_invokes_once_and_marks(monkeypatch):
-    monkeypatch.setattr(stream, "_is_dist_internal", lambda pl: False)
+    monkeypatch.setattr(xdistnode, "_is_dist_internal", lambda pl: False)
     p = _plugin()
     p._xdist_node = SimpleNamespace()  # truthy shim
     seen: list[Any] = []
@@ -366,14 +366,14 @@ def test_call_configure_node_skips_without_shim():
 
 
 def test_call_configure_node_skips_plugin_without_hook(monkeypatch):
-    monkeypatch.setattr(stream, "_is_dist_internal", lambda pl: False)
+    monkeypatch.setattr(xdistnode, "_is_dist_internal", lambda pl: False)
     p = _plugin()
     p._xdist_node = SimpleNamespace()
     p._call_configure_node(SimpleNamespace())  # no pytest_configure_node attr
 
 
 def test_call_configure_node_lenient_swallows_error(monkeypatch):
-    monkeypatch.setattr(stream, "_is_dist_internal", lambda pl: False)
+    monkeypatch.setattr(xdistnode, "_is_dist_internal", lambda pl: False)
     p = _plugin()
     p._xdist_node = SimpleNamespace()
 
@@ -392,7 +392,7 @@ def test_call_configure_node_lenient_may_add_but_not_clobber_workerinput(monkeyp
     # one rstest broadcast when called at registration time; that write must
     # be undone and the hook retried at sessionstart. New keys (sqlalchemy's
     # follower_ident) are kept.
-    monkeypatch.setattr(stream, "_is_dist_internal", lambda pl: False)
+    monkeypatch.setattr(xdistnode, "_is_dist_internal", lambda pl: False)
     p = _plugin()
     p._xdist_node = SimpleNamespace(workerinput={"randomly_seed": 1234})
 
@@ -411,7 +411,7 @@ def test_call_configure_node_lenient_may_add_but_not_clobber_workerinput(monkeyp
 
 
 def test_call_configure_node_lenient_marks_hook_that_only_adds(monkeypatch):
-    monkeypatch.setattr(stream, "_is_dist_internal", lambda pl: False)
+    monkeypatch.setattr(xdistnode, "_is_dist_internal", lambda pl: False)
     p = _plugin()
     p._xdist_node = SimpleNamespace(workerinput={"workerid": "gw0"})
     plugin = SimpleNamespace(
@@ -442,7 +442,7 @@ def test_call_node_hooks_noop_without_shim():
 
 
 def test_call_node_hooks_invokes_local_hook(monkeypatch):
-    monkeypatch.setattr(stream, "_is_dist_internal", lambda pl: False)
+    monkeypatch.setattr(xdistnode, "_is_dist_internal", lambda pl: False)
     p = _plugin()
     p._xdist_node = SimpleNamespace(workerid="gw0")
     seen: list[Any] = []
@@ -453,7 +453,7 @@ def test_call_node_hooks_invokes_local_hook(monkeypatch):
 
 
 def test_run_foreign_node_down_calls_testnodedown(monkeypatch):
-    monkeypatch.setattr(stream, "_is_dist_internal", lambda pl: False)
+    monkeypatch.setattr(xdistnode, "_is_dist_internal", lambda pl: False)
     p = _plugin()
     seen: list[Any] = []
     plugin = SimpleNamespace(
@@ -465,7 +465,7 @@ def test_run_foreign_node_down_calls_testnodedown(monkeypatch):
 
 
 def test_run_foreign_node_down_swallows_hook_error(monkeypatch):
-    monkeypatch.setattr(stream, "_is_dist_internal", lambda pl: False)
+    monkeypatch.setattr(xdistnode, "_is_dist_internal", lambda pl: False)
     p = _plugin()
 
     def boom(node, error=None):
@@ -478,7 +478,7 @@ def test_run_foreign_node_down_swallows_hook_error(monkeypatch):
 
 
 def test_run_foreign_node_down_skips_dist_internal(monkeypatch):
-    monkeypatch.setattr(stream, "_is_dist_internal", lambda pl: True)
+    monkeypatch.setattr(xdistnode, "_is_dist_internal", lambda pl: True)
     p = _plugin()
     plugin = SimpleNamespace(pytest_testnodedown=lambda node, error=None: pytest.fail("called"))
     config = SimpleNamespace(pluginmanager=SimpleNamespace(get_plugins=lambda: [plugin]))
@@ -667,7 +667,7 @@ def test_sessionfinish_drops_unfinished_fingerprint(monkeypatch):
     monkeypatch.setenv("RSTEST_DOCTOR", "1")
     p = _plugin()
     # A setup interrupted before fingerprinting leaves the _UNSET sentinel.
-    p._fixtures[("cfg", "function")] = [1, 0.1, True, stream._UNSET]
+    p._fixtures[("cfg", "function")] = [1, 0.1, True, fixtureprofile._UNSET]
     p.pytest_sessionfinish(session=SimpleNamespace(config=SimpleNamespace()), exitstatus=0)
     (stat,) = next(pl for k, pl in p._conn.sent if k == "doctor_fixtures")["fixtures"]
     assert stat["constant"] is False and stat["fingerprint"] is None
@@ -713,13 +713,13 @@ def test_sessionfinish_quiet_when_nothing_to_report():
     ["prod", b"k", 7, 1.5, True, 2j, ("a", 1, None), frozenset({1, 2}), ((1,), frozenset())],
 )
 def test_fixture_fingerprint_accepts_immutable_builtins(value):
-    fp = stream._fixture_fingerprint(value)
+    fp = fixtureprofile._fixture_fingerprint(value)
     assert fp is not None
-    assert fp == stream._fixture_fingerprint(value)
+    assert fp == fixtureprofile._fixture_fingerprint(value)
 
 
 def test_fixture_fingerprint_distinguishes_values_and_types():
-    fp = stream._fixture_fingerprint
+    fp = fixtureprofile._fixture_fingerprint
     assert fp(("a", 1)) != fp(("a", 2))
     # Equal-comparing values of different types are different values.
     assert len({fp(1), fp(1.0), fp(True)}) == 3
@@ -728,7 +728,7 @@ def test_fixture_fingerprint_distinguishes_values_and_types():
 def test_fixture_fingerprint_frozenset_ignores_iteration_order():
     a = frozenset(["x", "y", "z"])
     b = frozenset(["z", "y", "x"])
-    assert stream._fixture_fingerprint(a) == stream._fixture_fingerprint(b)
+    assert fixtureprofile._fixture_fingerprint(a) == fixtureprofile._fixture_fingerprint(b)
 
 
 class _Settings:
@@ -756,7 +756,7 @@ class _Str(str):
     ],
 )
 def test_fixture_fingerprint_rejects_everything_else(value):
-    assert stream._fixture_fingerprint(value) is None
+    assert fixtureprofile._fixture_fingerprint(value) is None
 
 
 def test_fixture_fingerprint_never_calls_user_repr():
@@ -766,16 +766,16 @@ def test_fixture_fingerprint_never_calls_user_repr():
 
     from unittest import mock
 
-    assert stream._fixture_fingerprint(Loud()) is None
-    assert stream._fixture_fingerprint(("a", Loud())) is None
-    assert stream._fixture_fingerprint(mock.MagicMock()) is None
+    assert fixtureprofile._fixture_fingerprint(Loud()) is None
+    assert fixtureprofile._fixture_fingerprint(("a", Loud())) is None
+    assert fixtureprofile._fixture_fingerprint(mock.MagicMock()) is None
 
 
 def test_fixture_fingerprint_caps_walked_items(monkeypatch):
-    monkeypatch.setattr(stream, "_FP_MAX_ITEMS", 3)
-    assert stream._fixture_fingerprint((1, 2, 3)) is not None
-    assert stream._fixture_fingerprint((1, 2, 3, 4)) is None
-    assert stream._fixture_fingerprint(((1, 2), (3, 4))) is None  # nested items count
+    monkeypatch.setattr(fixtureprofile, "_FP_MAX_ITEMS", 3)
+    assert fixtureprofile._fixture_fingerprint((1, 2, 3)) is not None
+    assert fixtureprofile._fixture_fingerprint((1, 2, 3, 4)) is None
+    assert fixtureprofile._fixture_fingerprint(((1, 2), (3, 4))) is None  # nested items count
 
 
 def test_fixture_fingerprint_rejects_int_past_str_digit_limit():
@@ -783,15 +783,15 @@ def test_fixture_fingerprint_rejects_int_past_str_digit_limit():
     if not getattr(sys, "get_int_max_str_digits", lambda: 0)():
         pytest.skip("no int str-digit limit (pre-3.11, or disabled)")
     huge = 10 ** (sys.get_int_max_str_digits() + 1)
-    assert stream._fixture_fingerprint(huge) is None
-    assert stream._fixture_fingerprint((1, huge)) is None
+    assert fixtureprofile._fixture_fingerprint(huge) is None
+    assert fixtureprofile._fixture_fingerprint((1, huge)) is None
 
 
 def test_fixture_fingerprint_survives_deep_nesting():
     v: tuple = ()
     for _ in range(5000):
         v = (v,)
-    assert stream._fixture_fingerprint(v) is None
+    assert fixtureprofile._fixture_fingerprint(v) is None
 
 
 # ── pytest_fixture_setup: doctor timing wrapper ────────────────────────────
@@ -1236,7 +1236,7 @@ def test_init_xdist_node_configures_each_plugin(monkeypatch):
 
 
 def test_call_node_hooks_skips_dist_internal(monkeypatch):
-    monkeypatch.setattr(stream, "_is_dist_internal", lambda pl: True)
+    monkeypatch.setattr(xdistnode, "_is_dist_internal", lambda pl: True)
     p = _plugin()
     p._xdist_node = SimpleNamespace(workerid="gw0")
     plugin = SimpleNamespace(pytest_testnodeready=lambda node: pytest.fail("called"))
@@ -1677,8 +1677,8 @@ def test_spy_dynamic_fetches_skips_a_request_it_cannot_shadow():
         def getfixturevalue(self, name):
             return name
 
-    assert stream._spy_dynamic_fetches(Frozen(), [False]) is False
-    assert stream._spy_dynamic_fetches(SimpleNamespace(), [False]) is False
+    assert fixtureprofile._spy_dynamic_fetches(Frozen(), [False]) is False
+    assert fixtureprofile._spy_dynamic_fetches(SimpleNamespace(), [False]) is False
 
 
 def _drive_fixture_setup(p, fd, request):
@@ -1874,7 +1874,7 @@ def test_doctor_bookkeeping_stays_out_of_fixture_times(tmp_path, monkeypatch):
         time.sleep(0.2)
         return "fp"
 
-    monkeypatch.setattr(stream, "_fixture_fingerprint", slow_fingerprint)
+    monkeypatch.setattr(fixtureprofile, "_fixture_fingerprint", slow_fingerprint)
     (tmp_path / "test_cfg.py").write_text(
         "import pytest\n@pytest.fixture\ndef cfg():\n    return 1\ndef test_a(cfg):\n    pass\n"
     )
@@ -2128,3 +2128,67 @@ def test_per_test_hooks_stay_for_a_timeout_marker_a_global_timeout_or_lazy(monke
     session, gone = _session_with([SimpleNamespace(keywords={})])
     p._per_test.pytest_collection_finish(session)
     assert gone == []
+
+
+def test_network_recorder_alone_turns_lean_reports_off(tmp_path, monkeypatch):
+    # The recorder starts at configure, after the lean / full decision made at
+    # construction; configure must decide again or a passed teardown goes out
+    # lean and drops its destinations.
+    plugin, reports, _ = _real_session(tmp_path, monkeypatch, env={"RSTEST_NETWORK": "record"})
+    assert plugin._leaks is None and plugin._net is not None
+    assert reports[("test_reaches_out", "teardown")]["network"] == ["198.51.100.7:9"]
+
+
+# ── hook layout: the R25 mixin split must not move a hook ──────────────────
+
+# StreamPlugin's hookimpls in pluggy's order: (hook, method, flags), F tryfirst,
+# L trylast, W wrapper. Taken before the split into XdistNodeMixin /
+# FixtureProfileMixin; a hook that moves, changes flags or reorders fails here.
+STREAM_HOOKIMPLS = [
+    ("pytest_cmdline_main", "pytest_cmdline_main", "W"),
+    ("pytest_collectreport", "pytest_collectreport", ""),
+    ("pytest_configure", "pytest_configure", "F"),
+    ("pytest_deselected", "pytest_deselected", ""),
+    ("pytest_fixture_post_finalizer", "pytest_fixture_post_finalizer", ""),
+    ("pytest_fixture_setup", "pytest_fixture_setup", "W"),
+    ("pytest_internalerror", "pytest_internalerror", ""),
+    ("pytest_load_initial_conftests", "pytest_load_initial_conftests", "W"),
+    ("pytest_plugin_registered", "pytest_plugin_registered", ""),
+    ("pytest_runtest_logreport", "pytest_runtest_logreport", ""),
+    ("pytest_runtest_makereport", "pytest_runtest_makereport", "W"),
+    ("pytest_sessionfinish", "pytest_sessionfinish", ""),
+    ("pytest_sessionfinish", "pytest_sessionfinish_stdout", "FW"),
+    ("pytest_sessionstart", "pytest_sessionstart_identity_fixtures", "L"),
+    ("pytest_sessionstart", "pytest_sessionstart", ""),
+    ("pytest_warning_recorded", "pytest_warning_recorded", ""),
+]
+
+
+def _hookimpls(plugin) -> list[tuple[str, str, str]]:
+    from _pytest.config import PytestPluginManager
+
+    pm = PytestPluginManager()
+    pm.register(plugin, "rstest-stream")
+    out = []
+    for name in sorted(n for n in dir(pm.hook) if n.startswith("pytest_")):
+        for impl in getattr(pm.hook, name).get_hookimpls():
+            if impl.plugin is plugin:
+                flags = "F" * impl.tryfirst + "L" * impl.trylast + "W" * impl.wrapper
+                out.append((name, impl.function.__name__, flags))
+    return out
+
+
+def test_stream_plugin_hookimpls_keep_their_order_and_flags():
+    assert _hookimpls(_plugin()) == STREAM_HOOKIMPLS
+
+
+def test_stream_plugin_mixins_define_disjoint_hooks_and_fixtures():
+    # Two bases defining one hook name would silently shadow one of them.
+    seen: dict[str, str] = {}
+    for cls in StreamPlugin.__mro__[:-1]:
+        for name, attr in vars(cls).items():
+            is_fixture = hasattr(attr, "_get_wrapped_function")
+            if name.startswith("pytest_") or is_fixture:
+                assert name not in seen, f"{name} in both {seen[name]} and {cls.__name__}"
+                seen[name] = cls.__name__
+    assert seen["worker_id"] == seen["testrun_uid"] == "XdistNodeMixin"

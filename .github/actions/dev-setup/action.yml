@@ -1,0 +1,43 @@
+name: dev setup
+description: >-
+  Toolchain for rstest's own CI jobs: stable Rust with a build cache, Python,
+  uv, and optionally the dev dependency group from uv.lock. Run after
+  actions/checkout. Internal to this repo; the published action is
+  .github/actions/rstest.
+
+inputs:
+  python-version:
+    description: Python to install.
+    default: "3.13"
+  rust-components:
+    description: Extra rustup components, comma-separated.
+    default: ""
+  dev-deps:
+    description: >-
+      "true" installs uv.lock's dev group (pytest, msgpack, pytest-bdd, ...)
+      into that Python, hash-pinned.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+      with:
+        components: ${{ inputs.rust-components }}
+
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: "0.12.7"
+
+    - name: install python dev deps
+      if: inputs.dev-deps == 'true'
+      shell: bash
+      run: |
+        uv export --frozen --only-group dev --no-emit-project -o "${{ runner.temp }}/dev-requirements.txt"
+        python -m pip install -q --require-hashes -r "${{ runner.temp }}/dev-requirements.txt"

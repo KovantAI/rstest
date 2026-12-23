@@ -7,6 +7,8 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
+use crate::proto;
+
 pub(crate) struct Reruns<'a, K> {
     /// The global `--reruns` budget.
     default: u32,
@@ -15,10 +17,10 @@ pub(crate) struct Reruns<'a, K> {
     /// `@pytest.mark.flaky(reruns=N)` budgets, from the collection payload.
     pub(crate) marked: HashMap<K, u32>,
     /// Retries used so far, per item.
-    pub(crate) used: HashMap<K, u32>,
+    used: HashMap<K, u32>,
 }
 
-impl<'a, K: Hash + Eq> Reruns<'a, K> {
+impl<'a, K: Hash + Eq + Clone> Reruns<'a, K> {
     pub(crate) fn new(
         default: u32,
         only_rerun: &'a [regex::Regex],
@@ -49,4 +51,42 @@ impl<'a, K: Hash + Eq> Reruns<'a, K> {
             self.marked.contains_key(key) || nodeid.is_some_and(|id| set.contains(id))
         })
     }
+
+    /// Retries spent on the item so far.
+    pub(crate) fn used(&self, key: &K) -> u32 {
+        self.used.get(key).copied().unwrap_or(0)
+    }
+
+    /// Whether a finished attempt runs again: it failed, has budget left, and
+    /// the `--only-rerun` and known-flaky gates allow. A retry spends one.
+    /// `nodeid` as in [`Self::known_flaky_ok`].
+    pub(crate) fn retry_attempt(
+        &mut self,
+        key: &K,
+        nodeid: Option<&str>,
+        attempt: &[proto::Report],
+        failed: bool,
+    ) -> bool {
+        failed
+            && crate::scheduling::orchestrator::rerun_allowed(self.only_rerun, attempt)
+            && self.spend(key, nodeid)
+    }
+
+    /// Whether a crashed item runs again: budget left and the known-flaky gate
+    /// allows (no `--only-rerun` check, there is no report to match). The
+    /// caller also gates on the restart budget (segfault-loop guard).
+    pub(crate) fn retry_crash(&mut self, key: &K, nodeid: Option<&str>) -> bool {
+        self.spend(key, nodeid)
+    }
+
+    fn spend(&mut self, key: &K, nodeid: Option<&str>) -> bool {
+        let ok = self.used(key) < self.budget(key) && self.known_flaky_ok(key, nodeid);
+        if ok {
+            *self.used.entry(key.clone()).or_insert(0) += 1;
+        }
+        ok
+    }
 }
+
+#[cfg(test)]
+mod tests;

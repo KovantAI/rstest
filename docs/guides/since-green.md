@@ -17,7 +17,7 @@ Both keep their state in [`.rstest_cache`](../concepts/caching.md).
 
 | | `--changed` | `--since-green` | `--incremental` |
 |---|---|---|---|
-| Compares against | `HEAD`, a `REV`, or the PR base | the last green commit (`last_green.json`) | each test's last green outcome (`incremental_outcomes.json`) |
+| Compares against | `HEAD`, a `REV`, or the PR base | the last green commit (`since_green_baseline.json`) | each test's last green outcome (`incremental_outcomes.json`) |
 | Needs | a git checkout | a git checkout with committed work | a warm coverage index, `-n 2` or more, `--dist load` |
 | Granularity | test files ([import graph](changed.md#import-graph-default-no-setup)), or tests when the [coverage index](changed.md#coverage-index-tighter-when-warm) is warm | same as `--changed` | individual tests |
 | Not-selected tests | absent from the run | absent from the run | reported as cached passes |
@@ -131,10 +131,10 @@ narrowed run drops every other test's entries.
 - **Git and a commit.** Outside a git checkout or on an unborn branch there is
   nothing to record: every run is a full run, with the "no prior green run"
   note each time.
-- **The baseline commit in the clone.** If `last_green.json` names a commit
+- **The baseline commit in the clone.** If `since_green_baseline.json` names a commit
   the checkout lacks (a shallow CI clone), the diff fails with
   `fatal: bad object <sha>` and rstest exits 1. Fetch full history or delete
-  `.rstest_cache/last_green.json`.
+  `.rstest_cache/since_green_baseline.json`.
 
 [`--changed-strict`](../reference/cli.md#-changed-strict) composes: an empty
 selection exits 5 instead of 0.
@@ -222,7 +222,7 @@ if you'd rather not commit to advance anything.
   action's default `actions/cache` backend do. The `--cache-remote`
   [shared cache backend](ci-shared-cache.md) merges durations, flakes, the run
   history, the coverage index and the green snapshot (`green_env.json`); it
-  does not carry `last_green.json` or `incremental_outcomes.json`. If you cache individual files, include them
+  does not carry `since_green_baseline.json` or `incremental_outcomes.json`. If you cache individual files, include them
   ([Rules for every CI cache](ci-shared-cache.md#ci-cache-rules)).
 - For `--since-green`, check out with full history (`fetch-depth: 0`) so the
   recorded commit exists, and keep report files out of the tree (see above).
@@ -296,7 +296,7 @@ last green run on the default branch is there when a later run goes red.
   forwarded to every project. See [Monorepo mode](../concepts/monorepo.md).
 - **Replay.** [`rstest replay`](replay.md) turns both off and reruns the
   recorded schedule as it was.
-- **Resetting.** Delete `.rstest_cache/last_green.json` or
+- **Resetting.** Delete `.rstest_cache/since_green_baseline.json` or
   `.rstest_cache/incremental_outcomes.json` to force one full run.
   [`rstest explain`](../reference/cli-commands.md#explain) shows a test's
   outcome on the last incremental run.

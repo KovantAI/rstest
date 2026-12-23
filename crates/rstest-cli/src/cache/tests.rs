@@ -282,9 +282,9 @@ fn docs_name_every_persisted_cache_file() {
         crate::reporting::flakes::FILE,
         crate::reporting::history::FILE,
         crate::reporting::fixture_uses::FILE,
-        crate::since_green::FILE,
+        crate::incremental::since_green::FILE,
         crate::incremental::FILE,
-        crate::coverage_skip::FILE,
+        crate::incremental::coverage_skip::FILE,
         crate::select::COVERAGE_INDEX_FILE,
     ];
     let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");

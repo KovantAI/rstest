@@ -25,6 +25,8 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
+from rstest_worker._internal import workerenv
+
 if TYPE_CHECKING:
     from rstest_worker._internal.messages import InputsInfo
 
@@ -123,6 +125,6 @@ TRACKER: InputTracker | None = None
 def install() -> None:
     """Install the hook once, when the orchestrator asked for it."""
     global TRACKER
-    if TRACKER is None and os.environ.get(ENV):
+    if TRACKER is None and workerenv.get().track_inputs:
         TRACKER = InputTracker()
         sys.addaudithook(TRACKER.hook)

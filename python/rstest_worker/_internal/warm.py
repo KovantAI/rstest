@@ -30,6 +30,8 @@ import sys
 import time
 from typing import Any
 
+from rstest_worker._internal import workerenv
+
 RECORD_ENV = "RSTEST_WARM_RECORD"
 MANIFEST_ENV = "RSTEST_WARM_MANIFEST"
 RESULT_ENV = "RSTEST_WARM_RESULT"
@@ -549,7 +551,7 @@ def start_coverage() -> Any:
 
     The previous data file goes first: a `--watch` template that restarts
     after an edit must not leave the old file's line numbers to be merged."""
-    raw = os.environ.get(COV_ENV)
+    raw = workerenv.get().warm_cov
     if not raw:
         return None
     try:

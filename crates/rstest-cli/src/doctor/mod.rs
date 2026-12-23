@@ -358,7 +358,7 @@ pub(crate) fn drift_of(calls: &[f64]) -> Option<(f64, f64, f64)> {
     let med = |w: &[f64]| {
         let mut w = w.to_vec();
         w.sort_by(f64::total_cmp);
-        crate::explain::median(&w)
+        crate::reporting::history::median(&w)
     };
     let (a, b, c) = (
         med(&calls[..third])?,

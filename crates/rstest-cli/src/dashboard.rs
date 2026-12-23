@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use crate::explain::{ago, glyph, median};
+use crate::explain::{ago, glyph, per_setup_median};
+use crate::reporting::history::median;
 use crate::reporting::history::{is_fail, is_pass, Entry, History, RunMeta};
 use crate::reporting::html::{esc, CSS};
 use crate::reporting::sink::Sink;
@@ -159,12 +160,7 @@ fn slowest_fixtures(h: &History) -> Vec<FixtureRow> {
                 .iter()
                 .map(|(_, f)| f64::from(f.setup + f.teardown))
                 .collect());
-            let per = |pick: fn(&crate::reporting::history::FixtureTiming) -> f32| {
-                med(s
-                    .iter()
-                    .map(|(_, f)| f64::from(pick(f)) / f64::from(f.count.max(1)))
-                    .collect())
-            };
+            let per = |pick| per_setup_median(&s, pick).unwrap_or(0.0);
             (per_run >= 0.001).then(|| {
                 (
                     id.to_string(),
@@ -342,7 +338,7 @@ fn render(
     h: &History,
     cap: usize,
     auto: u32,
-    green: Option<&crate::since_green::Snapshot>,
+    green: Option<&crate::incremental::since_green::Snapshot>,
     now: u64,
 ) -> String {
     let runs = run_stats(h, cap);
@@ -621,14 +617,12 @@ pub fn run_report(sink: &mut Sink, out: Option<&Path>) -> Result<i32> {
         return Ok(0);
     }
     let cwd = std::env::current_dir()?;
-    let auto = crate::config::rstest_settings(&cwd, &mut std::io::sink())
-        .auto_quarantine
-        .unwrap_or(crate::cli::AUTO_QUARANTINE);
+    let auto = crate::config::auto_quarantine_at(&cwd, &mut std::io::sink());
     let html = render(
         &h,
         crate::reporting::history::cap(),
         auto,
-        crate::since_green::load().as_ref(),
+        crate::incremental::since_green::load().as_ref(),
         crate::time::now_epoch_secs(),
     );
     let path: PathBuf = out.map_or_else(|| crate::cache::file(FILE), Path::to_path_buf);

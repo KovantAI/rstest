@@ -252,7 +252,7 @@ fn every_cli_flag_has_a_forwarding_rule() {
         .collect();
     assert!(
         missing.is_empty(),
-        "classify these in run/monorepo.rs FORWARD (Pass / Rewrite / Root): {missing:?}"
+        "classify these in mono/run.rs FORWARD (Pass / Rewrite / Root): {missing:?}"
     );
     let stale: Vec<&str> = FORWARD
         .iter()

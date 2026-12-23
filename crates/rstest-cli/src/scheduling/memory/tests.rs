@@ -25,7 +25,12 @@ fn record_keeps_the_last_runs_and_cap_uses_their_largest() {
         record_in(&path, peak);
     }
     // The oldest (9) aged out; the largest kept is 5.
-    assert_eq!(load(&path).peaks, [1, 2, 3, 4, 5]);
+    assert_eq!(load(&path), [1, 2, 3, 4, 5]);
+    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(raw["schema"], 1);
+    // The pre-schema shape starts cold.
+    std::fs::write(&path, br#"{"peaks":[7,8]}"#).unwrap();
+    assert!(load(&path).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

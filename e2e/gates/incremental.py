@@ -8,7 +8,7 @@ from _harness import check, git, git_commit, git_init_commit
 
 def _since_green_baseline(proj):
     """The recorded last-green commit sha, or None if no baseline file yet."""
-    p = proj / ".rstest_cache" / "last_green.json"
+    p = proj / ".rstest_cache" / "since_green_baseline.json"
     if not p.exists():
         return None
     return json.loads(p.read_text())["sha"]

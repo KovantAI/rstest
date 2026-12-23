@@ -61,7 +61,7 @@ pub struct CoverageIndex {
     pub files: HashMap<String, CoverageFile>,
     /// relative file path -> lines that ran outside every test's own call
     /// phase (import time, fixture setup/teardown). Read by `--incremental`'s
-    /// import-closure hash ([`crate::coverage_skip`]); deliberately apart from
+    /// import-closure hash ([`crate::incremental::coverage_skip`]); deliberately apart from
     /// `files`, so a file listed only here does not look covered.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub shared_lines: HashMap<String, Vec<u32>>,

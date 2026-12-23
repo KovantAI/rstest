@@ -6,15 +6,15 @@ use std::time::Instant;
 
 use anyhow::Result;
 
-use super::gates::build_run_meta;
-use super::{head_to_none, parse_numprocesses, resolve_changed_base};
 use crate::cli::{needs_passthrough_io, Cli};
 use crate::reporting::sink::Sink;
+use crate::run::gates::build_run_meta;
+use crate::run::{head_to_none, parse_numprocesses, resolve_changed_base};
 use crate::scheduling::pool;
 use crate::{doctor, mono, select};
 
 /// Sequential session groups, one per subproject (monorepo P0).
-pub(super) fn execute_monorepo(
+pub(crate) fn execute_monorepo(
     cli: &Cli,
     args: &[String],
     root: &std::path::Path,
@@ -214,14 +214,14 @@ pub(super) fn execute_monorepo(
 }
 
 /// Temp location for one project's report part during a monorepo run.
-pub(super) fn report_part_path(slug: &str, run_uid: &str) -> PathBuf {
+pub(crate) fn report_part_path(slug: &str, run_uid: &str) -> PathBuf {
     crate::scratch::dir().join(format!("mono-{run_uid}-{slug}.json"))
 }
 
 /// Reject flags that can't be honored at a monorepo root. `--watch` needs a
 /// single project; `--output json`/`tap` are live single-session streams that
 /// can't be merged across projects (use `--report-json`/`--junitxml`).
-pub(super) fn validate_monorepo_flags(watch: bool, output: Option<&str>) -> Result<()> {
+pub(crate) fn validate_monorepo_flags(watch: bool, output: Option<&str>) -> Result<()> {
     if watch {
         anyhow::bail!("--watch at a monorepo root is not supported yet; run inside a project");
     }
@@ -293,7 +293,7 @@ fn refuse_single_project_flags(cli: &Cli) -> Result<()> {
 /// Resolve `--shuffle` once at the root: a bare `--shuffle` picks one seed
 /// shared by every project (printed here) so the run reproduces from the
 /// root; an explicit seed is validated once instead of in every child.
-pub(super) fn resolve_mono_shuffle(
+pub(crate) fn resolve_mono_shuffle(
     shuffle: Option<&str>,
     sink: &mut Sink,
 ) -> Result<Option<String>> {
@@ -318,7 +318,7 @@ pub(super) fn resolve_mono_shuffle(
 /// `every_cli_flag_has_a_forwarding_rule` test fails on a new flag without one,
 /// so none can be dropped silently.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) enum Fwd {
+pub(crate) enum Fwd {
     /// Forwarded as typed.
     Pass,
     /// Rebuilt per child by [`build_child_args`] (share, interpreter, paths,
@@ -329,7 +329,7 @@ pub(super) enum Fwd {
     Root,
 }
 
-pub(super) const FORWARD: &[(&str, Fwd)] = &[
+pub(crate) const FORWARD: &[(&str, Fwd)] = &[
     ("--numprocesses", Fwd::Rewrite),
     ("--python", Fwd::Rewrite),
     ("--report-json", Fwd::Rewrite),
@@ -397,7 +397,7 @@ pub(super) const FORWARD: &[(&str, Fwd)] = &[
 
 /// The forwarding rule for a long flag name. A flag missing from [`FORWARD`]
 /// (the test catches that) is passed rather than dropped.
-pub(super) fn forward_rule(name: &str) -> Fwd {
+pub(crate) fn forward_rule(name: &str) -> Fwd {
     FORWARD
         .iter()
         .find(|(f, _)| *f == name)
@@ -407,34 +407,34 @@ pub(super) fn forward_rule(name: &str) -> Fwd {
 /// The per-project inputs the orchestrator translates into one child `rstest`
 /// invocation. Kept as a struct (not a long argument list) so [`build_child_args`]
 /// stays a pure, unit-testable translation.
-pub(super) struct ChildSpec<'a> {
-    pub(super) share: usize,
-    pub(super) root: &'a std::path::Path,
-    pub(super) slug: &'a str,
-    pub(super) run_uid: &'a str,
+pub(crate) struct ChildSpec<'a> {
+    pub(crate) share: usize,
+    pub(crate) root: &'a std::path::Path,
+    pub(crate) slug: &'a str,
+    pub(crate) run_uid: &'a str,
     /// Explicit `--python` from the root invocation (wins over the project venv).
-    pub(super) cli_python: Option<&'a str>,
+    pub(crate) cli_python: Option<&'a str>,
     /// A project-local venv discovered by [`mono::project_python`].
-    pub(super) project_python: Option<PathBuf>,
-    pub(super) quarantine: Option<&'a std::path::Path>,
+    pub(crate) project_python: Option<PathBuf>,
+    pub(crate) quarantine: Option<&'a std::path::Path>,
     /// `(rev, strict)` only for a directly-changed project under `--changed`.
-    pub(super) changed: Option<(&'a str, bool)>,
-    pub(super) junitxml: Option<&'a std::path::Path>,
+    pub(crate) changed: Option<(&'a str, bool)>,
+    pub(crate) junitxml: Option<&'a std::path::Path>,
     /// Whether the root asked for `--report-json` (the child writes a temp part).
-    pub(super) report_json: bool,
-    pub(super) doctor_json: Option<&'a std::path::Path>,
-    pub(super) doctor_md: Option<&'a std::path::Path>,
-    pub(super) html: Option<&'a std::path::Path>,
+    pub(crate) report_json: bool,
+    pub(crate) doctor_json: Option<&'a std::path::Path>,
+    pub(crate) doctor_md: Option<&'a std::path::Path>,
+    pub(crate) html: Option<&'a std::path::Path>,
     /// The concrete seed [`resolve_mono_shuffle`] chose, shared by all projects.
-    pub(super) shuffle: Option<&'a str>,
+    pub(crate) shuffle: Option<&'a str>,
     /// The root's [`Fwd::Pass`] tokens, as typed.
-    pub(super) pass: Vec<&'a str>,
+    pub(crate) pass: Vec<&'a str>,
 }
 
 impl<'a> ChildSpec<'a> {
     /// The flags every child takes from the root's CLI. The per-child parts
     /// (`project_python`, `changed`) start empty.
-    pub(super) fn from_cli(
+    pub(crate) fn from_cli(
         cli: &'a Cli,
         share: usize,
         root: &'a std::path::Path,
@@ -473,7 +473,7 @@ impl<'a> ChildSpec<'a> {
 /// get the project slug and anchor at the invocation root; `--quarantine` is
 /// made absolute (children run with `cwd = project`); `--report-json` points at
 /// a temp part the orchestrator merges after the run.
-pub(super) fn build_child_args(spec: &ChildSpec) -> Vec<String> {
+pub(crate) fn build_child_args(spec: &ChildSpec) -> Vec<String> {
     let mut a: Vec<String> = vec!["-n".into(), spec.share.to_string()];
     // Explicit --python beats the project-local venv beats the inherited env.
     let python = spec
@@ -539,7 +539,7 @@ fn path_to_string(p: &std::path::Path) -> String {
 /// worker thread. Returns whether it launched: a spawn failure reports a
 /// synthetic exit 3 on the channel (so the project still appears in the summary)
 /// and returns `false`.
-pub(super) fn spawn_child_stream(
+pub(crate) fn spawn_child_stream(
     mut cmd: std::process::Command,
     i: usize,
     rel: &str,
@@ -577,7 +577,7 @@ fn child_output(result: std::io::Result<std::process::Output>) -> (String, i32) 
 }
 
 /// One project's summary verdict from its child exit code.
-pub(super) fn verdict_label(status: i32) -> String {
+pub(crate) fn verdict_label(status: i32) -> String {
     match status {
         0 => "ok".to_string(),
         5 => "no tests".to_string(),
@@ -587,7 +587,7 @@ pub(super) fn verdict_label(status: i32) -> String {
 
 /// Resolve the merged `--report-json` output path: an absolute path is used
 /// as-is; a relative one anchors at the invocation root (not a child's cwd).
-pub(super) fn resolve_report_out(out: &std::path::Path, root: &std::path::Path) -> PathBuf {
+pub(crate) fn resolve_report_out(out: &std::path::Path, root: &std::path::Path) -> PathBuf {
     if out.is_absolute() {
         out.to_path_buf()
     } else {
@@ -598,7 +598,7 @@ pub(super) fn resolve_report_out(out: &std::path::Path, root: &std::path::Path) 
 /// Write the merged monorepo report and clean up the per-project temp parts. A
 /// merge/write failure warns (to `w`) but never fails the run — the exit code is
 /// already decided by the child statuses.
-pub(super) fn write_merged_report(
+pub(crate) fn write_merged_report(
     w: &mut dyn std::io::Write,
     report_parts: &[(String, Option<PathBuf>, Option<i32>, bool)],
     run_meta: &crate::reporting::report::RunMeta,

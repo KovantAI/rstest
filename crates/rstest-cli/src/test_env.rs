@@ -118,5 +118,39 @@ pub(crate) fn write_executable(path: &Path, contents: &str) {
     );
 }
 
+/// A worker process that never reads its command pipe (from the
+/// orchestrator's side, a worker busy running a long list). An unbounded
+/// write to it blocks once the pipe buffer fills. Remove the script after.
+#[cfg(unix)]
+pub(crate) fn silent_worker(tag: &str) -> (crate::scheduling::worker::Worker, std::path::PathBuf) {
+    let script = std::env::temp_dir().join(format!(
+        "rstest-silent-worker-{}-{tag}.sh",
+        std::process::id()
+    ));
+    write_executable(&script, "#!/bin/sh\nexec sleep 60\n");
+    let env = crate::scheduling::worker::WorkerEnv {
+        run_uid: "uid-feed".into(),
+        doctor: false,
+        timeout: None,
+        leakcheck: false,
+        warm: None,
+        dead_master_scan: false,
+        track_inputs: false,
+        send_ids: false,
+        debug_port: None,
+        stream_output: false,
+        junitxml: None,
+        reruns: false,
+        quarantine: None,
+        network: None,
+        shared_fixtures: Vec::new(),
+        report_spool: None,
+        controller_input: None,
+    };
+    let worker = crate::scheduling::worker::Worker::spawn(&script, Some((0, 1)), &env)
+        .expect("spawn stand-in");
+    (worker, script)
+}
+
 #[cfg(test)]
 mod tests;

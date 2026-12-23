@@ -66,6 +66,24 @@ pub struct Manifest {
     pub refused: Option<String>,
 }
 
+const SCHEMA: u32 = 1;
+
+/// The manifest as stored: a [`Manifest`] with a `schema` key beside its
+/// fields (the zygote reads the fields and ignores `schema`).
+#[derive(Serialize, Deserialize)]
+struct Stored<M> {
+    schema: u32,
+    #[serde(flatten)]
+    manifest: M,
+}
+
+impl cache::Versioned for Stored<Manifest> {
+    const SCHEMA: u32 = SCHEMA;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
+}
+
 /// The modules every worker of one run imported, merged in first-seen order.
 #[derive(Default)]
 pub struct Record {
@@ -129,10 +147,12 @@ impl WarmCoverage {
     /// Measure the template when the command line asks for coverage (and
     /// doesn't turn it off with `--no-cov`).
     fn of(args: &[String]) -> Option<Self> {
-        if !crate::coverage_skip::coverage_requested(args) || args.iter().any(|a| a == "--no-cov") {
+        if !crate::incremental::coverage_skip::coverage_requested(args)
+            || args.iter().any(|a| a == "--no-cov")
+        {
             return None;
         }
-        let mut cov_args = crate::cov_scope::coverage_args(args);
+        let mut cov_args = crate::incremental::cov_scope::coverage_args(args);
         if args.iter().any(|a| a == "--cov-branch") {
             cov_args.push("--cov-branch".into());
         }
@@ -182,8 +202,21 @@ pub fn inherited_coverage() -> bool {
     std::env::var_os("COV_CORE_SOURCE").is_some()
 }
 
+/// The manifest at `path`; None when missing, corrupt or of another schema
+/// (an unversioned one from an older rstest), so the run records afresh.
 pub(crate) fn load(path: &Path) -> Option<Manifest> {
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    cache::load_versioned::<Stored<Manifest>>(path).map(|s| s.manifest)
+}
+
+/// Write `manifest` stamped with the schema (best effort, atomic).
+pub(crate) fn store(path: &Path, manifest: &Manifest) {
+    let doc = Stored {
+        schema: SCHEMA,
+        manifest,
+    };
+    if let Ok(bytes) = serde_json::to_vec(&doc) {
+        let _ = cache::write_atomic(path, &bytes);
+    }
 }
 
 /// Set up an `=app` run, or None (with a note) when it falls back to `=core`.
@@ -274,9 +307,7 @@ pub fn finish(
     // Written only when it changed: under `--watch` a rewrite would mark the
     // template server stale every cycle.
     if !had_prior || manifest != prior {
-        if let Ok(bytes) = serde_json::to_vec(&manifest) {
-            let _ = cache::write_atomic(&run.path, &bytes);
-        }
+        store(&run.path, &manifest);
     }
     outcome.map(|o| crate::reporting::report::WarmStats {
         modules: o.imported,

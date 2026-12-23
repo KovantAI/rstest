@@ -1,6 +1,6 @@
 //! Run orchestration: the single-project pipeline (`execute`) and its helpers.
 //! `execute` is the entry point `main` and `watch` call. The monorepo driver
-//! lives in [`monorepo`], the post-run gates/reports in [`gates`], and the
+//! lives in [`crate::mono::run`], the post-run gates/reports in [`gates`], and the
 //! `--collect-only` discovery doc in [`discovery`]. Worker-count sizing is in
 //! [`workers`], `--incremental` in [`incremental`], the lazy-collection choice
 //! in [`lazy`], cache maintenance in [`cache`], and the hand-off of a resolved
@@ -10,11 +10,10 @@
 mod cache;
 pub(crate) mod discovery;
 mod dispatch;
-mod gates;
+pub(crate) mod gates;
 mod incremental;
 mod lazy;
 mod matrix;
-mod monorepo;
 mod plugin_reports;
 mod quarantine;
 mod workers;
@@ -28,21 +27,22 @@ use anyhow::Result;
 use crate::cli::{
     is_collect_only, needs_passthrough_io, parse_durations, passthrough_trigger, Cli,
 };
+use crate::incremental::coverage_skip;
 use crate::reporting::sink::Sink;
 use crate::reporting::{color, flakes, progress, report};
 use crate::scheduling::{durations, pool, warm, worker};
-use crate::{config, coverage_skip, discover, doctor, migrate, mono, select};
+use crate::{config, discover, doctor, migrate, mono, select, triage};
 use cache::{preflight_cache, pull_shared_cache, run_cache_compact};
 use dispatch::{dispatch_run, resolve_order, DispatchSelection, RunPath};
 use incremental::resolve_incremental;
 use lazy::DurationCache;
 pub(crate) use workers::check_workers;
-use workers::parse_numprocesses;
+pub(crate) use workers::parse_numprocesses;
 
 /// Resolve the effective `--changed` base rev: the flag's value, or `HEAD` when
 /// `--changed-strict` implies it, run through git rev resolution. `None` = no
 /// changed-selection requested.
-fn resolve_changed_base(cli: &Cli, sink: &mut Sink) -> Result<Option<String>> {
+pub(crate) fn resolve_changed_base(cli: &Cli, sink: &mut Sink) -> Result<Option<String>> {
     cli.changed
         .clone()
         .or_else(|| cli.changed_strict.then(|| "HEAD".to_string()))
@@ -52,7 +52,7 @@ fn resolve_changed_base(cli: &Cli, sink: &mut Sink) -> Result<Option<String>> {
 
 /// `HEAD` means "diff the working tree" (no explicit rev); any other rev is the
 /// diff base. The git-diff helpers take `Option<&str>` with that convention.
-fn head_to_none(rev: &str) -> Option<&str> {
+pub(crate) fn head_to_none(rev: &str) -> Option<&str> {
     (rev != "HEAD").then_some(rev)
 }
 
@@ -851,7 +851,8 @@ fn run_pipeline(
     // Judged on the user's args, before selection swaps in the affected paths.
     // A --budget run leaves tests out too.
     let since_green_narrowed = since_green
-        && (cli.budget.is_some() || crate::since_green::run_narrows_suite(&args, &scope));
+        && (cli.budget.is_some()
+            || crate::incremental::since_green::run_narrows_suite(&args, &scope));
     let args = match apply_selection(
         cli,
         args,
@@ -1067,7 +1068,10 @@ fn run_pipeline(
     // rstest's own and stays; the plugin only rewrites the session's.
     exitstatus.map(|s| {
         if s == session_status {
-            custom_exit_status(s, &crate::cov_scope::effective_pytest_args(&scope, &args))
+            custom_exit_status(
+                s,
+                &crate::incremental::cov_scope::effective_pytest_args(&scope, &args),
+            )
         } else {
             s
         }
@@ -1140,9 +1144,8 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
         } => crate::cost::run_cost(&mut sink, *json),
         Command::Report { out, .. } => crate::dashboard::run_report(&mut sink, out.as_deref()),
         // Needs the interpreter's path (its venv's packages), not a session.
-        Command::SinceGreen { json } => {
-            python().and_then(|py| crate::since_green::run_since_green(&mut sink, &py, *json))
-        }
+        Command::SinceGreen { json } => python()
+            .and_then(|py| crate::incremental::since_green::run_since_green(&mut sink, &py, *json)),
         Command::InstallSkills {
             user,
             agents,
@@ -1190,7 +1193,7 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
         }),
         // Auto parallel-safety audit: repeat -n auto, diff vs -n 0, serial fix-list.
         Command::Audit => python().and_then(|py| {
-            migrate::run_audit(
+            triage::run_audit(
                 &py,
                 args,
                 cli.audit_repeat.unwrap_or(1),
@@ -1203,7 +1206,7 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
             nodeid,
             pytest_args,
         } => python().and_then(|py| {
-            migrate::run_bisect(
+            triage::run_bisect(
                 &py,
                 cli.python.as_deref(),
                 nodeid,
@@ -1249,7 +1252,7 @@ fn record_verdict_error(cli: &Cli, command: &crate::cli::Command, e: &anyhow::Er
     use crate::cli::Command;
     match command {
         Command::Bisect { nodeid, .. } => {
-            let _ = migrate::write_bisect_error_json(
+            let _ = triage::write_bisect_error_json(
                 cli.bisect_json.as_deref(),
                 nodeid,
                 &format!("{e:#}"),
@@ -1258,7 +1261,7 @@ fn record_verdict_error(cli: &Cli, command: &crate::cli::Command, e: &anyhow::Er
         Command::Audit => {
             if let Some(path) = cli.audit_json.as_deref() {
                 let doc =
-                    serde_json::to_string_pretty(&migrate::audit_not_run_doc()).unwrap_or_default();
+                    serde_json::to_string_pretty(&triage::audit_not_run_doc()).unwrap_or_default();
                 let _ = crate::reporting::write_output(path, doc);
             }
         }
@@ -1337,7 +1340,7 @@ fn maybe_dispatch_monorepo(
              one project"
         );
     }
-    monorepo::execute_monorepo(cli, args, &cwd, projects, run_uid, sink).map(ControlFlow::Break)
+    mono::run::execute_monorepo(cli, args, &cwd, projects, run_uid, sink).map(ControlFlow::Break)
 }
 
 /// Do the session args name tests explicitly? An existing path does, and so

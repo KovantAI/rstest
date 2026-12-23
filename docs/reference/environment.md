@@ -52,7 +52,9 @@ its own environment, so a value you export has no effect: `export
 RSTEST_DOCTOR=1` turns on nothing (pass `--doctor`). `RSTEST_RUN_UID` is the
 exception, see below.
 
-Two more are set by rstest for its own use: `RSTEST_RECORD` (the output path
+Three more are set by rstest for its own use: `RSTEST_ORCHESTRATOR_VERSION`
+(the `rstest` version, on every worker and report session; a worker whose
+installed rstest is a different version refuses to start), `RSTEST_RECORD` (the output path
 `rstest try` gives the recorder plugin in its plain-pytest run) and
 `RSTEST_DEBUGPY_LISTENING` (set inside a `--debug` worker once debugpy is
 listening, so a re-imported child process doesn't bind the port twice). The

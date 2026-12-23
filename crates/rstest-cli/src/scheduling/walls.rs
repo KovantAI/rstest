@@ -19,22 +19,24 @@ pub(crate) const WALL_FILE: &str = "wall.json";
 /// Recorded wall time plus the epoch it was stamped at, for TTL aging. A whole
 /// suite aggregate has no per-file source to fingerprint the way durations do,
 /// so it ages out on time instead (issue #18).
+/// Stored as `{"schema": 1, "secs": .., "epoch": ..}`; an unversioned file
+/// from an older rstest reads as unrecorded.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 struct Wall {
+    schema: u32,
     secs: f64,
-    /// Unix epoch when recorded. `#[serde(default)]` keeps a legacy bare-float
-    /// file readable; a 0 epoch (legacy, or clock-before-1970) is never aged out:
-    /// the next run restamps it with a real epoch, after which it ages
-    /// normally, so an upgrade never drops a still-fresh wall for one run.
-    #[serde(default)]
+    /// Unix epoch when recorded. A 0 epoch (clock-before-1970) is never aged
+    /// out.
     epoch: u64,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum StoredWall {
-    Tagged(Wall),
-    Bare(f64),
+const SCHEMA: u32 = 1;
+
+impl cache::Versioned for Wall {
+    const SCHEMA: u32 = SCHEMA;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
 }
 
 /// Record this run's total wall time for the project.
@@ -85,14 +87,32 @@ pub(crate) struct ModeWalls {
     pub lazy: Option<ModeWall>,
 }
 
+/// `mode_wall.json` as stored: `{"schema": 1, "full": .., "lazy": ..}`.
+#[derive(Serialize, Deserialize)]
+struct StoredModeWalls {
+    schema: u32,
+    #[serde(flatten)]
+    walls: ModeWalls,
+}
+
+impl cache::Versioned for StoredModeWalls {
+    const SCHEMA: u32 = SCHEMA;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
+}
+
+fn load_mode_walls_from(path: &Path) -> ModeWalls {
+    cache::load_versioned::<StoredModeWalls>(path)
+        .map(|s| s.walls)
+        .unwrap_or_default()
+}
+
 /// Record a parallel run's wall time under its collection mode.
 pub(crate) fn save_mode_wall(lazy: bool, secs: f64, workers: usize, tests: usize) {
     let path = cache::file(MODE_WALL_FILE);
     cache::with_lock(|| {
-        let mut walls: ModeWalls = std::fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let mut walls = load_mode_walls_from(&path);
         let w = Some(ModeWall {
             secs,
             workers,
@@ -104,18 +124,19 @@ pub(crate) fn save_mode_wall(lazy: bool, secs: f64, workers: usize, tests: usize
         } else {
             walls.full = w;
         }
-        if let Ok(bytes) = serde_json::to_vec(&walls) {
-            let _ = cache::write_atomic(&path, &bytes);
-        }
+        let _ = cache::store_versioned(
+            &path,
+            &StoredModeWalls {
+                schema: SCHEMA,
+                walls,
+            },
+        );
     });
 }
 
 /// The recorded per-mode walls, aged-out ones dropped.
 pub(crate) fn load_mode_walls() -> ModeWalls {
-    let mut walls: ModeWalls = std::fs::read(cache::file(MODE_WALL_FILE))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+    let mut walls = load_mode_walls_from(&cache::file(MODE_WALL_FILE));
     let (now, ttl) = (crate::time::now_epoch_secs(), wall_ttl_secs());
     for w in [&mut walls.full, &mut walls.lazy] {
         if w.is_some_and(|m| wall_expired(m.epoch, now, ttl)) {
@@ -126,12 +147,11 @@ pub(crate) fn load_mode_walls() -> ModeWalls {
 }
 fn save_stamped(name: &str, secs: f64) {
     let w = Wall {
+        schema: SCHEMA,
         secs,
         epoch: crate::time::now_epoch_secs(),
     };
-    if let Ok(bytes) = serde_json::to_vec(&w) {
-        let _ = cache::write_atomic(&cache::file(name), &bytes);
-    }
+    let _ = cache::store_versioned(&cache::file(name), &w);
 }
 
 /// Seconds a recorded wall time stays usable. Override with
@@ -149,8 +169,8 @@ fn parse_ttl_days(raw: Option<String>) -> u64 {
         .saturating_mul(24 * 60 * 60)
 }
 
-/// `max_age == 0` disables aging. A 0 `epoch` (legacy/unstamped) is never aged
-/// out; the next run restamps it. `saturating_sub` keeps a future-epoch (skew)
+/// `max_age == 0` disables aging. A 0 `epoch` is never aged out; the next run
+/// restamps it. `saturating_sub` keeps a future-epoch (skew)
 /// entry rather than wiping it, matching `flakes::retain`.
 fn wall_expired(epoch: u64, now: u64, max_age: u64) -> bool {
     max_age != 0 && epoch != 0 && now.saturating_sub(epoch) > max_age
@@ -163,11 +183,7 @@ pub(crate) fn load_wall_in(cache_dir: &Path) -> Option<f64> {
 }
 
 fn load_stamped_in(cache_dir: &Path, name: &str) -> Option<f64> {
-    let bytes = std::fs::read(cache_dir.join(name)).ok()?;
-    let w: Wall = match serde_json::from_slice::<StoredWall>(&bytes).ok()? {
-        StoredWall::Tagged(w) => w,
-        StoredWall::Bare(secs) => Wall { secs, epoch: 0 },
-    };
+    let w = cache::load_versioned::<Wall>(&cache_dir.join(name))?;
     (!wall_expired(w.epoch, crate::time::now_epoch_secs(), wall_ttl_secs())).then_some(w.secs)
 }
 

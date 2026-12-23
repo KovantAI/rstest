@@ -14,8 +14,8 @@ use super::try_cmd::{
     compute_parity, dead_master_warnings, not_comparable, pytest_leg, red_note, rstest_leg,
     time_run, TimedRun,
 };
-use super::Phase;
 use crate::reporting::sink::Sink;
+use crate::triage::Phase;
 
 /// The compatibility verdict, a subset of the top-100 marks: 🟦 Native and
 /// ➖ N/A are judgment calls this command never makes.
@@ -273,7 +273,7 @@ pub fn run_plugin_check(
     let rec = tmp.join("plugin-check.json");
     let rs_err = tmp.join("plugin-check.stderr");
     let exe = std::env::current_exe()?;
-    let pool_n = super::parallel_n();
+    let pool_n = crate::triage::parallel_n();
     let run_rstest = |n: &str| {
         let mut cmd = rstest_leg(&exe, python, n, args, &rec);
         cmd.stderr(

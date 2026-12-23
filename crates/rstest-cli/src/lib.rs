@@ -9,8 +9,6 @@ mod cli;
 mod collect; // D5: single-point collection
 mod config;
 mod cost;
-mod cov_scope;
-mod coverage_skip;
 mod dashboard;
 mod discover;
 #[cfg(test)]
@@ -36,13 +34,13 @@ mod schema;
 mod scratch;
 mod select;
 mod shardverify;
-mod since_green;
 mod skills;
 #[cfg(test)]
 mod test_env;
 mod text;
 mod time;
 mod timeline;
+mod triage;
 mod vendor;
 mod watch;
 
@@ -84,7 +82,7 @@ pub fn run() -> Result<i32> {
     // runs only (the subcommands above exist to read an existing cache).
     if std::env::current_dir()
         .ok()
-        .map(|cwd| cov_scope::effective_pytest_args(&cwd, &args))
+        .map(|cwd| incremental::cov_scope::effective_pytest_args(&cwd, &args))
         .is_some_and(|eff| cache::cacheprovider_disabled(&eff))
     {
         cache::disable_for_run();

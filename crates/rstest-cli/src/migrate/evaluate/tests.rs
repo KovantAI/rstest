@@ -1,5 +1,5 @@
 use super::*;
-use crate::migrate::Rec;
+use crate::triage::Rec;
 
 fn outcomes(entries: &[(&str, Phase)]) -> Outcomes {
     entries

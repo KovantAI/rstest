@@ -163,6 +163,12 @@ fn settings_quarantine_keys() {
     );
     assert_eq!(s.auto_quarantine, Some(0));
     assert_eq!(s.auto_quarantine_max, Some(10));
+    assert_eq!(auto_quarantine_at(&d, &mut err), 0);
+    let bare = tmpdir("quarantine-default");
+    assert_eq!(
+        auto_quarantine_at(&bare, &mut err),
+        crate::cli::AUTO_QUARANTINE
+    );
 
     std::fs::write(
         d.join("pyproject.toml"),

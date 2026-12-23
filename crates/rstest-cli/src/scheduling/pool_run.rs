@@ -1,8 +1,9 @@
 //! What the eager (`pool::run_pool`) and lazy (`lazy::run_lazy_pool`) event
 //! loops share: spawning the pool, the event handling that does not depend on
 //! how items are named (an index there, a nodeid here), worker death, and the
-//! wind-down into a [`PoolOutcome`]. Each loop keeps its own `WorkerState`,
-//! dispatch and item bookkeeping.
+//! wind-down into a [`PoolOutcome`]. Per-worker state is a shared
+//! [`InFlight`](crate::scheduling::inflight::InFlight) with each loop's own
+//! extras; dispatch and item bookkeeping stay in the loops.
 
 use std::collections::HashSet;
 use std::sync::mpsc;
@@ -20,6 +21,38 @@ use crate::scheduling::worker::{EventReader, Worker};
 
 /// One worker's events from one reader wakeup, tagged with its slot.
 pub(crate) type Tagged = (usize, Vec<Result<Event>>);
+
+/// Send the session command (`RunItemsSession` / `RunLazySession`) to an
+/// already-spawned worker and start its reader thread for slot `idx`. Used for
+/// the initial pool (spawned by [`Worker::spawn_pool`], fork-prewarmed when
+/// asked) and by [`spawn_session`].
+pub(crate) fn start_session(
+    mut worker: Worker,
+    idx: usize,
+    session: &proto::Command,
+    tx: &mpsc::Sender<Tagged>,
+) -> Result<Worker> {
+    worker.send(session)?;
+    spawn_reader(worker.take_reader()?, idx, tx);
+    Ok(worker)
+}
+
+/// Crash respawn: one fresh, independently spawned worker for slot `idx`.
+pub(crate) fn spawn_session(
+    python: &std::path::Path,
+    idx: usize,
+    n: usize,
+    env: &crate::scheduling::worker::WorkerEnv,
+    session: &proto::Command,
+    tx: &mpsc::Sender<Tagged>,
+) -> Result<Worker> {
+    start_session(
+        Worker::spawn(python, Some((idx, n)), env)?,
+        idx,
+        session,
+        tx,
+    )
+}
 
 /// Start slot `idx`'s reader thread: one channel send per wakeup, carrying
 /// every event already read off the pipe (see [`EventReader::recv_batch`]).

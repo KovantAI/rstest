@@ -6,6 +6,7 @@
 //! SIGINT/SIGTERM stop of a parallel run (`interrupt`).
 
 pub mod durations;
+pub(crate) mod inflight;
 pub(crate) mod interrupt;
 pub mod lazy;
 pub mod memory;

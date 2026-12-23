@@ -685,6 +685,16 @@ pub struct RunHistory {
     loaded: Option<(History, Option<Stamp>)>,
 }
 
+/// Middle value (mean of the two middles for an even count). `v` sorted.
+pub(crate) fn median(v: &[f64]) -> Option<f64> {
+    let n = v.len();
+    match n {
+        0 => None,
+        _ if n % 2 == 1 => Some(v[n / 2]),
+        _ => Some((v[n / 2 - 1] + v[n / 2]) / 2.0),
+    }
+}
+
 #[cfg(test)]
 impl From<History> for RunHistory {
     /// An already-read history (no stamp: `record` re-reads the file).
