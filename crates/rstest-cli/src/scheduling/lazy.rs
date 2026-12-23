@@ -178,450 +178,630 @@ pub fn run_lazy_pool(
     journal_dist: Option<&str>,
     sink: &mut Sink,
 ) -> Result<PoolOutcome> {
-    let &crate::scheduling::pool::PoolConfig {
-        python,
-        n,
-        args,
-        maxfail,
-        reruns,
-        only_rerun,
-        worker_timeout,
-        known_flaky,
-        worker_env,
-        // Lazy never reorders by flake history; quarantine only shapes the
-        // -x / --maxfail count.
-        quarantine,
-        ..
-    } = cfg;
-    let session = proto::Command::RunLazySession {
-        args: args.to_vec(),
-    };
-    let (mut pr, mut states) = PoolRun::start(cfg, track_durations, sink, |w, idx, tx| {
-        Ok(WorkerState::fresh(
-            start_session(w, idx, &session, tx)?,
-            Lazy::default(),
-        ))
-    })?;
+    LazyLoop::start(
+        cfg,
+        files,
+        duration_cache,
+        track_durations,
+        steal,
+        journal_dist,
+        sink,
+    )?
+    .run(sink)
+}
 
-    let cwd = std::env::current_dir()?;
-    let (file_order, file_weights, over_share) =
-        order_files(files, duration_cache, &cwd, &crate::cache::base_dir(), n);
-    let mut file_queue: VecDeque<String> = file_order.into();
+/// What the loop does after an event.
+enum Step {
+    /// Run the after-event pass (file assignment, dispatch, release).
+    Next,
+    /// Wait for the next event straight away (a buffered rerun report).
+    Skip,
+    /// Every worker is done, or none is left to run the rest.
+    Stop,
+}
 
-    let continue_on_collect_errors = args.iter().any(|a| a == "--continue-on-collection-errors");
+/// The lazy pool's event loop: what `run_lazy_pool` used to keep in locals,
+/// with each worker event handled in its own method.
+struct LazyLoop<'a> {
+    cfg: &'a crate::scheduling::pool::PoolConfig<'a>,
+    steal: Steal,
+    journal_dist: Option<&'a str>,
+    session: proto::Command,
+    pr: PoolRun,
+    states: Vec<WorkerState>,
+    file_queue: VecDeque<String>,
+    file_weights: HashMap<String, f64>,
+    over_share: HashSet<String>,
+    continue_on_collect_errors: bool,
+    requeued: VecDeque<String>,
+    serial: VecDeque<String>,
+    /// Nodeid file -> the worker that collected it first (see CollectError).
+    owner: HashMap<String, usize>,
+    serial_active: bool,
+    retry: Reruns<'a, String>,
+    ctl: PoolCtl<'a>,
+    collect_aborted: bool,
+    /// Replay journaling, as in the eager pool: each worker's ordered item
+    /// starts, keyed by nodeid, so `rstest replay` can re-pin this schedule
+    /// on the eager pool. A one-worker run has no parallel schedule to
+    /// reproduce.
+    journaling: bool,
+    recorder: crate::timeline::Recorder,
+    /// Keep only the FIRST attempt of a rerun/redistributed id: replay runs
+    /// with reruns off, so a duplicate entry would run the test twice.
+    journaled: HashSet<String>,
+    collect_skipped: HashSet<String>,
+}
 
-    let mut requeued: VecDeque<String> = VecDeque::new();
-    let mut serial: VecDeque<String> = VecDeque::new();
-    // Nodeid file -> the worker that collected it first (see CollectError).
-    let mut owner: HashMap<String, usize> = HashMap::new();
-    let mut serial_active = false;
-    let mut retry: Reruns<String> = Reruns::new(reruns, only_rerun, known_flaky);
-    let mut ctl = PoolCtl::new(maxfail, quarantine);
-    let mut collect_aborted = false;
-    // Replay journaling, as in run_pool: each worker's ordered item starts,
-    // keyed by nodeid, so `rstest replay` can re-pin this schedule on the
-    // eager pool. A one-worker run has no parallel schedule to reproduce.
-    let journaling = journal_dist.is_some() && n >= 2 && crate::replay::journaling_enabled();
-    let mut recorder =
-        crate::timeline::Recorder::new(if journaling { n } else { 0 }, pr.spawn_start);
-    // Keep only the FIRST attempt of a rerun/redistributed id: replay runs
-    // with reruns off, so a duplicate entry would run the test twice.
-    let mut journaled: HashSet<String> = HashSet::new();
-    let mut collect_skipped: HashSet<String> = HashSet::new();
-
-    // SIGINT/SIGTERM: stop the workers and fall through to the wind-down, as
-    // in run_pool.
-    let _interrupt = crate::scheduling::interrupt::Guard::install();
-    loop {
-        let (idx, event) = match pr.next(
-            std::time::Duration::from_millis(500),
-            sink,
-            &mut states,
-            |_, s| s.running.clone(),
-        ) {
-            Next::Event(idx, event) => {
-                recorder.seen(idx);
-                // A crash or pytest.exit() ends the test in flight.
-                if matches!(event, Err(_) | Ok(Event::SessionExit { .. })) {
-                    recorder.done(idx);
-                }
-                (idx, event)
-            }
-            Next::Timeout => {
-                pr.tick(sink, &mut states);
-                continue;
-            }
-            Next::Stop => break,
+impl<'a> LazyLoop<'a> {
+    fn start(
+        cfg: &'a crate::scheduling::pool::PoolConfig<'a>,
+        files: Vec<PathBuf>,
+        duration_cache: &HashMap<String, f64>,
+        track_durations: bool,
+        steal: Steal,
+        journal_dist: Option<&'a str>,
+        sink: &mut Sink,
+    ) -> Result<Self> {
+        let n = cfg.n;
+        let session = proto::Command::RunLazySession {
+            args: cfg.args.to_vec(),
         };
-        match event {
-            Ok(Event::Report(r)) => {
-                if let Some(id) = &states[idx].running {
-                    if retry.budget(id) > 0 {
-                        states[idx].attempt_failed |= r.outcome == "failed";
-                        states[idx].attempt.push(r);
-                        continue;
-                    }
+        let (pr, states) = PoolRun::start(cfg, track_durations, sink, |w, idx, tx| {
+            Ok(WorkerState::fresh(
+                start_session(w, idx, &session, tx)?,
+                Lazy::default(),
+            ))
+        })?;
+        let cwd = std::env::current_dir()?;
+        let (file_order, file_weights, over_share) =
+            order_files(files, duration_cache, &cwd, &crate::cache::base_dir(), n);
+        let journaling = journal_dist.is_some() && n >= 2 && crate::replay::journaling_enabled();
+        let recorder =
+            crate::timeline::Recorder::new(if journaling { n } else { 0 }, pr.spawn_start);
+        Ok(Self {
+            cfg,
+            steal,
+            journal_dist,
+            session,
+            pr,
+            states,
+            file_queue: file_order.into(),
+            file_weights,
+            over_share,
+            continue_on_collect_errors: cfg
+                .args
+                .iter()
+                .any(|a| a == "--continue-on-collection-errors"),
+            requeued: VecDeque::new(),
+            serial: VecDeque::new(),
+            owner: HashMap::new(),
+            serial_active: false,
+            retry: Reruns::new(cfg.reruns, cfg.only_rerun, cfg.known_flaky),
+            // Lazy never reorders by flake history; quarantine only shapes
+            // the -x / --maxfail count.
+            ctl: PoolCtl::new(cfg.maxfail, cfg.quarantine),
+            collect_aborted: false,
+            journaling,
+            recorder,
+            journaled: HashSet::new(),
+            collect_skipped: HashSet::new(),
+        })
+    }
+
+    fn run(mut self, sink: &mut Sink) -> Result<PoolOutcome> {
+        // SIGINT/SIGTERM: stop the workers and fall through to the wind-down,
+        // as in the eager pool.
+        let _interrupt = crate::scheduling::interrupt::Guard::install();
+        loop {
+            let Some((idx, event)) = self.next_event(sink) else {
+                break;
+            };
+            let step = match event {
+                Ok(Event::Report(r)) => self.on_report(idx, r, sink),
+                Ok(Event::CollectError { path, longrepr }) => {
+                    self.on_collect_error(idx, path, longrepr, sink)
                 }
-                pr.report(&mut ctl, &mut states, idx, r, sink, || {});
-            }
-            Ok(Event::CollectError { path, longrepr })
-                if states[idx].outstanding.contains(&path) =>
-            {
-                // A dispatched id its worker did not find when it collected
-                // the file again (steal / redistribution): the file
-                // parametrizes on run-time state (urllib3's test_wait.py, on
-                // whether `select.poll` exists). Left in `outstanding` it
-                // never resolved and the run hung; as a collect error it
-                // aborted the run. Its first collector has it cached: run it
-                // there.
-                let s = &mut states[idx];
-                s.outstanding.retain(|x| *x != path);
-                let home = owner
-                    .get(crate::text::nodeid_file(&path))
-                    .copied()
-                    .filter(|&o| o != idx && !states[o].dead && !states[o].ended);
-                match home {
-                    Some(o) if !ctl.stopping => {
-                        let s = &mut states[o];
-                        s.outstanding.push_back(path.clone());
-                        let _ = s.worker.send(&proto::Command::RunIds { ids: vec![path] });
-                        s.finishing = false;
-                    }
-                    _ => pr.collect_error(path, longrepr, sink),
+                Ok(e @ (Event::DoctorFixtures { .. }
+                | Event::ScopeCosts { .. }
+                | Event::FixtureTimes { .. }
+                | Event::FixtureLeaks { .. }
+                | Event::TerminalSummary { .. }
+                | Event::JunitCase { .. }
+                | Event::JunitSuite { .. }
+                | Event::Warnings { .. }
+                | Event::CollectSkip { .. }
+                | Event::LfRecollected { .. })) => {
+                    orchestrator::fold_bookkeeping(
+                        e,
+                        Dedup::Lazy {
+                            idx,
+                            skipped: &mut self.collect_skipped,
+                        },
+                        &mut self.pr.run,
+                        &mut self.pr.fixtures,
+                        &mut self.pr.warnings,
+                    );
+                    Step::Next
                 }
-            }
-            Ok(Event::CollectError { path, longrepr }) => {
-                // A file collected again elsewhere (steal / redistribution)
-                // reports the same error: shown once.
-                // A `<session: X>` error escaped a worker's whole session
-                // (e.g. at unconfigure): recorded, not a collection abort,
-                // as in the eager pool (the worker's exit status 1 rides on).
-                let session_error = path.starts_with("<session: ");
-                pr.collect_error(path, longrepr, sink);
-                if !continue_on_collect_errors && !ctl.stopping && !session_error {
-                    // pytest aborts on collection errors; in lazy mode the
-                    // error can surface mid-run - stop dispatching and wind
-                    // down (already-final outcomes stay reported).
-                    collect_aborted = true;
-                    ctl.stopping = true;
-                    orchestrator::stop_all(&mut states);
+                Ok(Event::LazyReady {
+                    cache_dir,
+                    rootdir,
+                    maxfail,
+                }) => self.on_ready(idx, cache_dir, rootdir, maxfail),
+                Ok(Event::FileCollected {
+                    path,
+                    ids,
+                    serial,
+                    flaky,
+                    deselected,
+                }) => self.on_file_collected(idx, path, ids, serial, flaky, deselected),
+                Ok(Event::ItemStartId { id, timeout }) => self.on_item_start(idx, id, timeout, sink),
+                Ok(Event::ItemDoneId { id }) => {
+                    self.recorder.done(idx);
+                    on_item_done_id(
+                        idx,
+                        id,
+                        &mut self.states,
+                        &mut self.ctl,
+                        &mut self.retry,
+                        &mut self.requeued,
+                        &mut self.pr.run,
+                        &mut self.pr.prog,
+                        sink,
+                    );
+                    Step::Next
                 }
-            }
-            Ok(e @ (Event::DoctorFixtures { .. }
-            | Event::ScopeCosts { .. }
-            | Event::FixtureTimes { .. }
-            | Event::FixtureLeaks { .. }
-            | Event::TerminalSummary { .. }
-            | Event::JunitCase { .. }
-            | Event::JunitSuite { .. }
-            | Event::Warnings { .. }
-            | Event::CollectSkip { .. }
-            | Event::LfRecollected { .. })) => orchestrator::fold_bookkeeping(
-                e,
-                Dedup::Lazy {
-                    idx,
-                    skipped: &mut collect_skipped,
-                },
-                &mut pr.run,
-                &mut pr.fixtures,
-                &mut pr.warnings,
-            ),
-            Ok(Event::LazyReady {
-                cache_dir: cd,
-                rootdir,
-                maxfail: reported_maxfail,
-            }) => {
-                // pytest's own `-x`/`--maxfail` resolution (argv + ini
-                // `addopts` / PYTEST_ADDOPTS) is authoritative; every worker
-                // reports the same value before its first RunFiles.
-                if reported_maxfail.is_some() {
-                    ctl.maxfail = reported_maxfail;
+                Ok(Event::StoppedIds { unrun }) => self.on_stopped(idx, unrun),
+                Ok(Event::SessionExit { reason, returncode }) => {
+                    self.on_session_exit(idx, reason, returncode)
                 }
-                if let Some(cd) = cd {
-                    pr.cache_dir.get_or_insert(cd);
-                }
-                if let Some(rd) = &rootdir {
-                    pr.sources.set_rootdir(rd);
-                }
-                states[idx].extra.ready = true;
-            }
-            Ok(Event::FileCollected {
-                path,
-                ids,
-                serial: ser,
-                flaky,
-                deselected,
-            }) => {
-                pr.run.deselected += deselected;
-                ctl.total_items += ids.len();
-                pr.prog.set_total(ctl.total_items);
-                pr.sources.record(&ids);
-                if let Some(id) = ids.first() {
-                    owner
-                        .entry(crate::text::nodeid_file(id).to_string())
-                        .or_insert(idx);
-                }
-                let s = &mut states[idx];
-                if let Some(pos) = s.extra.uncollected_files.iter().position(|f| *f == path) {
-                    s.extra.uncollected_files.remove(pos);
-                }
-                // Serial items run on the designate, post-parallel; the
-                // rest queue for dispatch (owner-preferred).
-                let ser_set: std::collections::HashSet<&String> = ser.iter().collect();
-                let queued = ids.iter().filter(|i| !ser_set.contains(i));
-                s.extra.stealable += queued
-                    .clone()
-                    .filter(|i| stealable(steal, &over_share, i))
-                    .count();
-                s.extra.own_queue.extend(queued.cloned());
-                serial.extend(ser);
-                retry.marked.extend(flaky);
-                // Every file collected: the run's test count is final, so the
-                // auto-quarantine cap can settle the held failures.
-                if file_queue.is_empty() && states.iter().all(|s| s.extra.uncollected_files.is_empty()) {
-                    ctl.fail_count.set_total(ctl.total_items);
-                    ctl.trip_maxfail(&mut pr.run, &mut states);
-                }
-            }
-            Ok(Event::ItemStartId { id, timeout }) => {
-                states[idx].start(id.clone(), orchestrator::watchdog_for(worker_timeout, timeout));
-                if journaling {
-                    if journaled.insert(id.clone()) {
-                        recorder.start(idx, id.clone());
-                    } else {
-                        recorder.untracked();
-                    }
-                }
-                pr.prog.item_started(sink, idx, id);
-            }
-            Ok(Event::ItemDoneId { id }) => {
-                recorder.done(idx);
-                on_item_done_id(
-                    idx,
-                    id,
-                    &mut states,
-                    &mut ctl,
-                    &mut retry,
-                    &mut requeued,
-                    &mut pr.run,
-                    &mut pr.prog,
-                    sink,
-                );
-            }
-            Ok(Event::StoppedIds { unrun }) => {
-                let s = &mut states[idx];
-                s.finishing = true;
-                for id in &unrun {
-                    s.forget(id);
-                }
-                if !ctl.stopping {
-                    // The worker's own session stopped (not a global stop):
-                    // it left its run loop and takes no more ids or files.
-                    // What it still had comes back at its Done.
-                    s.ended = true;
-                    requeued.extend(unrun);
-                }
-            }
-            Ok(Event::SessionExit { reason, returncode }) => {
-                // pytest.exit() in a test ends the whole run (see the full
-                // pool): stop every worker; the calling test has no outcome.
-                if let Some(id) = states[idx].session_exit() {
-                    pr.run.forget_unfinished(&id);
-                }
-                pr.run
-                    .session_exit
-                    .get_or_insert(crate::reporting::report::SessionExit { reason, returncode });
-                if !ctl.stopping {
-                    ctl.stopping = true;
-                    orchestrator::stop_all(&mut states);
-                }
-            }
-            Ok(done @ Event::Done { .. }) => {
-                let all_done = pr.on_done(done);
-                let s = &mut states[idx];
-                s.dead = true;
-                // A session that ended on its own never ran what reached it
-                // after it left its loop. Hand it to the live workers, unless
-                // the run is stopping (as the crash path does).
-                let left = std::mem::take(&mut s.outstanding);
-                let own: Vec<String> = s.extra.own_queue.drain(..).collect();
-                s.extra.stealable = 0;
-                let files = std::mem::take(&mut s.extra.uncollected_files);
-                if !ctl.stopping {
-                    requeued.extend(left);
-                    requeued.extend(own);
-                    for f in files.into_iter().rev() {
-                        file_queue.push_front(f);
-                    }
-                }
-                if all_done {
-                    break;
-                }
-            }
-            // Index-keyed events belong to the full pool mode; a lazy
-            // session never emits them.
-            Ok(Event::CollectionDone { .. })
-            | Ok(Event::NodeInput { .. })
-            | Ok(Event::ItemStart { .. })
-            | Ok(Event::ItemDone { .. })
-            | Ok(Event::Stopped { .. })
-            // Single-session only.
-            | Ok(Event::Interrupted {}) => {}
-            Err(e) => {
-                // Name the cause (exit status, stderr tail) before anything below
-                // reaps the worker, which kills first and would hide it.
-                let e = states[idx].worker.explain_failure(e);
-                // The limit that killed it, when the watchdog did (names it in the
-                // fabricated failure).
-                let killed_by = if states[idx].timeout_killed {
-                    states[idx].running_watchdog
-                } else {
-                    None
-                };
-                let restartable = pr.restartable(states[idx].extra.ready);
-                // The id IS the nodeid for the known-flaky gate.
-                let crash = states[idx].crash(restartable, &mut retry, |id| Some(id.clone()));
-                let mut orphaned = crash.rest;
-                requeued.extend(crash.retry);
-                let x = &mut states[idx].extra;
-                // Collected-but-undispatched ids die with their owner's
-                // item cache; survivors re-collect the files.
-                orphaned.extend(x.own_queue.drain(..));
-                x.stealable = 0;
-                // Assigned-but-uncollected files go back to the queue.
-                for f in x.uncollected_files.drain(..) {
-                    file_queue.push_front(f);
-                }
-                if let Some(id) = crash.report {
-                    let fab = orchestrator::fabricate_crash_report(id, killed_by, idx, &e);
-                    orchestrator::record_fabricated(sink, &mut pr.run, &mut pr.prog, Some(idx), fab);
-                }
-                // With or without a replacement, the rest is redistributed by
-                // the dispatch below; if no worker is left to run it, it is
-                // swept up as not run after the loop.
-                requeued.extend(orphaned);
-                if restartable {
-                    pr.respawn(idx, &mut states, sink, |tx| {
-                        Ok(WorkerState::fresh(
-                            spawn_session(python, idx, n, worker_env, &session, tx)?,
-                            Lazy::default(),
-                        ))
-                    })?;
-                } else if pr.retire(idx, &e, &mut states, &mut ctl.designate, |s| {
-                    !s.dead && !s.ended
-                }) {
-                    break;
-                }
+                Ok(done @ Event::Done { .. }) => self.on_done(idx, done),
+                // Index-keyed events belong to the full pool mode; a lazy
+                // session never emits them.
+                Ok(Event::CollectionDone { .. })
+                | Ok(Event::NodeInput { .. })
+                | Ok(Event::ItemStart { .. })
+                | Ok(Event::ItemDone { .. })
+                | Ok(Event::Stopped { .. })
+                // Single-session only.
+                | Ok(Event::Interrupted {}) => Step::Next,
+                Err(e) => self.on_crash(idx, e, sink)?,
+            };
+            match step {
+                Step::Next => self.after_event(),
+                Step::Skip => {}
+                Step::Stop => break,
             }
         }
+        Ok(self.finish(sink))
+    }
 
-        let chunk = crate::scheduling::pool::chunk_size(ctl.total_items.max(1), states.len());
+    /// Wait for the next worker event, running the watchdog tick on each
+    /// timeout. `None` = stop (interrupted).
+    fn next_event(&mut self, sink: &mut Sink) -> Option<(usize, Result<Event>)> {
+        loop {
+            match self.pr.next(
+                std::time::Duration::from_millis(500),
+                sink,
+                &mut self.states,
+                |_, s| s.running.clone(),
+            ) {
+                Next::Event(idx, event) => {
+                    self.recorder.seen(idx);
+                    // A crash or pytest.exit() ends the test in flight.
+                    if matches!(event, Err(_) | Ok(Event::SessionExit { .. })) {
+                        self.recorder.done(idx);
+                    }
+                    return Some((idx, event));
+                }
+                Next::Timeout => self.pr.tick(sink, &mut self.states),
+                Next::Stop => return None,
+            }
+        }
+    }
+
+    fn on_report(&mut self, idx: usize, r: proto::Report, sink: &mut Sink) -> Step {
+        let s = &mut self.states[idx];
+        if let Some(id) = &s.running {
+            if self.retry.budget(id) > 0 {
+                s.attempt_failed |= r.outcome == "failed";
+                s.attempt.push(r);
+                return Step::Skip;
+            }
+        }
+        self.pr
+            .report(&mut self.ctl, &mut self.states, idx, r, sink, || {});
+        Step::Next
+    }
+
+    fn on_collect_error(
+        &mut self,
+        idx: usize,
+        path: String,
+        longrepr: String,
+        sink: &mut Sink,
+    ) -> Step {
+        if self.states[idx].outstanding.contains(&path) {
+            // A dispatched id its worker did not find when it collected
+            // the file again (steal / redistribution): the file
+            // parametrizes on run-time state (urllib3's test_wait.py, on
+            // whether `select.poll` exists). Left in `outstanding` it
+            // never resolved and the run hung; as a collect error it
+            // aborted the run. Its first collector has it cached: run it
+            // there.
+            let states = &mut self.states;
+            states[idx].outstanding.retain(|x| *x != path);
+            let home = self
+                .owner
+                .get(crate::text::nodeid_file(&path))
+                .copied()
+                .filter(|&o| o != idx && !states[o].dead && !states[o].ended);
+            match home {
+                Some(o) if !self.ctl.stopping => {
+                    let s = &mut states[o];
+                    s.outstanding.push_back(path.clone());
+                    let _ = s.worker.send(&proto::Command::RunIds { ids: vec![path] });
+                    s.finishing = false;
+                }
+                _ => self.pr.collect_error(path, longrepr, sink),
+            }
+            return Step::Next;
+        }
+        // A file collected again elsewhere (steal / redistribution)
+        // reports the same error: shown once.
+        // A `<session: X>` error escaped a worker's whole session
+        // (e.g. at unconfigure): recorded, not a collection abort,
+        // as in the eager pool (the worker's exit status 1 rides on).
+        let session_error = path.starts_with("<session: ");
+        self.pr.collect_error(path, longrepr, sink);
+        if !self.continue_on_collect_errors && !self.ctl.stopping && !session_error {
+            // pytest aborts on collection errors; in lazy mode the
+            // error can surface mid-run - stop dispatching and wind
+            // down (already-final outcomes stay reported).
+            self.collect_aborted = true;
+            self.ctl.stopping = true;
+            orchestrator::stop_all(&mut self.states);
+        }
+        Step::Next
+    }
+
+    fn on_ready(
+        &mut self,
+        idx: usize,
+        cache_dir: Option<String>,
+        rootdir: Option<String>,
+        reported_maxfail: Option<u64>,
+    ) -> Step {
+        // pytest's own `-x`/`--maxfail` resolution (argv + ini
+        // `addopts` / PYTEST_ADDOPTS) is authoritative; every worker
+        // reports the same value before its first RunFiles.
+        if reported_maxfail.is_some() {
+            self.ctl.maxfail = reported_maxfail;
+        }
+        if let Some(cd) = cache_dir {
+            self.pr.cache_dir.get_or_insert(cd);
+        }
+        if let Some(rd) = &rootdir {
+            self.pr.sources.set_rootdir(rd);
+        }
+        self.states[idx].extra.ready = true;
+        Step::Next
+    }
+
+    fn on_file_collected(
+        &mut self,
+        idx: usize,
+        path: String,
+        ids: Vec<String>,
+        ser: Vec<String>,
+        flaky: HashMap<String, u32>,
+        deselected: u64,
+    ) -> Step {
+        let (pr, ctl) = (&mut self.pr, &mut self.ctl);
+        pr.run.deselected += deselected;
+        ctl.total_items += ids.len();
+        pr.prog.set_total(ctl.total_items);
+        pr.sources.record(&ids);
+        if let Some(id) = ids.first() {
+            self.owner
+                .entry(crate::text::nodeid_file(id).to_string())
+                .or_insert(idx);
+        }
+        let s = &mut self.states[idx];
+        if let Some(pos) = s.extra.uncollected_files.iter().position(|f| *f == path) {
+            s.extra.uncollected_files.remove(pos);
+        }
+        // Serial items run on the designate, post-parallel; the
+        // rest queue for dispatch (owner-preferred).
+        let ser_set: HashSet<&String> = ser.iter().collect();
+        let queued = ids.iter().filter(|i| !ser_set.contains(i));
+        s.extra.stealable += queued
+            .clone()
+            .filter(|i| stealable(self.steal, &self.over_share, i))
+            .count();
+        s.extra.own_queue.extend(queued.cloned());
+        self.serial.extend(ser);
+        self.retry.marked.extend(flaky);
+        // Every file collected: the run's test count is final, so the
+        // auto-quarantine cap can settle the held failures.
+        if self.file_queue.is_empty()
+            && self
+                .states
+                .iter()
+                .all(|s| s.extra.uncollected_files.is_empty())
+        {
+            ctl.fail_count.set_total(ctl.total_items);
+            ctl.trip_maxfail(&mut pr.run, &mut self.states);
+        }
+        Step::Next
+    }
+
+    fn on_item_start(
+        &mut self,
+        idx: usize,
+        id: String,
+        timeout: Option<f64>,
+        sink: &mut Sink,
+    ) -> Step {
+        self.states[idx].start(
+            id.clone(),
+            orchestrator::watchdog_for(self.cfg.worker_timeout, timeout),
+        );
+        if self.journaling {
+            if self.journaled.insert(id.clone()) {
+                self.recorder.start(idx, id.clone());
+            } else {
+                self.recorder.untracked();
+            }
+        }
+        self.pr.prog.item_started(sink, idx, id);
+        Step::Next
+    }
+
+    fn on_stopped(&mut self, idx: usize, unrun: Vec<String>) -> Step {
+        let s = &mut self.states[idx];
+        s.finishing = true;
+        for id in &unrun {
+            s.forget(id);
+        }
+        if !self.ctl.stopping {
+            // The worker's own session stopped (not a global stop):
+            // it left its run loop and takes no more ids or files.
+            // What it still had comes back at its Done.
+            s.ended = true;
+            self.requeued.extend(unrun);
+        }
+        Step::Next
+    }
+
+    fn on_session_exit(&mut self, idx: usize, reason: String, returncode: i32) -> Step {
+        // pytest.exit() in a test ends the whole run (see the full
+        // pool): stop every worker; the calling test has no outcome.
+        if let Some(id) = self.states[idx].session_exit() {
+            self.pr.run.forget_unfinished(&id);
+        }
+        self.pr
+            .run
+            .session_exit
+            .get_or_insert(crate::reporting::report::SessionExit { reason, returncode });
+        if !self.ctl.stopping {
+            self.ctl.stopping = true;
+            orchestrator::stop_all(&mut self.states);
+        }
+        Step::Next
+    }
+
+    fn on_done(&mut self, idx: usize, done: Event) -> Step {
+        let all_done = self.pr.on_done(done);
+        let s = &mut self.states[idx];
+        s.dead = true;
+        // A session that ended on its own never ran what reached it
+        // after it left its loop. Hand it to the live workers, unless
+        // the run is stopping (as the crash path does).
+        let left = std::mem::take(&mut s.outstanding);
+        let own: Vec<String> = s.extra.own_queue.drain(..).collect();
+        s.extra.stealable = 0;
+        let files = std::mem::take(&mut s.extra.uncollected_files);
+        if !self.ctl.stopping {
+            self.requeued.extend(left);
+            self.requeued.extend(own);
+            for f in files.into_iter().rev() {
+                self.file_queue.push_front(f);
+            }
+        }
+        if all_done {
+            Step::Stop
+        } else {
+            Step::Next
+        }
+    }
+
+    fn on_crash(&mut self, idx: usize, e: anyhow::Error, sink: &mut Sink) -> Result<Step> {
+        // Name the cause (exit status, stderr tail) before anything below
+        // reaps the worker, which kills first and would hide it.
+        let e = self.states[idx].worker.explain_failure(e);
+        // The limit that killed it, when the watchdog did (names it in the
+        // fabricated failure).
+        let killed_by = if self.states[idx].timeout_killed {
+            self.states[idx].running_watchdog
+        } else {
+            None
+        };
+        let restartable = self.pr.restartable(self.states[idx].extra.ready);
+        // The id IS the nodeid for the known-flaky gate.
+        let crash = self.states[idx].crash(restartable, &mut self.retry, |id| Some(id.clone()));
+        let mut orphaned = crash.rest;
+        self.requeued.extend(crash.retry);
+        let x = &mut self.states[idx].extra;
+        // Collected-but-undispatched ids die with their owner's
+        // item cache; survivors re-collect the files.
+        orphaned.extend(x.own_queue.drain(..));
+        x.stealable = 0;
+        // Assigned-but-uncollected files go back to the queue.
+        for f in x.uncollected_files.drain(..) {
+            self.file_queue.push_front(f);
+        }
+        if let Some(id) = crash.report {
+            let fab = orchestrator::fabricate_crash_report(id, killed_by, idx, &e);
+            orchestrator::record_fabricated(
+                sink,
+                &mut self.pr.run,
+                &mut self.pr.prog,
+                Some(idx),
+                fab,
+            );
+        }
+        // With or without a replacement, the rest is redistributed by
+        // the dispatch below; if no worker is left to run it, it is
+        // swept up as not run after the loop.
+        self.requeued.extend(orphaned);
+        if restartable {
+            let (cfg, session) = (self.cfg, &self.session);
+            self.pr.respawn(idx, &mut self.states, sink, |tx| {
+                Ok(WorkerState::fresh(
+                    spawn_session(cfg.python, idx, cfg.n, cfg.worker_env, session, tx)?,
+                    Lazy::default(),
+                ))
+            })?;
+            return Ok(Step::Next);
+        }
+        let gone = self
+            .pr
+            .retire(idx, &e, &mut self.states, &mut self.ctl.designate, |s| {
+                !s.dead && !s.ended
+            });
+        Ok(if gone { Step::Stop } else { Step::Next })
+    }
+
+    /// After each handled event: hand out files, top up ids, then release or
+    /// end sessions.
+    fn after_event(&mut self) {
+        let chunk =
+            crate::scheduling::pool::chunk_size(self.ctl.total_items.max(1), self.states.len());
 
         // File assignment: a worker takes a batch of files (see
         // `file_batch`) when `wants_files`.
-        if !ctl.stopping {
-            assign_files(&mut states, &mut file_queue, &file_weights, chunk);
+        if !self.ctl.stopping {
+            assign_files(
+                &mut self.states,
+                &mut self.file_queue,
+                &self.file_weights,
+                chunk,
+            );
         }
 
         // Id dispatch: top up any worker below the refill threshold. Sources
         // in order: requeued (reruns/redistribution), the worker's own
         // queue, then STEAL from the longest queue (only when no files left).
-        if !ctl.stopping {
+        if !self.ctl.stopping {
             dispatch_ids(
-                &mut states,
-                &mut requeued,
-                &file_queue,
-                steal,
-                &over_share,
+                &mut self.states,
+                &mut self.requeued,
+                &self.file_queue,
+                self.steal,
+                &self.over_share,
                 chunk,
             );
         }
 
         release_or_end(
-            &mut states,
-            &ctl,
-            &mut serial,
-            &mut serial_active,
-            &requeued,
-            &file_queue,
+            &mut self.states,
+            &self.ctl,
+            &mut self.serial,
+            &mut self.serial_active,
+            &self.requeued,
+            &self.file_queue,
         );
     }
 
-    // Work left after the last worker ended (every worker able to run it died
-    // for good, or a session ended on its own with ids still handed to it):
-    // report what never ran instead of dropping it from the artifacts. Ids
-    // are known for collected files; a file nobody collected can only be
-    // named as a collection error. Not after a -x/--maxfail or
-    // collection-error stop, where unrun is expected. On a clean finish
-    // every queue is empty and this records nothing.
-    if !ctl.stopping {
-        let reason = if pr.lost_worker {
-            orchestrator::LOST_NO_WORKER
-        } else {
-            orchestrator::LOST_SESSION_ENDED
-        };
-        let unrun: Vec<String> = requeued
-            .drain(..)
-            .chain(states.iter_mut().flat_map(|s| s.extra.own_queue.drain(..)))
-            .chain(serial.drain(..))
-            .collect();
-        for id in unrun {
-            let fab = orchestrator::fabricate_lost_report(id, reason);
-            orchestrator::record_fabricated(sink, &mut pr.run, &mut pr.prog, None, fab);
-        }
-        let uncollected: Vec<String> = file_queue
-            .iter()
-            .cloned()
-            .chain(
-                states
-                    .iter()
-                    .flat_map(|s| s.extra.uncollected_files.iter().cloned()),
-            )
-            .collect();
-        for f in uncollected {
-            pr.run.collect_error(f, format!("not collected: {reason}"));
-        }
-    }
-    // Files left uncollected (-x/--maxfail or a collection error stopped the
-    // run) make `total_items` a partial count; record 0 then, which skips
-    // replay's size-drift check instead of flagging a suite change.
-    let fully_collected =
-        file_queue.is_empty() && states.iter().all(|s| s.extra.uncollected_files.is_empty());
-    // -x can stop the run before every file is collected, leaving the count
-    // unsettled: the collected files still bound it better than what reported.
-    pr.run.cap_total = Some(ctl.fail_count.total.unwrap_or(ctl.total_items));
-    // Persist the schedule for `rstest replay`. Best-effort, like run_pool. No
-    // collection hash: lazy never agrees on one ordered nodeid list, so replay's
-    // drift check falls back to the collected count (when it is complete).
-    if let (true, Some(dist)) = (journaling, journal_dist) {
-        let (recorder, timeline) = recorder.finish();
-        let mut journal = crate::replay::Journal::record(
-            worker_env.run_uid.clone(),
-            n,
-            dist.to_string(),
-            None,
-            args.to_vec(),
-            None,
-            if fully_collected {
-                ctl.total_items as u64
+    /// Wind-down: report what no worker was left to run, write the replay
+    /// journal, and build the outcome.
+    fn finish(mut self, sink: &mut Sink) -> PoolOutcome {
+        let pr = &mut self.pr;
+        let states = &mut self.states;
+        let ctl = &self.ctl;
+        // Work left after the last worker ended (every worker able to run it died
+        // for good, or a session ended on its own with ids still handed to it):
+        // report what never ran instead of dropping it from the artifacts. Ids
+        // are known for collected files; a file nobody collected can only be
+        // named as a collection error. Not after a -x/--maxfail or
+        // collection-error stop, where unrun is expected. On a clean finish
+        // every queue is empty and this records nothing.
+        if !ctl.stopping {
+            let reason = if pr.lost_worker {
+                orchestrator::LOST_NO_WORKER
             } else {
-                0
-            },
-            recorder,
-        );
-        journal.timeline = Some(timeline);
-        crate::replay::write(&journal);
+                orchestrator::LOST_SESSION_ENDED
+            };
+            let unrun: Vec<String> = self
+                .requeued
+                .drain(..)
+                .chain(states.iter_mut().flat_map(|s| s.extra.own_queue.drain(..)))
+                .chain(self.serial.drain(..))
+                .collect();
+            for id in unrun {
+                let fab = orchestrator::fabricate_lost_report(id, reason);
+                orchestrator::record_fabricated(sink, &mut pr.run, &mut pr.prog, None, fab);
+            }
+            let uncollected: Vec<String> = self
+                .file_queue
+                .iter()
+                .cloned()
+                .chain(
+                    states
+                        .iter()
+                        .flat_map(|s| s.extra.uncollected_files.iter().cloned()),
+                )
+                .collect();
+            for f in uncollected {
+                pr.run.collect_error(f, format!("not collected: {reason}"));
+            }
+        }
+        // Files left uncollected (-x/--maxfail or a collection error stopped the
+        // run) make `total_items` a partial count; record 0 then, which skips
+        // replay's size-drift check instead of flagging a suite change.
+        let fully_collected = self.file_queue.is_empty()
+            && states.iter().all(|s| s.extra.uncollected_files.is_empty());
+        // -x can stop the run before every file is collected, leaving the count
+        // unsettled: the collected files still bound it better than what reported.
+        pr.run.cap_total = Some(ctl.fail_count.total.unwrap_or(ctl.total_items));
+        // Persist the schedule for `rstest replay`. Best-effort, like the eager
+        // pool. No collection hash: lazy never agrees on one ordered nodeid
+        // list, so replay's drift check falls back to the collected count (when
+        // it is complete).
+        if let (true, Some(dist)) = (self.journaling, self.journal_dist) {
+            let (recorder, timeline) = self.recorder.finish();
+            let mut journal = crate::replay::Journal::record(
+                self.cfg.worker_env.run_uid.clone(),
+                self.cfg.n,
+                dist.to_string(),
+                None,
+                self.cfg.args.to_vec(),
+                None,
+                if fully_collected {
+                    ctl.total_items as u64
+                } else {
+                    0
+                },
+                recorder,
+            );
+            journal.timeline = Some(timeline);
+            crate::replay::write(&journal);
+        }
+        let workers = self.states.into_iter().map(|s| s.worker).collect();
+        let mut out = self
+            .pr
+            .finish(workers, self.cfg.reruns, self.collect_aborted);
+        // Lazy collection shards at file granularity with no global nodeid hash,
+        // so shard-verify does not cover lazy runs (no collection hash), and it
+        // records no `collect_seconds`: per-file collection timed under every
+        // worker's contention sums to far more than one eager worker's collection
+        // (2x on pandas at -n 14), and lazy runs refreshing it would ratchet the
+        // auto-lazy budget up. Only eager runs measure what lazy saves.
+        out.lazy = true;
+        out
     }
-    let workers = states.into_iter().map(|s| s.worker).collect();
-    let mut out = pr.finish(workers, reruns, collect_aborted);
-    // Lazy collection shards at file granularity with no global nodeid hash,
-    // so shard-verify does not cover lazy runs (no collection hash), and it
-    // records no `collect_seconds`: per-file collection timed under every
-    // worker's contention sums to far more than one eager worker's collection
-    // (2x on pandas at -n 14), and lazy runs refreshing it would ratchet the
-    // auto-lazy budget up. Only eager runs measure what lazy saves.
-    out.lazy = true;
-    Ok(out)
 }
 
 /// File assignment: a worker takes a batch of files (see
