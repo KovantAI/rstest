@@ -23,6 +23,9 @@ The bundled action does this for you: when tests fail in a parallel,
 unsharded run, it uploads `latest.json` as the artifact
 `rstest-replay-<artifact-suffix>` (for example
 `rstest-replay-Linux-py3.13`). Turn it off with `upload-replay: false`.
+Two jobs in one run with the same OS, Python version and working directory
+get the same name, and the later upload replaces the earlier one. Give each
+its own `artifact-suffix` to keep both journals.
 Skip to step 2.
 
 Without the action, or with an older one, add the upload step yourself,

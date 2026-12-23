@@ -110,10 +110,13 @@ inputs:
     default: "push"
   artifact-suffix:
     description: >-
-      Scopes this job's artifact names (cache segments and JUnit) so matrix legs
-      don't collide or mix caches. Empty (default) = derived from the runner OS,
-      Python version and working-directory, e.g. 'Linux-py3.13-libs-core'. Set it
-      explicitly when legs differ in some other way (e.g. a dependency matrix).
+      Scopes this job's artifact names (cache segments, JUnit and replay
+      journal) so matrix legs don't collide or mix caches. Empty (default) =
+      derived from the runner OS, Python version and working-directory, e.g.
+      'Linux-py3.13-libs-core'. Set it explicitly when legs differ in some other
+      way (e.g. a dependency matrix), or when several jobs or steps in one run
+      share OS, Python and working-directory: the JUnit and replay uploads
+      overwrite, so the last one to finish replaces the others.
     required: false
     default: ""
   artifact-cache-dir:
