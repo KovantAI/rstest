@@ -137,6 +137,15 @@ pub(crate) enum Command {
         /// instead of one from the local cache. Takes precedence over RUN_ID.
         #[arg(long, value_name = "FILE")]
         journal: Option<PathBuf>,
+        /// Fetch the journal of a failed GitHub Actions run (its id, or its
+        /// URL) with the `gh` CLI and replay it: the `rstest-replay-*`
+        /// artifact the rstest action uploads on failure.
+        #[arg(long, value_name = "RUN", conflicts_with_all = ["run_id", "journal"])]
+        ci: Option<String>,
+        /// With `--ci`, which journal when a matrix uploaded several: any part
+        /// of the artifact name, e.g. `py3.12`.
+        #[arg(long, value_name = "NAME", requires = "ci")]
+        leg: Option<String>,
     },
 
     /// Print one test's dossier from the caches without running anything:

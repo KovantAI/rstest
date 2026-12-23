@@ -19,7 +19,14 @@ download it next to a checkout of the failing commit, and replay it.
 
 ## 1. Upload the journal when the tests fail
 
-With the bundled action, give it an `id` and add one step after it:
+The bundled action does this for you: when tests fail in a parallel,
+unsharded run, it uploads `latest.json` as the artifact
+`rstest-replay-<artifact-suffix>` (for example
+`rstest-replay-Linux-py3.13`). Turn it off with `upload-replay: false`.
+Skip to step 2.
+
+Without the action, or with an older one, add the upload step yourself,
+after the action:
 
 ```yaml
       - uses: KovantAI/rstest-action@v0.16.0
@@ -74,20 +81,33 @@ save `junit.xml`.
   `$RSTEST_CACHE/replay/latest.json` for a single project, or
   `$RSTEST_CACHE/<slug>/replay/latest.json` per project at a monorepo root.
 
-## 2. Check out the failing commit and download the journal
+## 2. Check out the failing commit
 
 ```console
 $ git checkout <failing-sha>
 $ pip install -r requirements.txt          # same deps as CI (use your lockfile)
-$ gh run download <run-id> -n rstest-replay-tests-0 -D ci-replay   # job "tests", matrix index 0
 ```
-
-Run `gh run download <run-id>` with no `-n` to fetch every artifact of the run
-if you're unsure of the name.
 
 ## 3. Replay it
 
+With the [GitHub CLI](https://cli.github.com/) (`gh`) installed and logged
+in, pass the run id or the run's URL. rstest downloads the run's
+`rstest-replay-*` artifact and replays it:
+
 ```console
+$ rstest replay --ci https://github.com/OWNER/REPO/actions/runs/123
+rstest: replay: fetched .rstest_cache/replay/ci/123/latest.json
+```
+
+When several matrix legs failed, the run has one journal per leg, and rstest
+lists them. Pick one with `--leg` and any part of its name:
+`rstest replay --ci 123 --leg py3.12`.
+
+Elsewhere, or for a journal uploaded under another name, download it and pass
+the file:
+
+```console
+$ gh run download <run-id> -n rstest-replay-tests-0 -D ci-replay
 $ rstest replay --journal ci-replay/latest.json
 rstest: replay: run 18d93d9429580fb015f7d (0.16.0 recorded), 4 worker(s), 22 test(s) across 4 slot(s)
 rstest: replay: args: tests -k 'not slow'

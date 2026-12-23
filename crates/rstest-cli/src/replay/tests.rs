@@ -381,7 +381,7 @@ fn run_replay_warns_about_the_journal_then_runs_its_args() {
     std::fs::write(&path, serde_json::to_vec(&j).unwrap()).unwrap();
     let cli = <crate::Cli as clap::Parser>::parse_from(["rstest"]);
     let (mut sink, cap) = crate::reporting::sink::Sink::captured();
-    let err = run_replay(&cli, None, Some(&path), &mut sink)
+    let err = run_replay(&cli, None, Some(&path), None, &mut sink)
         .unwrap_err()
         .to_string();
     let _ = std::fs::remove_dir_all(&base);
@@ -412,7 +412,7 @@ fn run_replay_warns_about_the_journal_then_runs_its_args() {
     assert_eq!(lines.len(), 5, "{lines:?}");
     // A missing journal fails before printing anything.
     let (mut sink, cap) = crate::reporting::sink::Sink::captured();
-    assert!(run_replay(&cli, None, Some(&base.join("gone.json")), &mut sink).is_err());
+    assert!(run_replay(&cli, None, Some(&base.join("gone.json")), None, &mut sink).is_err());
     assert_eq!(cap.err(), "");
 }
 
@@ -443,4 +443,81 @@ fn sanitize_blocks_traversal_and_exotic_chars() {
     assert_eq!(sanitize(".."), "_");
     assert_eq!(sanitize("."), "_");
     assert_eq!(sanitize("a/b\\c"), "a_b_c");
+}
+
+fn ci_root(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("rstest-replay-ci-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    d
+}
+
+#[test]
+fn ci_fetch_downloads_the_one_replay_artifact() {
+    use crate::remote::gh::tests::FakeGh;
+    let gh = FakeGh::new(&["rstest-junit-Linux-py3.13", "rstest-replay-Linux-py3.13"]);
+    let root = ci_root("one");
+    let path = fetch_ci_journal(&gh, "https://github.com/o/r/actions/runs/9", None, &root).unwrap();
+    assert_eq!(path, root.join("9").join(LATEST));
+    assert!(path.is_file());
+    let calls = gh.calls.borrow();
+    assert!(
+        calls[1].contains(&"rstest-replay-Linux-py3.13".to_string()),
+        "{calls:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn ci_fetch_picks_a_matrix_leg_or_lists_them() {
+    use crate::remote::gh::tests::FakeGh;
+    let legs = ["rstest-replay-Linux-py3.12", "rstest-replay-Linux-py3.13"];
+    let root = ci_root("legs");
+    // Several journals and no --leg: list them, download nothing.
+    let gh = FakeGh::new(&legs);
+    let err = fetch_ci_journal(&gh, "9", None, &root)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("--leg") && err.contains("py3.12") && err.contains("py3.13"),
+        "{err}"
+    );
+    assert_eq!(gh.calls.borrow().len(), 1, "no download");
+    // --leg narrows to one.
+    let gh = FakeGh::new(&legs);
+    fetch_ci_journal(&gh, "9", Some("py3.12"), &root).unwrap();
+    assert!(gh.calls.borrow()[1].contains(&legs[0].to_string()));
+    // --leg matching nothing names what exists.
+    let gh = FakeGh::new(&legs);
+    let err = fetch_ci_journal(&gh, "9", Some("py3.9"), &root)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("py3.9") && err.contains(legs[1]), "{err}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn ci_fetch_explains_a_run_without_a_journal() {
+    use crate::remote::gh::tests::FakeGh;
+    let gh = FakeGh::new(&["rstest-junit-Linux-py3.13"]);
+    let err = fetch_ci_journal(&gh, "9", None, &ci_root("none"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("no rstest-replay-* artifact") && err.contains("upload-replay"),
+        "{err}"
+    );
+}
+
+#[test]
+fn ci_fetched_journal_replaces_an_older_download() {
+    use crate::remote::gh::tests::FakeGh;
+    // gh refuses to overwrite: a second fetch of the same run must still work
+    // and hold the new bytes.
+    let root = ci_root("again");
+    let mut gh = FakeGh::new(&["rstest-replay-x"]);
+    fetch_ci_journal(&gh, "9", None, &root).unwrap();
+    gh.payload = b"{\"new\":1}".to_vec();
+    let path = fetch_ci_journal(&gh, "9", None, &root).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), b"{\"new\":1}");
+    let _ = std::fs::remove_dir_all(&root);
 }

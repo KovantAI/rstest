@@ -159,6 +159,46 @@ jobs:
           test "${{ steps.nothing.outcome }}" = "failure" \
             || { echo "expected exit ${{ steps.nothing.outputs.exit-code }} to fail the ratio gate, got ${{ steps.nothing.outcome }}"; exit 1; }
 
+  replay-upload:
+    name: replay journal uploaded on failure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: scaffold suite (3 pass, 1 fail)
+        run: |
+          mkdir -p smoke
+          cat > smoke/test_r.py <<'EOF'
+          def test_a():
+              assert True
+
+          def test_b():
+              assert True
+
+          def test_c():
+              assert True
+
+          def test_fail():
+              assert False
+          EOF
+      - uses: ./.github/actions/rstest
+        id: run
+        continue-on-error: true
+        with:
+          python-version: "3.13"
+          runner: plain
+          working-directory: smoke
+          args: "-n 2"
+      # The name `rstest replay --ci` looks for: rstest-replay-<artifact-suffix>.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rstest-replay-Linux-py3.13-smoke
+          path: got
+      - name: assert the journal was uploaded
+        run: |
+          set -euo pipefail
+          test "${{ steps.run.outputs.exit-code }}" = "1" || { echo "expected exit 1"; exit 1; }
+          python -c "import json; j = json.load(open('got/latest.json')); assert j['workers'] >= 2, j"
+
   doctor-gate:
     name: doctor-metric gate
     runs-on: ubuntu-latest

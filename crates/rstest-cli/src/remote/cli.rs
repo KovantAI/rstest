@@ -27,7 +27,7 @@ pub trait CommandRunner {
 }
 
 /// Real runner over `std::process::Command`.
-struct RealRunner;
+pub(crate) struct RealRunner;
 
 impl CommandRunner for RealRunner {
     fn run(&self, program: &str, args: &[String], stdin: Option<&[u8]>) -> Result<CliOutput> {
