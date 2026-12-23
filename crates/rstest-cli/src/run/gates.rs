@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 
-use super::{PostRun, RunConfig};
+use super::{PostRun, RunConfig, RunPath};
 use crate::proto;
 use crate::reporting::absorbed::{self, AbsorbedWait};
 use crate::reporting::ci::{
@@ -464,13 +464,12 @@ pub(super) fn run_post_gates(
 ) -> Result<i32> {
     let RunConfig {
         n,
-        passthrough,
-        single_worker_reruns,
         ref doctor_gate,
-        ref dist_name,
+        dist,
         ref scope,
         ..
     } = *cfg;
+    let passthrough = cfg.path.is_passthrough();
     let PostRun {
         start,
         started_epoch,
@@ -509,7 +508,7 @@ pub(super) fn run_post_gates(
             crate::coverage_skip::coverage_requested(&crate::cov_scope::effective_pytest_args(
                 scope, args,
             )),
-            n > 1 || single_worker_reruns,
+            cfg.path.is_pool(),
         );
     }
     let want_diff = cfg.cov_diff_fail_under.is_some() || cfg.cov_diff_json.is_some();
@@ -592,7 +591,7 @@ pub(super) fn run_post_gates(
     }
     // Each-mode ids carry the [gwN] suffix and every test ran N times, so
     // they would poison the duration cache used for LPT scheduling.
-    if dist_name != "each" && !replay {
+    if dist != pool::Dist::Each && !replay {
         save_run_records(cfg, post, outcome, args, exitstatus, history, sink);
     }
     write_final_report_json(cfg, post, outcome, n)?;
@@ -630,8 +629,7 @@ fn gate_coverage(
     sink: &mut Sink,
 ) -> (i32, bool) {
     let RunConfig {
-        n,
-        single_worker_reruns,
+        path,
         mode,
         ref python,
         ..
@@ -667,7 +665,7 @@ fn gate_coverage(
     // in its normal mode, which already combined, reported and gated
     // --cov-fail-under; covtool then only builds the index and scores the
     // diff instead of printing the table and FAIL line a second time.
-    if n <= 1 && !single_worker_reruns && mode == progress::Mode::Pytest {
+    if path == RunPath::SingleWorker && mode == progress::Mode::Pytest {
         cmd.arg("--rstest-cov-reported");
     }
     // `--fork-pool=app`: the lines the warm template ran importing the app,
@@ -839,8 +837,8 @@ fn gate_doctor(
 /// Printed on stderr so --output json/tap keep stdout a pure machine stream.
 /// Returns whether a leak breaches the gate.
 fn gate_leaks(cfg: &RunConfig, outcome: &pool::PoolOutcome, sink: &mut Sink) -> bool {
+    let passthrough = cfg.path.is_passthrough();
     let RunConfig {
-        passthrough,
         doctor,
         fail_on_leak,
         xleak_strict,
@@ -1028,7 +1026,7 @@ fn save_run_records(
     history: history::RunHistory,
     sink: &mut Sink,
 ) {
-    let RunConfig { n, passthrough, .. } = *cfg;
+    let n = cfg.n;
     let PostRun {
         start,
         started_epoch,
@@ -1061,7 +1059,7 @@ fn save_run_records(
     }
     // The wall per collection mode, so auto-lazy can stop picking lazy
     // where it measured slower. Parallel pool runs only.
-    if n >= 2 && !passthrough {
+    if cfg.parallel() {
         durations::save_mode_wall(
             outcome.lazy,
             start.elapsed().as_secs_f64(),
@@ -1315,7 +1313,7 @@ fn carry_forward_coverage(
 /// (local green env, or one pushed by `--cache-push`) needs this; a shard is
 /// the caller's call.
 fn whole_suite(cfg: &RunConfig, post: &PostRun, run: &report::Run, args: &[String]) -> bool {
-    !cfg.passthrough
+    !cfg.path.is_passthrough()
         && !post.since_green
         && post.changed_base.is_none()
         && !post.incremental_active

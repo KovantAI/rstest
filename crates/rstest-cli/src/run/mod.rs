@@ -33,7 +33,7 @@ use crate::reporting::{color, flakes, progress, report};
 use crate::scheduling::{durations, pool, warm, worker};
 use crate::{config, coverage_skip, discover, doctor, migrate, mono, select};
 use cache::{preflight_cache, pull_shared_cache, run_cache_compact};
-use dispatch::{dispatch_run, resolve_order, DispatchSelection};
+use dispatch::{dispatch_run, resolve_order, DispatchSelection, RunPath};
 use incremental::resolve_incremental;
 use lazy::DurationCache;
 pub(crate) use workers::check_workers;
@@ -318,8 +318,8 @@ struct RunConfig {
     numprocesses: String,
     /// Resolved worker count (forced to 1 for the single-worker rerun pool).
     n: usize,
-    /// `--dist` name, validated but kept as a string (lazy/each check it).
-    dist_name: String,
+    /// `--dist`, parsed once.
+    dist: pool::Dist,
     /// Resolved `--order` (validated up front like `--dist`).
     order: pool::Order,
     /// Whether `--order` came from the flag or `[tool.rstest]` (vs the auto
@@ -328,7 +328,11 @@ struct RunConfig {
     reruns: u32,
     known_flaky: Option<std::collections::HashSet<String>>,
     worker_timeout: Option<u64>,
-    passthrough: bool,
+    /// Where the tests run, resolved once (lazy is set after collection is
+    /// chosen, see [`RunPath::with_lazy`]).
+    path: RunPath,
+    /// The pool has one worker because `--reruns` needs the orchestrator's
+    /// rerun loop at `-n <= 1` (`n` is 1, `path` a pool).
     single_worker_reruns: bool,
     very_verbose: bool,
     mode: progress::Mode,
@@ -375,6 +379,14 @@ struct RunConfig {
     only_rerun: Vec<String>,
 }
 
+impl RunConfig {
+    /// The parallel pool: `-n >= 2`, not passthrough. What dispatch filters
+    /// (`--shuffle`, `--shard`, `--budget`, `--incremental`, replay) need.
+    fn parallel(&self) -> bool {
+        self.path.is_pool() && !self.single_worker_reruns
+    }
+}
+
 /// Resolve [`RunConfig`] from the CLI, `[tool.rstest]` settings, and forwarded
 /// pytest args (CLI > settings > built-in defaults). Validates `--dist` and
 /// `--doctor-fail-on` up front and resolves the interpreter, so a bad value or a
@@ -386,15 +398,14 @@ fn resolve_run_config(
     sink: &mut Sink,
 ) -> Result<RunConfig> {
     let numprocesses = cli.numprocesses.clone().unwrap_or_else(|| "auto".into());
-    let dist_name = cli.dist.clone().unwrap_or_else(|| "load".into());
-    // Validate once, up front: every run path (byte-exact, lazy, pool) shares
-    // this name, so an invalid value must error the same way regardless of
-    // suite size, not slip through the lazy/small-suite path silently. The name
-    // stays a string downstream (lazy/each checks); dispatch_run re-parses it to
-    // the enum via the same `FromStr`.
-    dist_name
-        .parse::<pool::Dist>()
-        .map_err(|e| anyhow::anyhow!(e))?;
+    // Parsed once, up front: every run path (byte-exact, lazy, pool) shares
+    // it, so an invalid value errors the same way regardless of suite size.
+    let dist: pool::Dist = cli
+        .dist
+        .as_deref()
+        .unwrap_or("load")
+        .parse()
+        .map_err(|e: String| anyhow::anyhow!(e))?;
     let reruns = cli.reruns.unwrap_or(0);
     // Flaky-aware reruns: when on, load the prior flaky set ONCE so the pool
     // can gate rerun eligibility on it. None = feature off (no gating).
@@ -419,6 +430,7 @@ fn resolve_run_config(
     // the rerun loop is orchestrator-side (rerunfailures neutralized inside).
     // Passthrough can't be pooled, so reruns stay inert there.
     let single_worker_reruns = reruns > 0 && n <= 1 && !passthrough;
+    let path = RunPath::resolve(passthrough, n, single_worker_reruns);
     // Resolve `--order` here, not at pool dispatch, so a bad value errors on
     // every run path (same rule as `--dist` above).
     let order = resolve_order(cli)?;
@@ -458,7 +470,7 @@ fn resolve_run_config(
             ));
             progress::Mode::Dots
         }
-        None if n <= 1 && !single_worker_reruns && !passthrough => progress::Mode::Pytest,
+        None if path == RunPath::SingleWorker => progress::Mode::Pytest,
         None if verbose => progress::Mode::Verbose,
         None if sink.palette().live() => progress::Mode::Bar,
         None => progress::Mode::Dots,
@@ -519,13 +531,13 @@ fn resolve_run_config(
     Ok(RunConfig {
         numprocesses,
         n,
-        dist_name,
+        dist,
         order,
         order_explicit,
         reruns,
         known_flaky,
         worker_timeout,
-        passthrough,
+        path,
         single_worker_reruns,
         very_verbose,
         mode,
@@ -792,13 +804,13 @@ fn run_pipeline(
     let RunConfig {
         n,
         reruns,
-        passthrough,
         single_worker_reruns,
         very_verbose,
         mode,
         durations,
         ..
     } = cfg;
+    let passthrough = cfg.path.is_passthrough();
     let scope = cfg.scope.clone();
     let python = cfg.python.clone();
     // `--collect-only --report-json <p>` writes a structured discovery doc
@@ -875,6 +887,8 @@ fn run_pipeline(
     // set in one phase.
     let duration_cache = DurationCache::default();
     let inc = resolve_incremental(&cfg, cli, &args, since_green, &duration_cache, sink)?;
+    // Collection is chosen: a pool path that collects lazily is the lazy pool.
+    cfg.path = cfg.path.with_lazy(inc.lazy);
     // Load the --quarantine list once, before dispatch: fail-fast ordering needs
     // it (a quarantined test must not lead the queue and trip -x), and the
     // post-run demotion reuses it. Inert under passthrough. Replay never
@@ -938,9 +952,7 @@ fn run_pipeline(
         .or_else(join_stamp)
         .expect("run stamp joined once");
     // `--fork-pool=app`: only a pool run has a zygote to warm.
-    let warm_run = (cli.fork_pool == Some(warm::ForkPool::App)
-        && !passthrough
-        && (n > 1 || single_worker_reruns))
+    let warm_run = (cli.fork_pool == Some(warm::ForkPool::App) && cfg.path.is_pool())
         .then(|| {
             let key = warm::Key {
                 python: python.display().to_string(),
@@ -952,7 +964,7 @@ fn run_pipeline(
         })
         .flatten();
     cfg.worker_env.warm = warm_run.as_ref().map(|w| w.env.clone());
-    let pool = !passthrough && (n > 1 || single_worker_reruns);
+    let pool = cfg.path.is_pool();
     cfg.worker_env.report_spool = plugin_reports::spool_dir(pool, &scope, &args);
     let controller = plugin_reports::Controller::start(
         &python,
@@ -968,7 +980,6 @@ fn run_pipeline(
         shuffle_seed: inc.shuffle_seed,
         shard: inc.shard,
         budget: budget.as_ref(),
-        lazy: inc.lazy,
         quarantine: quarantine.as_ref(),
         durations: &duration_cache,
         env_fp: &env_fp,

@@ -98,12 +98,12 @@ pub(super) fn resolve_incremental(
 ) -> Result<Incremental> {
     let RunConfig {
         n,
-        passthrough,
         single_worker_reruns,
-        ref dist_name,
+        dist,
         ref scope,
         ..
     } = *cfg;
+    let (parallel, dist_name) = (cfg.parallel(), dist.name());
     // --shuffle reorders the orchestrator's dispatch queue, so it needs the
     // full-collection pool. Refusing (not ignoring) matters: a user probing for
     // order dependence must not get a silently ordered run. `is_lazy` is computed
@@ -111,8 +111,7 @@ pub(super) fn resolve_incremental(
     let is_lazy = collect_lazy(cli, dist_name, &cfg.python, args, n, cache, sink)?;
     let shuffle_seed = resolve_shuffle_seed(
         cli.shuffle.as_deref(),
-        n,
-        passthrough,
+        parallel,
         single_worker_reruns,
         is_lazy,
         dist_name,
@@ -126,19 +125,17 @@ pub(super) fn resolve_incremental(
     // orchestrator-side node-id (or, in lazy mode, file) filter.
     let shard = resolve_shard(
         cli.shard.as_deref(),
-        n,
-        passthrough,
+        parallel,
         single_worker_reruns,
         shuffle_seed.is_some(),
         dist_name,
     )?;
-    let budget = resolve_budget(cli.budget.as_deref(), n, passthrough, is_lazy, dist_name)?;
+    let budget = resolve_budget(cli.budget.as_deref(), parallel, is_lazy, dist_name)?;
     let active = cli.incremental
         && !since_green
         && cli.changed.is_none()
-        && dist_name.as_str() == "load"
-        && !passthrough
-        && n >= 2
+        && dist == crate::scheduling::pool::Dist::Load
+        && parallel
         && shard.is_none()
         && shuffle_seed.is_none()
         && !is_lazy;
@@ -227,8 +224,7 @@ pub(super) fn resolve_incremental(
 /// dist mode that dispatches tests (`--dist each` runs all of them everywhere).
 pub(super) fn resolve_budget(
     budget: Option<&str>,
-    n: usize,
-    passthrough: bool,
+    parallel: bool,
     is_lazy: bool,
     dist_name: &str,
 ) -> Result<Option<u64>> {
@@ -237,7 +233,7 @@ pub(super) fn resolve_budget(
     if secs == 0 {
         anyhow::bail!("--budget must be more than 0s");
     }
-    if n <= 1 || passthrough {
+    if !parallel {
         anyhow::bail!(
             "--budget needs the parallel pool (-n >= 2, no -s/--pdb/--co); the \
              single-worker path runs the session's own full suite with no dispatch filter"

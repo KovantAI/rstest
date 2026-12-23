@@ -472,22 +472,20 @@ fn resolve_order_budget_auto_failfast_explicit_wins() {
 
 #[test]
 fn resolve_budget_parses_and_refuses_what_it_cannot_pick_from() {
-    let ok = |spec| resolve_budget(Some(spec), 4, false, false, "load");
-    assert_eq!(resolve_budget(None, 0, true, true, "each").unwrap(), None);
+    let ok = |spec| resolve_budget(Some(spec), true, false, "load");
+    assert_eq!(resolve_budget(None, false, true, "each").unwrap(), None);
     assert_eq!(ok("90s").unwrap(), Some(90));
     assert_eq!(ok("5m").unwrap(), Some(300));
     assert_eq!(ok("45").unwrap(), Some(45));
     let err = |r: anyhow::Result<Option<u64>>| r.unwrap_err().to_string();
     assert!(err(ok("soon")).starts_with("--budget: invalid duration"));
     assert!(err(ok("0s")).contains("more than 0s"));
-    for (n, passthrough) in [(1, false), (0, false), (4, true)] {
-        let r = resolve_budget(Some("90s"), n, passthrough, false, "load");
-        assert!(err(r).contains("needs the parallel pool"));
-    }
-    assert!(err(resolve_budget(Some("90s"), 4, false, true, "load")).contains("--collect lazy"));
-    assert!(err(resolve_budget(Some("90s"), 4, false, false, "each")).contains("--dist each"));
+    let r = resolve_budget(Some("90s"), false, false, "load");
+    assert!(err(r).contains("needs the parallel pool"));
+    assert!(err(resolve_budget(Some("90s"), true, true, "load")).contains("--collect lazy"));
+    assert!(err(resolve_budget(Some("90s"), true, false, "each")).contains("--dist each"));
     // Affinity modes still dispatch tests: allowed.
-    assert!(resolve_budget(Some("90s"), 4, false, false, "loadfile").is_ok());
+    assert!(resolve_budget(Some("90s"), true, false, "loadfile").is_ok());
 }
 
 #[test]
@@ -1157,24 +1155,14 @@ fn dispatch_cache_compact_without_remote_errors() {
 fn resolve_shuffle_seed_none_and_happy_path() {
     // No flag => no seed, no error.
     assert_eq!(
-        resolve_shuffle_seed(
-            None,
-            4,
-            false,
-            false,
-            false,
-            "load",
-            &mut Sink::captured().0
-        )
-        .unwrap(),
+        resolve_shuffle_seed(None, true, false, false, "load", &mut Sink::captured().0).unwrap(),
         None
     );
     // A numeric seed parses through on the parallel pool.
     assert_eq!(
         resolve_shuffle_seed(
             Some("42"),
-            4,
-            false,
+            true,
             false,
             false,
             "load",
@@ -1186,8 +1174,7 @@ fn resolve_shuffle_seed_none_and_happy_path() {
     // `random` yields *some* seed (nondeterministic value).
     assert!(resolve_shuffle_seed(
         Some("random"),
-        4,
-        false,
+        true,
         false,
         false,
         "load",
@@ -1202,7 +1189,6 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     // Single-worker rerun pool: its own tailored message.
     assert!(resolve_shuffle_seed(
         Some("1"),
-        1,
         false,
         true,
         false,
@@ -1215,7 +1201,6 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     // Plain single-worker / passthrough.
     assert!(resolve_shuffle_seed(
         Some("1"),
-        1,
         false,
         false,
         false,
@@ -1227,8 +1212,7 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     .contains("needs the parallel pool"));
     assert!(resolve_shuffle_seed(
         Some("1"),
-        4,
-        true,
+        false,
         false,
         false,
         "load",
@@ -1238,8 +1222,7 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     // Lazy collection and --dist each are unsupported.
     assert!(resolve_shuffle_seed(
         Some("1"),
-        4,
-        false,
+        true,
         false,
         true,
         "load",
@@ -1250,8 +1233,7 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     .contains("--collect lazy"));
     assert!(resolve_shuffle_seed(
         Some("1"),
-        4,
-        false,
+        true,
         false,
         false,
         "each",
@@ -1263,8 +1245,7 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     // A non-numeric seed is rejected.
     assert!(resolve_shuffle_seed(
         Some("abc"),
-        4,
-        false,
+        true,
         false,
         false,
         "load",
@@ -1278,36 +1259,36 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
 #[test]
 fn resolve_shard_none_noop_and_happy_path() {
     assert_eq!(
-        resolve_shard(None, 4, false, false, false, "load").unwrap(),
+        resolve_shard(None, true, false, false, "load").unwrap(),
         None
     );
     // 1/1 is the whole suite => no filter.
     assert_eq!(
-        resolve_shard(Some("1/1"), 4, false, false, false, "load").unwrap(),
+        resolve_shard(Some("1/1"), true, false, false, "load").unwrap(),
         None
     );
     assert_eq!(
-        resolve_shard(Some("2/3"), 4, false, false, false, "load").unwrap(),
+        resolve_shard(Some("2/3"), true, false, false, "load").unwrap(),
         Some((2, 3))
     );
 }
 
 #[test]
 fn resolve_shard_rejects_incompatible_modes() {
-    assert!(resolve_shard(Some("2/3"), 1, false, true, false, "load")
+    assert!(resolve_shard(Some("2/3"), false, true, false, "load")
         .unwrap_err()
         .to_string()
         .contains("one-worker rerun pool"));
-    assert!(resolve_shard(Some("2/3"), 1, false, false, false, "load")
+    assert!(resolve_shard(Some("2/3"), false, false, false, "load")
         .unwrap_err()
         .to_string()
         .contains("needs the parallel pool"));
     // --shuffle active: shards must be machine-stable.
-    assert!(resolve_shard(Some("2/3"), 4, false, false, true, "load")
+    assert!(resolve_shard(Some("2/3"), true, false, true, "load")
         .unwrap_err()
         .to_string()
         .contains("not supported with --shuffle"));
-    assert!(resolve_shard(Some("2/3"), 4, false, false, false, "each")
+    assert!(resolve_shard(Some("2/3"), true, false, false, "each")
         .unwrap_err()
         .to_string()
         .contains("--dist each"));
@@ -1782,4 +1763,33 @@ fn banner_names_single_worker_mode() {
     let line = cap.out();
     assert!(line.contains("— single-worker mode"), "got {line}");
     assert!(!line.contains("pytest-exact"), "got {line}");
+}
+
+#[test]
+fn run_path_resolves_once_and_turns_lazy_only_from_the_pool() {
+    use RunPath::{Lazy, Passthrough, Pool, SingleWorker};
+    // (passthrough, n, single_worker_reruns) -> path
+    for (pt, n, swr, want) in [
+        (true, 8, false, Passthrough),
+        (true, 1, false, Passthrough),
+        (false, 1, false, SingleWorker),
+        (false, 0, false, SingleWorker),
+        (false, 1, true, Pool),
+        (false, 4, false, Pool),
+    ] {
+        assert_eq!(RunPath::resolve(pt, n, swr), want, "{pt} {n} {swr}");
+    }
+    assert_eq!(Pool.with_lazy(true), Lazy);
+    assert_eq!(Pool.with_lazy(false), Pool);
+    // `--collect lazy` never moves a single session onto a pool.
+    assert_eq!(SingleWorker.with_lazy(true), SingleWorker);
+    assert_eq!(Passthrough.with_lazy(true), Passthrough);
+    assert!(Lazy.is_pool() && Pool.is_pool() && !SingleWorker.is_pool());
+}
+
+#[test]
+fn dist_name_round_trips() {
+    for name in ["load", "loadfile", "loadscope", "loadgroup", "each"] {
+        assert_eq!(name.parse::<pool::Dist>().unwrap().name(), name);
+    }
 }

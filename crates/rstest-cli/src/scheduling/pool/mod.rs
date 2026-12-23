@@ -67,6 +67,17 @@ pub enum Dist {
 }
 
 impl Dist {
+    /// The `--dist` name ([`FromStr`](std::str::FromStr)'s inverse).
+    pub fn name(self) -> &'static str {
+        match self {
+            Dist::Load => "load",
+            Dist::Loadfile => "loadfile",
+            Dist::Loadscope => "loadscope",
+            Dist::Loadgroup => "loadgroup",
+            Dist::Each => "each",
+        }
+    }
+
     /// The affinity group a test belongs to; a dispatch never splits one.
     /// `Loadfile`: the file. `Loadscope`: the fixture scope, the nodeid minus
     /// its last segment (class methods key on `file::Class`, module functions
@@ -83,9 +94,8 @@ impl Dist {
 impl std::str::FromStr for Dist {
     type Err = String;
 
-    /// The single source of truth for the `--dist` name set: parsed once up
-    /// front to validate, and again to map to the enum. `Err` carries the
-    /// user-facing message so both call sites report identically.
+    /// The single source of truth for the `--dist` name set, parsed once per
+    /// run. `Err` carries the user-facing message.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Ok(match s {
             "load" => Dist::Load,

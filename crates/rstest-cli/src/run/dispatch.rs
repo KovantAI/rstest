@@ -23,7 +23,6 @@ pub(super) struct DispatchSelection<'a> {
     pub(super) shuffle_seed: Option<u64>,
     pub(super) shard: Option<(usize, usize)>,
     pub(super) budget: Option<&'a pool::Budget>,
-    pub(super) lazy: bool,
     pub(super) quarantine: Option<&'a super::quarantine::Quarantine>,
     pub(super) durations: &'a DurationCache,
     pub(super) env_fp: &'a str,
@@ -42,7 +41,6 @@ pub(super) fn dispatch_run(
         shuffle_seed,
         shard,
         budget,
-        lazy,
         quarantine,
         durations: duration_cache,
         env_fp,
@@ -51,13 +49,12 @@ pub(super) fn dispatch_run(
         n,
         reruns,
         worker_timeout,
-        passthrough,
-        single_worker_reruns,
+        path,
         mode,
         durations,
         order,
         order_explicit,
-        ref dist_name,
+        dist,
         ref known_flaky,
         ref worker_env,
         ref python,
@@ -69,7 +66,7 @@ pub(super) fn dispatch_run(
     // Replay pins a recorded schedule, which only the eager pool can honor.
     // The command layer forces `-n <recorded>` + `--collect full` and no
     // passthrough flags, so this is a guard against a stray incompatible arg.
-    if pinned.is_some() && (passthrough || n <= 1) {
+    if pinned.is_some() && !cfg.parallel() {
         anyhow::bail!(
             "replay needs the parallel pool (-n >= 2, no passthrough flags like -s/--pdb); \
              the journal was recorded from a pool run"
@@ -100,22 +97,14 @@ pub(super) fn dispatch_run(
         fork_prewarm: cfg.fork_pool.is_some(),
         quarantine,
     };
-    let path = if passthrough {
-        RunPath::Passthrough
-    } else if n <= 1 && !single_worker_reruns {
-        RunPath::SingleWorker
-    } else if lazy {
-        RunPath::Lazy
-    } else {
-        RunPath::Pool
-    };
-    if let Some(w) = order_ignored_warning(order, order_explicit, cfg.order_flag, dist_name, path) {
+    if let Some(w) = order_ignored_warning(order, order_explicit, cfg.order_flag, dist.name(), path)
+    {
         sink.warn(&w);
     }
     Ok(
         if matches!(path, RunPath::Passthrough | RunPath::SingleWorker) {
             // Byte-exact output: pytest's own terminal writer prints.
-            let io = if passthrough || mode == progress::Mode::Pytest {
+            let io = if path.is_passthrough() || mode == progress::Mode::Pytest {
                 worker::Stdio::Inherit
             } else {
                 worker::Stdio::Null
@@ -180,7 +169,7 @@ pub(super) fn dispatch_run(
                 }
                 if let Some(code) = fold_run_event(
                     event,
-                    passthrough,
+                    path.is_passthrough(),
                     &mut run,
                     &mut prog,
                     &mut fixtures,
@@ -287,13 +276,10 @@ pub(super) fn dispatch_run(
                 // default splits only a file over the fair share.
                 lazy_steal(dist_explicit),
                 // A shard is a partial suite: no journal (same as run_pool).
-                shard.is_none().then_some(dist_name.as_str()),
+                shard.is_none().then_some(dist.name()),
                 sink,
             )?
         } else {
-            let dist = dist_name
-                .parse::<pool::Dist>()
-                .map_err(|e| anyhow::anyhow!(e))?;
             if dist == pool::Dist::Each && reruns > 0 {
                 anyhow::bail!(
                     "--reruns is not supported with --dist each (every worker runs the \
@@ -523,6 +509,38 @@ pub(super) enum RunPath {
     Pool,
 }
 
+impl RunPath {
+    /// Resolved once per run, in `resolve_run_config`. A pool path turns
+    /// [`RunPath::Lazy`] later, once collection is chosen ([`Self::with_lazy`]).
+    /// The one-worker rerun pool (`--reruns` at `-n <= 1`) is a pool.
+    pub(super) fn resolve(passthrough: bool, n: usize, single_worker_reruns: bool) -> Self {
+        if passthrough {
+            RunPath::Passthrough
+        } else if n <= 1 && !single_worker_reruns {
+            RunPath::SingleWorker
+        } else {
+            RunPath::Pool
+        }
+    }
+
+    pub(super) fn with_lazy(self, lazy: bool) -> Self {
+        if lazy && self == RunPath::Pool {
+            RunPath::Lazy
+        } else {
+            self
+        }
+    }
+
+    pub(super) fn is_passthrough(self) -> bool {
+        self == RunPath::Passthrough
+    }
+
+    /// The orchestrator's worker pool (eager or lazy), the rerun pool included.
+    pub(super) fn is_pool(self) -> bool {
+        matches!(self, RunPath::Pool | RunPath::Lazy)
+    }
+}
+
 /// Heads-up when an explicit `--order fail-fast` lands on a run path that
 /// never builds a `--dist load` dispatch queue. At most ONE warning, and it
 /// names the actual cause, so following it enables the reordering. The
@@ -605,15 +623,14 @@ pub(super) fn check_order_shuffle(
 /// seed to `w` so a shuffled run is reproducible.
 pub(super) fn resolve_shuffle_seed(
     shuffle: Option<&str>,
-    n: usize,
-    passthrough: bool,
+    parallel: bool,
     single_worker_reruns: bool,
     is_lazy: bool,
     dist_name: &str,
     sink: &mut Sink,
 ) -> Result<Option<u64>> {
     let Some(v) = shuffle else { return Ok(None) };
-    if n <= 1 || passthrough {
+    if !parallel {
         if single_worker_reruns {
             anyhow::bail!(
                 "--shuffle is not supported by the one-worker rerun pool \
@@ -653,8 +670,7 @@ pub(super) fn resolve_shuffle_seed(
 /// meaningless under `--dist each`.
 pub(super) fn resolve_shard(
     shard: Option<&str>,
-    n: usize,
-    passthrough: bool,
+    parallel: bool,
     single_worker_reruns: bool,
     has_shuffle: bool,
     dist_name: &str,
@@ -664,7 +680,7 @@ pub(super) fn resolve_shard(
     if total == 1 {
         return Ok(None); // 1/1 is the whole suite: no-op.
     }
-    if n <= 1 || passthrough {
+    if !parallel {
         if single_worker_reruns {
             anyhow::bail!(
                 "--shard is not supported by the one-worker rerun pool \
