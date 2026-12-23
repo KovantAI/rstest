@@ -11,7 +11,7 @@ use super::lazy::{collect_lazy, DurationCache};
 use super::RunConfig;
 use crate::cli::Cli;
 use crate::reporting::sink::Sink;
-use crate::{config, cov_scope, coverage_skip, remote, select};
+use crate::{cov_scope, coverage_skip, remote, select};
 
 /// Resolved dispatch selection (`--shuffle`/`--shard`) plus the `--incremental`
 /// dispatch-level skip set and the state the post-run carry-forward needs.
@@ -91,7 +91,6 @@ pub(super) fn incremental_config(
 pub(super) fn resolve_incremental(
     cfg: &RunConfig,
     cli: &Cli,
-    settings: &config::RstestSettings,
     args: &[String],
     since_green: bool,
     cache: &DurationCache,
@@ -109,7 +108,7 @@ pub(super) fn resolve_incremental(
     // full-collection pool. Refusing (not ignoring) matters: a user probing for
     // order dependence must not get a silently ordered run. `is_lazy` is computed
     // once and reused by the incremental gate below.
-    let is_lazy = collect_lazy(cli, settings, dist_name, &cfg.python, args, n, cache, sink)?;
+    let is_lazy = collect_lazy(cli, dist_name, &cfg.python, args, n, cache, sink)?;
     let shuffle_seed = resolve_shuffle_seed(
         cli.shuffle.as_deref(),
         n,

@@ -89,8 +89,10 @@ pub fn run() -> Result<i32> {
     {
         cache::disable_for_run();
     }
-    run::arm_deadline(&cli)?;
     if cli.watch {
+        if cli.deadline.is_some() {
+            anyhow::bail!("--deadline is not supported with --watch (it bounds one run)");
+        }
         if cli.budget.is_some() {
             anyhow::bail!(
                 "--budget is not supported with --watch (each save already runs \

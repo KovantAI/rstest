@@ -262,11 +262,14 @@ fn resolve_changed_base_is_none_without_request() {
         .is_none());
 }
 
-fn settings_collect(mode: Option<&str>) -> RstestSettings {
-    RstestSettings {
+/// `cli()` with `[tool.rstest] collect` merged in.
+fn cli_collect(mode: Option<&str>) -> Cli {
+    let mut c = cli();
+    c.apply_settings(&RstestSettings {
         collect: mode.map(Into::into),
         ..Default::default()
-    }
+    });
+    c
 }
 
 #[test]
@@ -275,7 +278,6 @@ fn collect_lazy_cold_cache_stays_full() {
     // cache => auto sees ~0 known tests => full.
     assert!(!collect_lazy(
         &cli(),
-        &settings_collect(None),
         "load",
         std::path::Path::new("/nonexistent/python"),
         &[],
@@ -288,9 +290,8 @@ fn collect_lazy_cold_cache_stays_full() {
 
 #[test]
 fn collect_lazy_enabled_for_file_affine_dist() {
-    let s = settings_collect(Some("lazy"));
+    let s = cli_collect(Some("lazy"));
     assert!(collect_lazy(
-        &cli(),
         &s,
         "load",
         std::path::Path::new("/nonexistent/python"),
@@ -301,7 +302,6 @@ fn collect_lazy_enabled_for_file_affine_dist() {
     )
     .unwrap());
     assert!(collect_lazy(
-        &cli(),
         &s,
         "loadfile",
         std::path::Path::new("/nonexistent/python"),
@@ -327,8 +327,7 @@ fn collect_lazy_warns_when_a_chain_spans_files() {
         std::fs::write(dir.join(pool::CROSS_FILE_CHAINS), verdict).unwrap();
         let (mut sink, cap) = Sink::captured();
         let lazy = collect_lazy(
-            &cli(),
-            &settings_collect(Some("lazy")),
+            &cli_collect(Some("lazy")),
             "load",
             std::path::Path::new("/nonexistent/python"),
             &[],
@@ -348,10 +347,9 @@ fn collect_lazy_warns_when_a_chain_spans_files() {
 
 #[test]
 fn collect_lazy_rejects_incompatible_dist() {
-    let s = settings_collect(Some("lazy"));
+    let s = cli_collect(Some("lazy"));
     // loadscope/loadgroup need a global id list; lazy is file-affine.
     assert!(collect_lazy(
-        &cli(),
         &s,
         "loadscope",
         std::path::Path::new("/nonexistent/python"),
@@ -362,7 +360,6 @@ fn collect_lazy_rejects_incompatible_dist() {
     )
     .is_err());
     assert!(collect_lazy(
-        &cli(),
         &s,
         "loadgroup",
         std::path::Path::new("/nonexistent/python"),
@@ -374,7 +371,6 @@ fn collect_lazy_rejects_incompatible_dist() {
     .is_err());
     // each runs the whole suite per worker: no file-level dispatch either.
     let err = collect_lazy(
-        &cli(),
         &s,
         "each",
         std::path::Path::new("/nonexistent/python"),
@@ -392,10 +388,9 @@ fn collect_lazy_rejects_incompatible_dist() {
 
 #[test]
 fn collect_lazy_falls_back_on_nodeid_or_pyargs() {
-    let s = settings_collect(Some("lazy"));
+    let s = cli_collect(Some("lazy"));
     // Explicit nodeid selection can't ride the file walk => full.
     assert!(!collect_lazy(
-        &cli(),
         &s,
         "load",
         std::path::Path::new("/nonexistent/python"),
@@ -407,7 +402,6 @@ fn collect_lazy_falls_back_on_nodeid_or_pyargs() {
     .unwrap());
     // A --pyargs name the interpreter can't resolve => full.
     assert!(!collect_lazy(
-        &cli(),
         &s,
         "load",
         std::path::Path::new("/nonexistent/python"),
@@ -422,8 +416,7 @@ fn collect_lazy_falls_back_on_nodeid_or_pyargs() {
 #[test]
 fn collect_lazy_rejects_unknown_mode() {
     assert!(collect_lazy(
-        &cli(),
-        &settings_collect(Some("sometimes")),
+        &cli_collect(Some("sometimes")),
         "load",
         std::path::Path::new("/nonexistent/python"),
         &[],
@@ -434,25 +427,24 @@ fn collect_lazy_rejects_unknown_mode() {
     .is_err());
 }
 
-fn settings_order(mode: Option<&str>) -> RstestSettings {
-    RstestSettings {
+/// `cli()` with `[tool.rstest] order` merged in.
+fn cli_order(mode: Option<&str>) -> Cli {
+    let mut c = cli();
+    c.apply_settings(&RstestSettings {
         order: mode.map(Into::into),
         ..Default::default()
-    }
+    });
+    c
 }
 
 #[test]
 fn resolve_order_defaults_throughput_and_watch_auto_failfast() {
-    let none = settings_order(None);
     // No flag, no watch => throughput.
-    assert_eq!(
-        resolve_order(&cli(), &none).unwrap(),
-        pool::Order::Throughput
-    );
+    assert_eq!(resolve_order(&cli()).unwrap(), pool::Order::Throughput);
     // --watch auto-selects fail-fast.
     let mut w = cli();
     w.watch = true;
-    assert_eq!(resolve_order(&w, &none).unwrap(), pool::Order::FailFast);
+    assert_eq!(resolve_order(&w).unwrap(), pool::Order::FailFast);
 }
 
 #[test]
@@ -461,13 +453,10 @@ fn resolve_order_explicit_beats_watch_and_config() {
     let mut w = cli();
     w.watch = true;
     w.order = Some("throughput".into());
-    assert_eq!(
-        resolve_order(&w, &settings_order(None)).unwrap(),
-        pool::Order::Throughput
-    );
+    assert_eq!(resolve_order(&w).unwrap(), pool::Order::Throughput);
     // Config supplies it when the flag is absent.
     assert_eq!(
-        resolve_order(&cli(), &settings_order(Some("fail-fast"))).unwrap(),
+        resolve_order(&cli_order(Some("fail-fast"))).unwrap(),
         pool::Order::FailFast
     );
 }
@@ -476,15 +465,9 @@ fn resolve_order_explicit_beats_watch_and_config() {
 fn resolve_order_budget_auto_failfast_explicit_wins() {
     let mut b = cli();
     b.budget = Some("90s".into());
-    assert_eq!(
-        resolve_order(&b, &settings_order(None)).unwrap(),
-        pool::Order::FailFast
-    );
+    assert_eq!(resolve_order(&b).unwrap(), pool::Order::FailFast);
     b.order = Some("throughput".into());
-    assert_eq!(
-        resolve_order(&b, &settings_order(None)).unwrap(),
-        pool::Order::Throughput
-    );
+    assert_eq!(resolve_order(&b).unwrap(), pool::Order::Throughput);
 }
 
 #[test]
@@ -509,7 +492,7 @@ fn resolve_budget_parses_and_refuses_what_it_cannot_pick_from() {
 
 #[test]
 fn resolve_order_rejects_unknown() {
-    assert!(resolve_order(&cli(), &settings_order(Some("sideways"))).is_err());
+    assert!(resolve_order(&cli_order(Some("sideways"))).is_err());
 }
 
 #[test]
@@ -644,7 +627,6 @@ fn collect_lazy_auto_vetoed_by_shuffle_or_incremental() {
     c.shuffle = Some("random".into());
     assert!(!collect_lazy(
         &c,
-        &settings_collect(None),
         "load",
         std::path::Path::new("/nonexistent/python"),
         &[],
@@ -657,7 +639,6 @@ fn collect_lazy_auto_vetoed_by_shuffle_or_incremental() {
     c.shard = Some("1/2".into());
     assert!(!collect_lazy(
         &c,
-        &settings_collect(None),
         "load",
         std::path::Path::new("/nonexistent/python"),
         &[],
@@ -670,7 +651,6 @@ fn collect_lazy_auto_vetoed_by_shuffle_or_incremental() {
     c.order = Some("fail-fast".into());
     assert!(!collect_lazy(
         &c,
-        &settings_collect(None),
         "load",
         std::path::Path::new("/nonexistent/python"),
         &[],
@@ -683,7 +663,6 @@ fn collect_lazy_auto_vetoed_by_shuffle_or_incremental() {
     c.incremental = true;
     assert!(!collect_lazy(
         &c,
-        &settings_collect(None),
         "load",
         std::path::Path::new("/nonexistent/python"),
         &[],
@@ -1354,12 +1333,8 @@ fn warn_incremental_conflicts_picks_the_first_applicable_note() {
 
 #[test]
 fn network_guard_only_records_under_doctor() {
-    let off = crate::config::RstestSettings::default();
-    assert_eq!(super::network_guard(&off, false), None);
-    let configured = crate::config::RstestSettings {
-        network_allow: Some(vec!["redis".into()]),
-        ..Default::default()
-    };
+    assert_eq!(super::network_guard(&[], false), None);
+    let configured = vec!["redis".to_string()];
     // The allowlist alone turns nothing on: there is no blocking mode.
     assert_eq!(super::network_guard(&configured, false), None);
     assert_eq!(
@@ -1372,15 +1347,21 @@ fn network_guard_only_records_under_doctor() {
 
 #[test]
 fn lazy_steal_all_on_load_none_on_loadfile_else_over_share() {
-    assert_eq!(lazy_steal(Some("load"), None), Steal::All);
-    assert_eq!(lazy_steal(None, Some("load")), Steal::All);
+    // `dist` is the merged one: --dist, else [tool.rstest] dist.
+    assert_eq!(lazy_steal(Some("load")), Steal::All);
+    assert_eq!(lazy_steal(Some("loadfile")), Steal::None);
     // Default (no --dist): split only a file over the fair share.
-    assert_eq!(lazy_steal(None, None), Steal::OverShare);
-    // Explicit loadfile from either source keeps strict file affinity.
-    assert_eq!(lazy_steal(Some("loadfile"), Some("loadscope")), Steal::None);
-    assert_eq!(lazy_steal(None, Some("loadfile")), Steal::None);
-    // Either source's `load` wins; a CLI `loadfile` doesn't veto.
-    assert_eq!(lazy_steal(Some("loadfile"), Some("load")), Steal::All);
+    assert_eq!(lazy_steal(None), Steal::OverShare);
+    assert_eq!(lazy_steal(Some("loadscope")), Steal::OverShare);
+    // A CLI loadfile beats a config load: the run is loadfile, so it keeps
+    // file affinity (it used to steal anyway).
+    let mut c = cli();
+    c.dist = Some("loadfile".into());
+    c.apply_settings(&RstestSettings {
+        dist: Some("load".into()),
+        ..Default::default()
+    });
+    assert_eq!(lazy_steal(c.dist.as_deref()), Steal::None);
 }
 
 #[test]

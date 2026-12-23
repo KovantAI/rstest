@@ -169,7 +169,6 @@ fn lazy_splits_chains(python: &Path) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn collect_lazy(
     cli: &Cli,
-    settings: &config::RstestSettings,
     dist_name: &str,
     python: &Path,
     args: &[String],
@@ -177,8 +176,7 @@ pub(super) fn collect_lazy(
     cache: &DurationCache,
     sink: &mut Sink,
 ) -> Result<bool> {
-    let explicit = cli.collect.clone().or_else(|| settings.collect.clone());
-    match explicit.as_deref() {
+    match cli.collect.as_deref() {
         Some("full") => Ok(false),
         Some("lazy") => {
             if !matches!(dist_name, "load" | "loadfile") {
@@ -237,7 +235,7 @@ pub(super) fn collect_lazy(
             || cli.incremental
             || cli.shard.is_some()
             || cli.budget.is_some()
-            || matches!(resolve_order(cli, settings), Ok(pool::Order::FailFast)) =>
+            || matches!(resolve_order(cli), Ok(pool::Order::FailFast)) =>
         {
             Ok(false)
         }
@@ -410,16 +408,12 @@ impl DurationCache {
 /// load` splits any file; an explicit `loadfile` keeps strict file affinity,
 /// since stealing exposes the cross-file / in-file order dependence affinity
 /// hides; the default splits only a file over the fair share, which would
-/// otherwise set the run's wall time alone. A `load` from either the CLI or
-/// `[tool.rstest] dist` wins (by design, a CLI `loadfile` does not override a
-/// config `load`).
-pub(super) fn lazy_steal(cli_dist: Option<&str>, settings_dist: Option<&str>) -> Steal {
-    let either = |d: &str| cli_dist == Some(d) || settings_dist == Some(d);
-    if either("load") {
-        Steal::All
-    } else if either("loadfile") {
-        Steal::None
-    } else {
-        Steal::OverShare
+/// otherwise set the run's wall time alone. `dist` is `--dist`, else
+/// `[tool.rstest] dist` (the flag wins, as for the run's dist itself).
+pub(super) fn lazy_steal(dist: Option<&str>) -> Steal {
+    match dist {
+        Some("load") => Steal::All,
+        Some("loadfile") => Steal::None,
+        _ => Steal::OverShare,
     }
 }

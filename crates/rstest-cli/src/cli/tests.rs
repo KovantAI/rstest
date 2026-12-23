@@ -1030,3 +1030,87 @@ fn plugin_check_is_a_subcommand_with_an_owned_json_flag() {
     assert_eq!(cli.command, Some(Command::PluginCheck));
     assert_eq!(cli.plugin_check_json, Some(PathBuf::from("out.json")));
 }
+
+#[test]
+fn apply_settings_flag_beats_setting_beats_default() {
+    use crate::config::RstestSettings;
+    let s = RstestSettings {
+        numprocesses: Some("3".into()),
+        dist: Some("loadfile".into()),
+        reruns: Some(2),
+        reruns_only_known_flaky: Some(true),
+        worker_timeout: Some(30),
+        deadline: Some("25m".into()),
+        collect: Some("lazy".into()),
+        order: Some("fail-fast".into()),
+        output: Some("github".into()),
+        quarantine: Some("/p/q.txt".into()),
+        auto_quarantine: Some(4),
+        auto_quarantine_max: Some(10),
+        network_allow: Some(vec!["redis".into()]),
+        shared_fixtures: Some(vec!["db".into()]),
+        fail_on_leak: Some(true),
+        xleak_strict: Some(true),
+        xleak: Some(vec!["cfg/*".into()]),
+        projects: Some(vec!["libs/*".into()]),
+    };
+    // No flags: every setting lands.
+    let mut c = Cli::parse_from(["rstest"]);
+    c.apply_settings(&s);
+    assert_eq!(c.numprocesses.as_deref(), Some("3"));
+    assert_eq!(c.dist.as_deref(), Some("loadfile"));
+    assert_eq!((c.reruns, c.worker_timeout), (Some(2), Some(30)));
+    assert_eq!(c.deadline.as_deref(), Some("25m"));
+    assert_eq!(c.collect.as_deref(), Some("lazy"));
+    assert_eq!(c.order.as_deref(), Some("fail-fast"));
+    assert_eq!(c.output.as_deref(), Some("github"));
+    assert_eq!(
+        c.quarantine.as_deref(),
+        Some(std::path::Path::new("/p/q.txt"))
+    );
+    assert_eq!(
+        (c.auto_quarantine, c.auto_quarantine_max),
+        (Some(4), Some(10))
+    );
+    assert!(c.reruns_only_known_flaky && c.fail_on_leak);
+    assert_eq!(c.xleak, vec!["cfg/*"]);
+    assert!(c.config.order_from_config && c.config.xleak_strict);
+    assert_eq!(c.config.network_allow, vec!["redis"]);
+    assert_eq!(c.config.shared_fixtures, vec!["db"]);
+
+    // Flags win; list flags add to the setting's list.
+    let mut c = Cli::parse_from([
+        "rstest",
+        "-n",
+        "8",
+        "--dist",
+        "load",
+        "--reruns",
+        "0",
+        "--order",
+        "throughput",
+        "--output",
+        "dots",
+        "--collect",
+        "full",
+        "--deadline",
+        "5m",
+        "--xleak",
+        "cli/*",
+    ]);
+    c.apply_settings(&s);
+    assert_eq!(c.numprocesses.as_deref(), Some("8"));
+    assert_eq!(c.dist.as_deref(), Some("load"));
+    assert_eq!(c.reruns, Some(0));
+    assert_eq!(c.order.as_deref(), Some("throughput"));
+    assert!(!c.config.order_from_config);
+    assert_eq!(c.output.as_deref(), Some("dots"));
+    assert_eq!(c.collect.as_deref(), Some("full"));
+    assert_eq!(c.deadline.as_deref(), Some("5m"));
+    assert_eq!(c.xleak, vec!["cli/*", "cfg/*"]);
+
+    // The deadline setting bounds one CI run: never under --watch.
+    let mut c = Cli::parse_from(["rstest", "--watch"]);
+    c.apply_settings(&s);
+    assert_eq!(c.deadline, None);
+}

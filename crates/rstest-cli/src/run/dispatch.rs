@@ -32,7 +32,6 @@ pub(super) struct DispatchSelection<'a> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn dispatch_run(
     cfg: &RunConfig,
-    settings: &config::RstestSettings,
     args: &[String],
     skip_ids: &std::collections::HashSet<String>,
     selection: DispatchSelection<'_>,
@@ -86,7 +85,7 @@ pub(super) fn dispatch_run(
         .iter()
         .map(|p| regex::Regex::new(p))
         .collect::<Result<Vec<_>, _>>()?;
-    let dist_flag = cfg.dist_flag.as_deref();
+    let dist_explicit = cfg.dist_explicit.as_deref();
     let base_cfg = pool::PoolConfig {
         python,
         n,
@@ -248,7 +247,7 @@ pub(super) fn dispatch_run(
         } else if path == RunPath::Lazy {
             // Auto-picked (neither --collect nor the setting present)? Say so once,
             // here at the single dispatch site, so the choice is observable.
-            if cfg.collect.is_none() && settings.collect.is_none() {
+            if cfg.collect.is_none() {
                 sink.warn(&format!(
                     "rstest: auto-selected lazy collection ({} known tests x {n} workers); \
                      pass --collect full to force eager collection",
@@ -286,7 +285,7 @@ pub(super) fn dispatch_run(
                 durations.is_some(),
                 // Explicit --dist load splits any file, loadfile none; the
                 // default splits only a file over the fair share.
-                lazy_steal(dist_flag, settings.dist.as_deref()),
+                lazy_steal(dist_explicit),
                 // A shard is a partial suite: no journal (same as run_pool).
                 shard.is_none().then_some(dist_name.as_str()),
                 sink,
@@ -503,8 +502,8 @@ impl Drop for SingleWorkerInterrupts {
 /// fail-fast under `--watch` (surface a red as fast as possible on each save)
 /// and `--budget` (what it picks for risk runs first), throughput otherwise. Where the order has no effect is reported once, at
 /// dispatch, by [`order_ignored_warning`].
-pub(super) fn resolve_order(cli: &Cli, settings: &config::RstestSettings) -> Result<pool::Order> {
-    Ok(match cli.order.as_deref().or(settings.order.as_deref()) {
+pub(super) fn resolve_order(cli: &Cli) -> Result<pool::Order> {
+    Ok(match cli.order.as_deref() {
         Some(s) => s.parse::<pool::Order>().map_err(|e| anyhow::anyhow!(e))?,
         None if cli.watch || cli.budget.is_some() => pool::Order::FailFast,
         None => pool::Order::Throughput,
