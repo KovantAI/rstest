@@ -12,19 +12,20 @@ worker that dies mid-run has already delivered everything it finished.
 
 from __future__ import annotations
 
-import os
 import platform
 import xml.etree.ElementTree as ET
 from typing import Any
 
 from _pytest.junitxml import LogXML, xml_key
 
+from rstest_worker._internal import workerenv
+
 ENV = "RSTEST_JUNITXML"
 
 
 def maybe_register(config: Any, conn: Any) -> None:
     """Install the streaming LogXML when the orchestrator asked for junit."""
-    path = os.environ.get(ENV)
+    path = workerenv.get().junitxml
     if not path or config.stash.get(xml_key, None) is not None:
         return
     xml = StreamingLogXML(

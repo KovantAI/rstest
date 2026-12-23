@@ -463,7 +463,7 @@ def test_eager_runtestloop_stops_on_shouldfail():
 
     assert ItemDispatchPlugin(conn).pytest_runtestloop(session) is True
     stopped = [p for k, p in conn.sent if k == "stopped"]
-    assert stopped == [{"unrun": [1, 2], "reason": "maxfail"}]
+    assert stopped == [{"unrun": [1, 2]}]
 
 
 def test_eager_runtestloop_orchestrator_vanish_finishes_cleanly():

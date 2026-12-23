@@ -4,7 +4,12 @@
 
 Source: `.rstest_cache/flakes.json`
 
-An object mapping each key to a FlakeStats value.
+The flake log as stored.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `schema` | integer | yes | File format version, currently 1. A file of another version (or an unversioned one from an older rstest) is ignored and read as empty. |
+| `tests` | object of FlakeStats | yes | Each test's flake and failure counts, keyed by node id. Sparse: only tests that flaked or failed inside the retention window. |
 
 ### FlakeStats (Flake log)
 

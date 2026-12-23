@@ -1,44 +1,101 @@
-name: example bench (cold vs warm)
+name: example benches
 
-# Runs examples/ci-bench on a standard GitHub runner and posts the measured
-# pytest / rstest-cold / rstest-warm table to the job summary. Manual + weekly,
-# so there's always a fresh measured datapoint on public CI hardware — not a
-# projection. It measures wall time, so it's advisory: never gate CI on it.
+# Runs the example benches on a standard GitHub runner and posts the measured
+# tables to the job summary. Manual + weekly, so there's always a fresh
+# measured datapoint on public CI hardware, not a projection. They measure
+# wall time on noisy shared runners, so they're advisory: never gate CI on
+# them. Headline numbers come from the primary machine documented in
+# docs/reference/benchmarks.md, not from here.
+#
+#   ci:  examples/ci-bench, pytest vs rstest cold vs rstest warm.
+#   cpu: examples/cpu-bench, the pure-Python CPU-bound suite at each -n under
+#        rstest and pytest-xdist against serial pytest, then the numpy
+#        worker x BLAS-thread grid (OpenBLAS). Tables carry the min-max spread.
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      workers:
+        description: "cpu: comma-separated -n values"
+        default: "1,2,4"
+      repeat:
+        description: "cpu: timed runs per point (median reported)"
+        default: "3"
   schedule:
-    - cron: "0 9 * * 1" # Mondays 09:00 UTC
+    - cron: "0 9 * * 1" # Mondays 09:00 UTC (before corpus-bench at 10:00)
 
 permissions:
   contents: read
 
 jobs:
   bench:
+    name: bench (${{ matrix.bench }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - bench: ci
+            requirements: .github/requirements/bench.txt
+          # pytest pinned to the vendored version, so the baseline and xdist
+          # runs use the same pytest rstest does.
+          - bench: cpu
+            requirements: .github/requirements/bench-cpu.txt
     runs-on: ubuntu-latest
+    timeout-minutes: 90 # cpu: sweep + a 12-cell BLAS grid on a 4 vCPU runner
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
+      - uses: ./.github/actions/dev-setup
 
-      # Build + install the wheel: this provides the `rstest` CLI and the
-      # rstest_worker package (with its vendored pytest) in the venv. Add a real
-      # pytest for the serial baseline.
+      # The wheel provides the `rstest` CLI and rstest_worker (with its vendored
+      # pytest) in the venv; the requirements add a real pytest for the
+      # baseline.
       - name: build + install rstest
+        env:
+          REQUIREMENTS: ${{ matrix.requirements }}
         run: |
           python -m venv .bench-venv
           . .bench-venv/bin/activate
-          pip install --quiet --require-hashes -r .github/requirements/bench.txt
+          pip install --quiet --require-hashes -r "$REQUIREMENTS"
           maturin build --release --manifest-path crates/rstest-cli/Cargo.toml --out dist
           pip install --quiet dist/rstest-*.whl
 
       - name: measure cold vs warm
+        if: matrix.bench == 'ci'
         run: |
           . .bench-venv/bin/activate
           cd examples/ci-bench
           # rstest and pytest both come from the activated venv (same interpreter),
           # so no --python needed; the worker finds rstest_worker on its own.
           python measure.py -n 4 --repeat 3 | tee "$GITHUB_STEP_SUMMARY"
+
+      # Inputs go through env (never interpolated into the shell) to keep
+      # workflow_dispatch values injection-safe.
+      - name: measure worker sweep
+        if: matrix.bench == 'cpu'
+        env:
+          WORKERS: ${{ inputs.workers || '1,2,4' }}
+          REPEAT: ${{ inputs.repeat || '3' }}
+        run: |
+          . .bench-venv/bin/activate
+          cd examples/cpu-bench
+          python measure.py --workers "$WORKERS" --repeat "$REPEAT" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # numpy's Linux wheels use OpenBLAS (macOS arm64 uses Accelerate), so this
+      # is the OpenBLAS data point for the worker x thread guidance.
+      - name: measure worker x BLAS-thread grid (OpenBLAS)
+        if: matrix.bench == 'cpu'
+        env:
+          REPEAT: ${{ inputs.repeat || '3' }}
+        run: |
+          . .bench-venv/bin/activate
+          cd examples/cpu-bench
+          python measure.py --grid --workers 1,2,4 --threads 1,2,4,unset --repeat "$REPEAT" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: upload results.json
+        if: always() && matrix.bench == 'cpu'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cpu-bench
+          path: examples/cpu-bench/results.json
+          if-no-files-found: ignore

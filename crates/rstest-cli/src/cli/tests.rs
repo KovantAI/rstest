@@ -411,40 +411,29 @@ fn passthrough_flags() {
 }
 
 #[test]
-fn every_clap_flag_is_covered_by_the_split_tables() {
-    // The split tables are the single source of truth for the rstest-owned
-    // flag surface; clap is the other. This asserts they agree, so a flag
-    // added to the `Cli` struct without a table entry fails here instead of
-    // silently leaking to the pytest session.
-    use clap::CommandFactory;
-    let covered = |tok: &str| {
-        BOOL_FLAGS.contains(&tok) || OPT_FLAGS.contains(&tok) || VALUE_FLAGS.contains(&tok)
-    };
-    for arg in Cli::command().get_arguments() {
-        if let Some(long) = arg.get_long() {
-            let tok = format!("--{long}");
-            assert!(
-                covered(&tok),
-                "clap flag {tok} missing from split_args tables"
-            );
-        }
-        if let Some(short) = arg.get_short() {
-            let tok = format!("-{short}");
-            assert!(
-                covered(&tok),
-                "clap short flag {tok} missing from split_args tables"
-            );
-        }
-    }
-    // Every clap subcommand must be in SUBCOMMANDS, or split_args would
-    // forward its leading token to the pytest session instead of clap.
-    for sub in Cli::command().get_subcommands() {
+fn owned_flags_come_from_clap() {
+    // Built from the clap tree, so every flag and subcommand is in. Spot
+    // checks for the parts that are a choice, not a copy.
+    let o = owned();
+    let has = |v: &Vec<String>, t: &str| v.iter().any(|x| x == t);
+    assert!(has(&o.required, "-n") && has(&o.required, "--numprocesses"));
+    assert!(has(&o.required, "--junit-xml"), "aliases count");
+    assert!(has(&o.switch, "--help") && has(&o.switch, "-V"));
+    assert!(has(&o.optional, "--changed"));
+    // A subcommand that routes its tokens through the tables brings its own.
+    assert!(has(&o.required, "--keep-last") && has(&o.required, "--max-age"));
+    // Not `--fix` (a pytest plugin's outside two subcommands), nor the flags
+    // of subcommands that take every later token themselves.
+    for t in ["--fix", "--journal", "--json", "--top", "--out", "--force"] {
         assert!(
-            SUBCOMMANDS.contains(&sub.get_name()),
-            "clap subcommand {} missing from SUBCOMMANDS",
-            sub.get_name()
+            !has(&o.switch, t) && !has(&o.optional, t) && !has(&o.required, t),
+            "{t} must stay pytest's at the top level"
         );
     }
+    assert!(has(&o.subcommands, "cache-compact") && has(&o.subcommands, "mcp"));
+    let (own, session) = split_args(v(&["--fix", "--top", "3", "-n", "2"]));
+    assert_eq!(own, v(&["rstest", "-n", "2"]));
+    assert_eq!(session, v(&["--fix", "--top", "3"]));
 }
 
 #[test]
@@ -939,12 +928,13 @@ fn help_json_matches_the_split_tables() {
     for f in &doc.flags {
         let spellings = [&f.long, &f.short].into_iter().flatten().chain(&f.aliases);
         for tok in spellings {
-            let want = if BOOL_FLAGS.contains(&tok.as_str()) {
+            let o = owned();
+            let want = if o.switch.contains(tok) {
                 Value::None
-            } else if OPT_FLAGS.contains(&tok.as_str()) {
+            } else if o.optional.contains(tok) {
                 Value::Optional
             } else {
-                assert!(VALUE_FLAGS.contains(&tok.as_str()), "{tok} in no table");
+                assert!(o.required.contains(tok), "{tok} in no table");
                 Value::Required
             };
             assert_eq!(f.value, want, "{tok}");
@@ -1029,4 +1019,88 @@ fn plugin_check_is_a_subcommand_with_an_owned_json_flag() {
     let cli = Cli::parse_from(&own);
     assert_eq!(cli.command, Some(Command::PluginCheck));
     assert_eq!(cli.plugin_check_json, Some(PathBuf::from("out.json")));
+}
+
+#[test]
+fn apply_settings_flag_beats_setting_beats_default() {
+    use crate::config::RstestSettings;
+    let s = RstestSettings {
+        numprocesses: Some("3".into()),
+        dist: Some("loadfile".into()),
+        reruns: Some(2),
+        reruns_only_known_flaky: Some(true),
+        worker_timeout: Some(30),
+        deadline: Some("25m".into()),
+        collect: Some("lazy".into()),
+        order: Some("fail-fast".into()),
+        output: Some("github".into()),
+        quarantine: Some("/p/q.txt".into()),
+        auto_quarantine: Some(4),
+        auto_quarantine_max: Some(10),
+        network_allow: Some(vec!["redis".into()]),
+        shared_fixtures: Some(vec!["db".into()]),
+        fail_on_leak: Some(true),
+        xleak_strict: Some(true),
+        xleak: Some(vec!["cfg/*".into()]),
+        projects: Some(vec!["libs/*".into()]),
+    };
+    // No flags: every setting lands.
+    let mut c = Cli::parse_from(["rstest"]);
+    c.apply_settings(&s);
+    assert_eq!(c.numprocesses.as_deref(), Some("3"));
+    assert_eq!(c.dist.as_deref(), Some("loadfile"));
+    assert_eq!((c.reruns, c.worker_timeout), (Some(2), Some(30)));
+    assert_eq!(c.deadline.as_deref(), Some("25m"));
+    assert_eq!(c.collect.as_deref(), Some("lazy"));
+    assert_eq!(c.order.as_deref(), Some("fail-fast"));
+    assert_eq!(c.output.as_deref(), Some("github"));
+    assert_eq!(
+        c.quarantine.as_deref(),
+        Some(std::path::Path::new("/p/q.txt"))
+    );
+    assert_eq!(
+        (c.auto_quarantine, c.auto_quarantine_max),
+        (Some(4), Some(10))
+    );
+    assert!(c.reruns_only_known_flaky && c.fail_on_leak);
+    assert_eq!(c.xleak, vec!["cfg/*"]);
+    assert!(c.config.order_from_config && c.config.xleak_strict);
+    assert_eq!(c.config.network_allow, vec!["redis"]);
+    assert_eq!(c.config.shared_fixtures, vec!["db"]);
+
+    // Flags win; list flags add to the setting's list.
+    let mut c = Cli::parse_from([
+        "rstest",
+        "-n",
+        "8",
+        "--dist",
+        "load",
+        "--reruns",
+        "0",
+        "--order",
+        "throughput",
+        "--output",
+        "dots",
+        "--collect",
+        "full",
+        "--deadline",
+        "5m",
+        "--xleak",
+        "cli/*",
+    ]);
+    c.apply_settings(&s);
+    assert_eq!(c.numprocesses.as_deref(), Some("8"));
+    assert_eq!(c.dist.as_deref(), Some("load"));
+    assert_eq!(c.reruns, Some(0));
+    assert_eq!(c.order.as_deref(), Some("throughput"));
+    assert!(!c.config.order_from_config);
+    assert_eq!(c.output.as_deref(), Some("dots"));
+    assert_eq!(c.collect.as_deref(), Some("full"));
+    assert_eq!(c.deadline.as_deref(), Some("5m"));
+    assert_eq!(c.xleak, vec!["cli/*", "cfg/*"]);
+
+    // The deadline setting bounds one CI run: never under --watch.
+    let mut c = Cli::parse_from(["rstest", "--watch"]);
+    c.apply_settings(&s);
+    assert_eq!(c.deadline, None);
 }

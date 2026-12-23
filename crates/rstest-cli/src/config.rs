@@ -673,6 +673,26 @@ impl SettingsCheck<'_> {
         }
     }
 
+    fn bool(&mut self, tool: &toml::Table, key: &str) -> Option<bool> {
+        match tool.get(key)? {
+            toml::Value::Boolean(b) => Some(*b),
+            v => self.invalid(key, v, "true or false"),
+        }
+    }
+
+    /// A list of strings; `what` names the items in the warning.
+    fn str_list(&mut self, tool: &toml::Table, key: &str, what: &str) -> Option<Vec<String>> {
+        match tool.get(key)? {
+            toml::Value::Array(items) if items.iter().all(|i| i.is_str()) => Some(
+                items
+                    .iter()
+                    .filter_map(|i| i.as_str().map(String::from))
+                    .collect(),
+            ),
+            v => self.invalid(key, v, &format!("a list of {what}")),
+        }
+    }
+
     fn uint<T: TryFrom<i64>>(&mut self, tool: &toml::Table, key: &str) -> Option<T> {
         let v = tool.get(key)?;
         match v.as_integer().and_then(|n| T::try_from(n).ok()) {
@@ -701,6 +721,14 @@ pub(crate) fn settings_pyproject(
         }
     }
     None
+}
+
+/// The `auto-quarantine` flip threshold the read-only history views
+/// (`explain`, `flaky`, `report`) show: the configured value, else the default.
+pub(crate) fn auto_quarantine_at(start: &Path, err: &mut dyn Write) -> u32 {
+    rstest_settings(start, err)
+        .auto_quarantine
+        .unwrap_or(crate::cli::AUTO_QUARANTINE)
 }
 
 pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
@@ -744,11 +772,7 @@ pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
         dist: check.string(tool, "dist"),
         // `try_from` rejects negatives instead of wrapping to a huge budget.
         reruns: check.uint(tool, "reruns"),
-        reruns_only_known_flaky: match tool.get("reruns-only-known-flaky") {
-            None => None,
-            Some(toml::Value::Boolean(b)) => Some(*b),
-            Some(v) => check.invalid("reruns-only-known-flaky", v, "true or false"),
-        },
+        reruns_only_known_flaky: check.bool(tool, "reruns-only-known-flaky"),
         worker_timeout: check.uint(tool, "worker-timeout"),
         deadline: match tool.get("deadline") {
             None => None,
@@ -770,75 +794,36 @@ pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
                 }
             }
         },
-        projects: match tool.get("projects") {
-            None => None,
-            Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
-                items
-                    .iter()
-                    .filter_map(|i| i.as_str().map(String::from))
-                    .collect(),
-            ),
-            Some(v) => check.invalid("projects", v, "a list of glob strings"),
-        },
+        projects: check.str_list(tool, "projects", "glob strings"),
         collect: check.string(tool, "collect"),
         order: check.string(tool, "order"),
         output: check.string(tool, "output"),
         quarantine: check.string(tool, "quarantine").map(|q| dir.join(q)),
         auto_quarantine: check.uint(tool, "auto-quarantine"),
-        network_allow: match tool.get("network-allow") {
-            None => None,
-            Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
-                items
-                    .iter()
-                    .filter_map(|i| i.as_str().map(String::from))
-                    .collect(),
-            ),
-            Some(v) => check.invalid("network-allow", v, "a list of hostnames or CIDRs"),
-        },
-        shared_fixtures: match tool.get("shared-fixtures") {
-            None => None,
-            Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
-                items
-                    .iter()
-                    .filter_map(|i| i.as_str())
+        network_allow: check.str_list(tool, "network-allow", "hostnames or CIDRs"),
+        shared_fixtures: check
+            .str_list(tool, "shared-fixtures", "fixture names")
+            .map(|names| {
+                names
+                    .into_iter()
                     .filter(|name| {
                         // `@docker` and `@testcontainers` name sets
                         // (`rstest_worker._internal.shared`).
                         let known = !name.starts_with('@')
-                            || matches!(*name, "@docker" | "@testcontainers");
+                            || matches!(name.as_str(), "@docker" | "@testcontainers");
                         if !known {
                             check.warn(format!(
                                 "ignoring [tool.rstest] shared-fixtures entry \"{name}\" \
-                                     (the fixture sets are \"@docker\" and \"@testcontainers\")"
+                                 (the fixture sets are \"@docker\" and \"@testcontainers\")"
                             ));
                         }
                         known
                     })
-                    .map(String::from)
-                    .collect(),
-            ),
-            Some(v) => check.invalid("shared-fixtures", v, "a list of fixture names"),
-        },
-        fail_on_leak: match tool.get("fail-on-leak") {
-            None => None,
-            Some(toml::Value::Boolean(b)) => Some(*b),
-            Some(v) => check.invalid("fail-on-leak", v, "true or false"),
-        },
-        xleak: match tool.get("xleak") {
-            None => None,
-            Some(toml::Value::Array(items)) if items.iter().all(|i| i.is_str()) => Some(
-                items
-                    .iter()
-                    .filter_map(|i| i.as_str().map(String::from))
-                    .collect(),
-            ),
-            Some(v) => check.invalid("xleak", v, "a list of nodeid globs"),
-        },
-        xleak_strict: match tool.get("xleak-strict") {
-            None => None,
-            Some(toml::Value::Boolean(b)) => Some(*b),
-            Some(v) => check.invalid("xleak-strict", v, "true or false"),
-        },
+                    .collect()
+            }),
+        fail_on_leak: check.bool(tool, "fail-on-leak"),
+        xleak: check.str_list(tool, "xleak", "nodeid globs"),
+        xleak_strict: check.bool(tool, "xleak-strict"),
         auto_quarantine_max: match tool.get("auto-quarantine-max") {
             Some(v @ toml::Value::Integer(n)) if !(0..=100).contains(n) => {
                 check.invalid("auto-quarantine-max", v, "a percent from 0 to 100")

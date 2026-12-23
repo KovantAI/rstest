@@ -36,6 +36,8 @@ from typing import Any
 
 import pytest
 
+from rstest_worker._internal import workerenv
+
 ENV = "RSTEST_REPLAY_SPOOL"
 CONTROLLER_ENV = "RSTEST_CONTROLLER_INPUT"
 
@@ -63,8 +65,9 @@ PLUGINS = (
 
 def maybe_register(config: Any) -> None:
     """Spool this pool worker's reports when the orchestrator asked for it."""
-    spool = os.environ.get(ENV)
-    if not spool or os.environ.get("RSTEST_WORKER_ID") is None:
+    env = workerenv.get()
+    spool = env.replay_spool
+    if not spool or env.worker_id is None:
         return
     if not any(name in sys.modules for name in PLUGINS):
         return
@@ -77,7 +80,7 @@ class Spool:
     worker gets its own file (the pid differs)."""
 
     def __init__(self, spool: str, config: Any) -> None:
-        name = f"{os.environ.get('RSTEST_WORKER_ID', 'gw')}-{os.getpid()}.jsonl"
+        name = f"{workerenv.get().worker_id or 'gw'}-{os.getpid()}.jsonl"
         self._file = open(os.path.join(spool, name), "a", encoding="utf-8")  # noqa: SIM115
         self._config = config
 
@@ -196,14 +199,17 @@ def _top(plugin: Any) -> str:
 def controller_owns(plugin: Any) -> bool:
     """A worker must not run this plugin's `pytest_configure_node`: the
     controller did, as xdist's does."""
-    return bool(os.environ.get(CONTROLLER_ENV)) and _top(plugin) in CONTROLLER_PLUGINS
+    return bool(workerenv.get().controller_input) and _top(plugin) in CONTROLLER_PLUGINS
 
 
 def load_controller_input(config: Any, worker_id: str) -> None:
     """Add the keys the controller's `pytest_configure_node` hooks set for this
     worker to its `workerinput`, before any plugin's own configure reads them."""
+    path = workerenv.get().controller_input
+    if not path:  # callers check first; open("") would land in the except
+        return
     try:
-        with open(os.environ[CONTROLLER_ENV], encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             per_worker = json.load(f)
     except (OSError, ValueError):
         return

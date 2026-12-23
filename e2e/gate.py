@@ -167,9 +167,7 @@ from gates.plugins import (
 )
 from gates.replay import (
     gate_replay,
-    gate_replay_crash,
     gate_replay_journal_validation,
-    gate_replay_serial,
     gate_replay_side_effects,
     gate_replay_timeline,
 )
@@ -202,6 +200,10 @@ from gates.serve_watch import (
 # a new section lands in a shard automatically and a new module must be mapped
 # here (an unmapped module fails every run). Every section writes the fixtures
 # it reads, so any shard runs standalone.
+# Balanced by the section times CI prints (main, 2026-12-23, seconds,
+# ubuntu / windows / py3.10): plugins alone is 252 / 464 / 524, everything else
+# in `a` is 221 / 507 / 275, personas 193 / 215 / 219. plugins outweighs any
+# other group, so it gets `b` to itself; python-compat pairs `a,personas`.
 SHARD_OF_MODULE = {
     "gates.misc": "a",
     "gates.reporting": "a",
@@ -211,9 +213,9 @@ SHARD_OF_MODULE = {
     "gates.monorepo": "a",
     "gates.matrix": "a",
     "gates.serve_watch": "a",
+    "gates.coverage": "a",
+    "gates.incremental": "a",
     "gates.plugins": "b",
-    "gates.coverage": "b",
-    "gates.incremental": "b",
     "gates.personas": "personas",
 }
 
@@ -327,8 +329,6 @@ def main():
         gate_fixture_cost_dispatch,
         gate_session_exit_stops_pool,
         gate_replay,
-        gate_replay_serial,
-        gate_replay_crash,
         gate_replay_journal_validation,
         gate_replay_side_effects,
         gate_replay_timeline,

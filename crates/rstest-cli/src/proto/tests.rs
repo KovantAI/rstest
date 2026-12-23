@@ -173,3 +173,104 @@ fn event_lifecycle_kinds() {
         }
     );
 }
+
+// ---- Cross-language parity (python/tests/test_protocol_parity.py) ---------
+//
+// Two committed goldens bridge the languages, one written by each side:
+// - `protocol.schema.json` (written here): the JSON Schema of `Event` (what
+//   Rust accepts) and `Command` (what Rust sends). The Python test checks
+//   every payload TypedDict's keys and required-ness against it.
+// - `protocol.frames.json` (written by the Python test): one fully populated
+//   frame per event kind, built from the TypedDicts. Decoded here strictly.
+// Regenerate both with `RSTEST_BLESS_SCHEMAS=1`, Rust first.
+
+const PARITY_DIR: &str = "python/tests/data";
+
+fn parity_path(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(PARITY_DIR)
+        .join(name)
+}
+
+fn proto_schema() -> String {
+    use schemars::generate::{Contract, SchemaSettings};
+    let gen = |c: Contract| {
+        SchemaSettings::draft07()
+            .with(|s| s.contract = c)
+            .into_generator()
+    };
+    let doc = serde_json::json!({
+        "event": gen(Contract::Deserialize).into_root_schema_for::<Event>(),
+        "command": gen(Contract::Serialize).into_root_schema_for::<Command>(),
+    });
+    let mut s = serde_json::to_string_pretty(&doc).unwrap();
+    s.push('\n');
+    s
+}
+
+#[test]
+fn protocol_schema_matches_committed() {
+    let path = parity_path("protocol.schema.json");
+    let want = proto_schema();
+    if std::env::var_os("RSTEST_BLESS_SCHEMAS").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &want).unwrap();
+        return;
+    }
+    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        have.replace("\r\n", "\n") == want,
+        "{} is stale; regenerate with RSTEST_BLESS_SCHEMAS=1 cargo test -p rstest-cli proto, \
+         then RSTEST_BLESS_SCHEMAS=1 pytest python/tests/test_protocol_parity.py",
+        path.display()
+    );
+}
+
+/// Decode `frame` as an `Event` and re-encode it: a key Rust doesn't know is
+/// dropped and a field Python doesn't send comes back as its default, so
+/// either shows as a difference. Production decoding stays lenient
+/// (`#[serde(default)]`, no `deny_unknown_fields`); this is where it's strict.
+fn strict_roundtrip(frame: &serde_json::Value) -> Result<(), String> {
+    let event: Event = serde_json::from_value(frame.clone()).map_err(|e| e.to_string())?;
+    let back = serde_json::to_value(&event).unwrap();
+    if &back == frame {
+        Ok(())
+    } else {
+        Err(format!("python sent {frame}\n  rust kept {back}"))
+    }
+}
+
+#[test]
+fn python_frames_decode_strictly() {
+    let path = parity_path("protocol.frames.json");
+    let text =
+        std::fs::read_to_string(&path).expect("protocol.frames.json (see python parity test)");
+    let frames: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+    let errs: Vec<String> = frames
+        .iter()
+        .filter_map(|f| {
+            strict_roundtrip(f)
+                .err()
+                .map(|e| format!("{}: {e}", f["kind"]))
+        })
+        .collect();
+    assert!(
+        errs.is_empty(),
+        "python frames Rust doesn't decode exactly:\n{}",
+        errs.join("\n")
+    );
+}
+
+#[test]
+fn strict_roundtrip_catches_unknown_and_missing_keys() {
+    let ok = serde_json::json!({"kind": "item_done", "payload": {"index": 3}});
+    assert!(strict_roundtrip(&ok).is_ok());
+    // A Python-side rename: Rust ignores `idx` and fails on missing `index`.
+    let renamed =
+        serde_json::json!({"kind": "item_start", "payload": {"index": 3, "timeoutx": 1.5}});
+    assert!(strict_roundtrip(&renamed).is_err());
+    // A Python-only key that lenient decoding would silently drop.
+    let extra = serde_json::json!({"kind": "stopped", "payload": {"unrun": [1], "reason": "x"}});
+    assert!(strict_roundtrip(&extra).is_err());
+}

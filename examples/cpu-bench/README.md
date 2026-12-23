@@ -34,7 +34,7 @@ build and interpreter. Every mode does one untimed warm-up, then reports the
 median of `--repeat` runs with the min-max spread, diffs every run's per-test
 outcomes against the serial pytest baseline, and writes `results.json`.
 
-The [CPU bench workflow](../../.github/workflows/example-cpu-bench.yml) runs the
+The [CPU bench workflow](../../.github/workflows/example-bench.yml) runs the
 sweep weekly on a GitHub `ubuntu-latest` runner (`-n 1,2,4`) and posts the
 table to the job summary. Shared runners are noisy: treat those numbers as a
 reproducibility check, not a headline.

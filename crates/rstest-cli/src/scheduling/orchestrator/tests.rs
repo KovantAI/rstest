@@ -46,7 +46,7 @@ impl Slot for MockSlot {
     }
 }
 
-fn rep(outcome: &str, longrepr: Option<&str>) -> proto::Report {
+pub(crate) fn rep(outcome: &str, longrepr: Option<&str>) -> proto::Report {
     proto::Report {
         start: None,
         stop: None,

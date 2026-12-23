@@ -12,8 +12,8 @@ use crate::reporting::progress::Progress;
 use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
 
-/// The per-worker behavior the shared loop mechanics touch. Each loop's own
-/// `WorkerState` implements it, so `watchdog_tick` / `stop_all` operate on
+/// The per-worker behavior the shared loop mechanics touch.
+/// [`InFlight`](crate::scheduling::inflight::InFlight) implements it, so `watchdog_tick` / `stop_all` operate on
 /// either without knowing the item-id type or the dispatch bookkeeping. The two
 /// worker-process pokes (`kill_worker`, `send_stop_run`) are trait methods
 /// rather than a raw `&mut Worker` so a mock can stand in — the loop mechanics
@@ -461,7 +461,7 @@ pub(crate) fn finalize_exit(
 
 /// How repeats of session-wide bookkeeping events are deduplicated.
 pub(crate) enum Dedup<'a> {
-    /// One session (`run::fold_run_event`): every event counts once.
+    /// One session (`session::fold_run_event`): every event counts once.
     Single,
     /// Eager pool: every worker collects the whole suite, so config and
     /// collection warnings and collect-skips repeat on each worker; count those
@@ -574,4 +574,4 @@ impl<'a> PoolCtl<'a> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

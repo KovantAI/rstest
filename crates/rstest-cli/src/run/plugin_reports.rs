@@ -36,7 +36,7 @@ const FLAGS: &[&str] = &[
 pub(super) fn spool_dir(pool: bool, scope: &Path, args: &[String]) -> Option<PathBuf> {
     if !pool
         || !wanted(
-            &crate::cov_scope::effective_pytest_args(scope, args),
+            &crate::incremental::cov_scope::effective_pytest_args(scope, args),
             on_azure(),
         )
     {
@@ -165,7 +165,7 @@ impl Controller {
     ) -> Option<Self> {
         if !pool
             || !controller_wanted(
-                &crate::cov_scope::effective_pytest_args(scope, args),
+                &crate::incremental::cov_scope::effective_pytest_args(scope, args),
                 &crate::config::discover(scope, &mut std::io::sink()).extra,
             )
         {

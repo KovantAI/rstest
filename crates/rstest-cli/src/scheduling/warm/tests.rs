@@ -175,11 +175,7 @@ fn a_run_no_worker_finished_resets_the_manifest() {
         modules: vec!["bad".into()],
         ..Manifest::default()
     };
-    std::fs::write(
-        dir.path().join("manifest.json"),
-        serde_json::to_vec(&prior).unwrap(),
-    )
-    .unwrap();
+    store(&dir.path().join("manifest.json"), &prior);
     let mut run = run_in(dir.path(), Some(prior), key("k"));
     run.env.manifest = Some(dir.path().join("manifest.json"));
     let (mut sink, cap) = Sink::captured();
@@ -200,7 +196,7 @@ fn an_unchanged_manifest_is_not_rewritten() {
         ..Manifest::default()
     };
     let path = dir.path().join("manifest.json");
-    std::fs::write(&path, serde_json::to_vec(&prior).unwrap()).unwrap();
+    store(&path, &prior);
     let before = std::fs::metadata(&path).unwrap().modified().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(20));
     let mut record = Record::default();
@@ -236,4 +232,26 @@ fn coverage_in_the_workers_refuses_later_runs_only_from_addopts() {
     finish(run, record, &mut sink);
     let m = load(&dir.path().join("manifest.json")).unwrap();
     assert_eq!(m.refused, None);
+}
+
+#[test]
+fn stamped_manifest_round_trips_and_an_unstamped_one_reads_as_none() {
+    let dir = TmpDir::new();
+    let path = dir.path().join("manifest.json");
+    let m = Manifest {
+        key: key("k"),
+        modules: vec!["app".into()],
+        ..Manifest::default()
+    };
+    store(&path, &m);
+    assert_eq!(load(&path).as_ref(), Some(&m));
+    // Flat beside the fields the zygote reads (python/.../warm.py).
+    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(
+        (raw["schema"].clone(), raw["modules"][0].clone()),
+        (1.into(), "app".into())
+    );
+    // The pre-schema shape: the bare manifest.
+    std::fs::write(&path, serde_json::to_vec(&m).unwrap()).unwrap();
+    assert_eq!(load(&path), None);
 }

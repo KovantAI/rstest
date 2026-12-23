@@ -358,7 +358,7 @@ pub(crate) fn drift_of(calls: &[f64]) -> Option<(f64, f64, f64)> {
     let med = |w: &[f64]| {
         let mut w = w.to_vec();
         w.sort_by(f64::total_cmp);
-        crate::explain::median(&w)
+        crate::reporting::history::median(&w)
     };
     let (a, b, c) = (
         med(&calls[..third])?,
@@ -454,7 +454,7 @@ fn timeout_advice(
         .tests()
         .iter()
         .filter_map(|(id, e)| {
-            let calls = crate::scheduling::durations::passing_calls(history, id)?;
+            let calls = crate::scheduling::regress::passing_calls(history, id)?;
             let slowest = calls.iter().copied().fold(0.0, f64::max);
             let limit = timeout_for(slowest);
             Some((id.clone(), slowest, calls.len(), limit, e.marker_timeout))

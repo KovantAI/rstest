@@ -1,10 +1,27 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Map_of_FlakeStats",
+  "title": "FlakeLog",
+  "description": "The flake log as stored.",
   "type": "object",
-  "additionalProperties": {
-    "$ref": "#/definitions/FlakeStats"
+  "properties": {
+    "schema": {
+      "description": "File format version, currently 1. A file of another version (or an\nunversioned one from an older rstest) is ignored and read as empty.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "tests": {
+      "description": "Each test's flake and failure counts, keyed by node id. Sparse: only\ntests that flaked or failed inside the retention window.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/FlakeStats"
+      }
+    }
   },
+  "required": [
+    "schema",
+    "tests"
+  ],
   "definitions": {
     "FlakeStats": {
       "type": "object",

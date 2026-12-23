@@ -2,8 +2,8 @@ use super::cache::{
     parse_duration_secs, resolve_retention_policy, run_cache_compact, validate_cache_flags,
 };
 use super::dispatch::{
-    check_order_shuffle, fold_run_event, mark_session_flaky, order_ignored_warning, resolve_order,
-    resolve_shard, resolve_shuffle_seed, RunPath,
+    check_order_shuffle, order_ignored_warning, resolve_order, resolve_shard, resolve_shuffle_seed,
+    RunPath,
 };
 use super::incremental::{incremental_config, resolve_budget, warn_incremental_conflicts};
 use super::lazy::{
@@ -26,6 +26,7 @@ use crate::reporting::sink::Sink;
 use crate::reporting::{progress, report};
 use crate::scheduling::lazy::Steal;
 use crate::scheduling::pool;
+use crate::scheduling::session::{fold_run_event, mark_session_flaky};
 use clap::Parser;
 
 #[test]
@@ -72,7 +73,7 @@ fn single_worker_interrupts_drop_does_not_wait_out_the_poll_tick() {
         .arg("5")
         .spawn()
         .unwrap();
-    let guard = super::dispatch::SingleWorkerInterrupts::install(Some(child.id()));
+    let guard = crate::scheduling::session::SingleWorkerInterrupts::install(Some(child.id()));
     std::thread::sleep(std::time::Duration::from_millis(5));
     let t = std::time::Instant::now();
     drop(guard);
@@ -154,7 +155,7 @@ fn incremental_config_threads_cov_scope() {
     let (_, state) = incremental_config(&scope, &scope, &sv(&[]));
     assert_eq!(state.index_cov_args, None, "nothing recorded yet");
     let (_, cov_run) = incremental_config(&scope, &scope, &sv(&["--cov=pkg"]));
-    crate::coverage_skip::record(
+    crate::incremental::coverage_skip::record(
         &scope,
         &cov_run,
         Default::default(),
@@ -262,11 +263,14 @@ fn resolve_changed_base_is_none_without_request() {
         .is_none());
 }
 
-fn settings_collect(mode: Option<&str>) -> RstestSettings {
-    RstestSettings {
+/// `cli()` with `[tool.rstest] collect` merged in.
+fn cli_collect(mode: Option<&str>) -> Cli {
+    let mut c = cli();
+    c.apply_settings(&RstestSettings {
         collect: mode.map(Into::into),
         ..Default::default()
-    }
+    });
+    c
 }
 
 #[test]
@@ -275,7 +279,6 @@ fn collect_lazy_cold_cache_stays_full() {
     // cache => auto sees ~0 known tests => full.
     assert!(!collect_lazy(
         &cli(),
-        &settings_collect(None),
         "load",
         std::path::Path::new("/nonexistent/python"),
         &[],
@@ -288,9 +291,8 @@ fn collect_lazy_cold_cache_stays_full() {
 
 #[test]
 fn collect_lazy_enabled_for_file_affine_dist() {
-    let s = settings_collect(Some("lazy"));
+    let s = cli_collect(Some("lazy"));
     assert!(collect_lazy(
-        &cli(),
         &s,
         "load",
         std::path::Path::new("/nonexistent/python"),
@@ -301,7 +303,6 @@ fn collect_lazy_enabled_for_file_affine_dist() {
     )
     .unwrap());
     assert!(collect_lazy(
-        &cli(),
         &s,
         "loadfile",
         std::path::Path::new("/nonexistent/python"),
@@ -327,8 +328,7 @@ fn collect_lazy_warns_when_a_chain_spans_files() {
         std::fs::write(dir.join(pool::CROSS_FILE_CHAINS), verdict).unwrap();
         let (mut sink, cap) = Sink::captured();
         let lazy = collect_lazy(
-            &cli(),
-            &settings_collect(Some("lazy")),
+            &cli_collect(Some("lazy")),
             "load",
             std::path::Path::new("/nonexistent/python"),
             &[],
@@ -348,10 +348,9 @@ fn collect_lazy_warns_when_a_chain_spans_files() {
 
 #[test]
 fn collect_lazy_rejects_incompatible_dist() {
-    let s = settings_collect(Some("lazy"));
+    let s = cli_collect(Some("lazy"));
     // loadscope/loadgroup need a global id list; lazy is file-affine.
     assert!(collect_lazy(
-        &cli(),
         &s,
         "loadscope",
         std::path::Path::new("/nonexistent/python"),
@@ -362,7 +361,6 @@ fn collect_lazy_rejects_incompatible_dist() {
     )
     .is_err());
     assert!(collect_lazy(
-        &cli(),
         &s,
         "loadgroup",
         std::path::Path::new("/nonexistent/python"),
@@ -374,7 +372,6 @@ fn collect_lazy_rejects_incompatible_dist() {
     .is_err());
     // each runs the whole suite per worker: no file-level dispatch either.
     let err = collect_lazy(
-        &cli(),
         &s,
         "each",
         std::path::Path::new("/nonexistent/python"),
@@ -392,10 +389,9 @@ fn collect_lazy_rejects_incompatible_dist() {
 
 #[test]
 fn collect_lazy_falls_back_on_nodeid_or_pyargs() {
-    let s = settings_collect(Some("lazy"));
+    let s = cli_collect(Some("lazy"));
     // Explicit nodeid selection can't ride the file walk => full.
     assert!(!collect_lazy(
-        &cli(),
         &s,
         "load",
         std::path::Path::new("/nonexistent/python"),
@@ -407,7 +403,6 @@ fn collect_lazy_falls_back_on_nodeid_or_pyargs() {
     .unwrap());
     // A --pyargs name the interpreter can't resolve => full.
     assert!(!collect_lazy(
-        &cli(),
         &s,
         "load",
         std::path::Path::new("/nonexistent/python"),
@@ -422,8 +417,7 @@ fn collect_lazy_falls_back_on_nodeid_or_pyargs() {
 #[test]
 fn collect_lazy_rejects_unknown_mode() {
     assert!(collect_lazy(
-        &cli(),
-        &settings_collect(Some("sometimes")),
+        &cli_collect(Some("sometimes")),
         "load",
         std::path::Path::new("/nonexistent/python"),
         &[],
@@ -434,25 +428,24 @@ fn collect_lazy_rejects_unknown_mode() {
     .is_err());
 }
 
-fn settings_order(mode: Option<&str>) -> RstestSettings {
-    RstestSettings {
+/// `cli()` with `[tool.rstest] order` merged in.
+fn cli_order(mode: Option<&str>) -> Cli {
+    let mut c = cli();
+    c.apply_settings(&RstestSettings {
         order: mode.map(Into::into),
         ..Default::default()
-    }
+    });
+    c
 }
 
 #[test]
 fn resolve_order_defaults_throughput_and_watch_auto_failfast() {
-    let none = settings_order(None);
     // No flag, no watch => throughput.
-    assert_eq!(
-        resolve_order(&cli(), &none).unwrap(),
-        pool::Order::Throughput
-    );
+    assert_eq!(resolve_order(&cli()).unwrap(), pool::Order::Throughput);
     // --watch auto-selects fail-fast.
     let mut w = cli();
     w.watch = true;
-    assert_eq!(resolve_order(&w, &none).unwrap(), pool::Order::FailFast);
+    assert_eq!(resolve_order(&w).unwrap(), pool::Order::FailFast);
 }
 
 #[test]
@@ -461,13 +454,10 @@ fn resolve_order_explicit_beats_watch_and_config() {
     let mut w = cli();
     w.watch = true;
     w.order = Some("throughput".into());
-    assert_eq!(
-        resolve_order(&w, &settings_order(None)).unwrap(),
-        pool::Order::Throughput
-    );
+    assert_eq!(resolve_order(&w).unwrap(), pool::Order::Throughput);
     // Config supplies it when the flag is absent.
     assert_eq!(
-        resolve_order(&cli(), &settings_order(Some("fail-fast"))).unwrap(),
+        resolve_order(&cli_order(Some("fail-fast"))).unwrap(),
         pool::Order::FailFast
     );
 }
@@ -476,40 +466,32 @@ fn resolve_order_explicit_beats_watch_and_config() {
 fn resolve_order_budget_auto_failfast_explicit_wins() {
     let mut b = cli();
     b.budget = Some("90s".into());
-    assert_eq!(
-        resolve_order(&b, &settings_order(None)).unwrap(),
-        pool::Order::FailFast
-    );
+    assert_eq!(resolve_order(&b).unwrap(), pool::Order::FailFast);
     b.order = Some("throughput".into());
-    assert_eq!(
-        resolve_order(&b, &settings_order(None)).unwrap(),
-        pool::Order::Throughput
-    );
+    assert_eq!(resolve_order(&b).unwrap(), pool::Order::Throughput);
 }
 
 #[test]
 fn resolve_budget_parses_and_refuses_what_it_cannot_pick_from() {
-    let ok = |spec| resolve_budget(Some(spec), 4, false, false, "load");
-    assert_eq!(resolve_budget(None, 0, true, true, "each").unwrap(), None);
+    let ok = |spec| resolve_budget(Some(spec), true, false, "load");
+    assert_eq!(resolve_budget(None, false, true, "each").unwrap(), None);
     assert_eq!(ok("90s").unwrap(), Some(90));
     assert_eq!(ok("5m").unwrap(), Some(300));
     assert_eq!(ok("45").unwrap(), Some(45));
     let err = |r: anyhow::Result<Option<u64>>| r.unwrap_err().to_string();
     assert!(err(ok("soon")).starts_with("--budget: invalid duration"));
     assert!(err(ok("0s")).contains("more than 0s"));
-    for (n, passthrough) in [(1, false), (0, false), (4, true)] {
-        let r = resolve_budget(Some("90s"), n, passthrough, false, "load");
-        assert!(err(r).contains("needs the parallel pool"));
-    }
-    assert!(err(resolve_budget(Some("90s"), 4, false, true, "load")).contains("--collect lazy"));
-    assert!(err(resolve_budget(Some("90s"), 4, false, false, "each")).contains("--dist each"));
+    let r = resolve_budget(Some("90s"), false, false, "load");
+    assert!(err(r).contains("needs the parallel pool"));
+    assert!(err(resolve_budget(Some("90s"), true, true, "load")).contains("--collect lazy"));
+    assert!(err(resolve_budget(Some("90s"), true, false, "each")).contains("--dist each"));
     // Affinity modes still dispatch tests: allowed.
-    assert!(resolve_budget(Some("90s"), 4, false, false, "loadfile").is_ok());
+    assert!(resolve_budget(Some("90s"), true, false, "loadfile").is_ok());
 }
 
 #[test]
 fn resolve_order_rejects_unknown() {
-    assert!(resolve_order(&cli(), &settings_order(Some("sideways"))).is_err());
+    assert!(resolve_order(&cli_order(Some("sideways"))).is_err());
 }
 
 #[test]
@@ -644,7 +626,6 @@ fn collect_lazy_auto_vetoed_by_shuffle_or_incremental() {
     c.shuffle = Some("random".into());
     assert!(!collect_lazy(
         &c,
-        &settings_collect(None),
         "load",
         std::path::Path::new("/nonexistent/python"),
         &[],
@@ -657,7 +638,6 @@ fn collect_lazy_auto_vetoed_by_shuffle_or_incremental() {
     c.shard = Some("1/2".into());
     assert!(!collect_lazy(
         &c,
-        &settings_collect(None),
         "load",
         std::path::Path::new("/nonexistent/python"),
         &[],
@@ -670,7 +650,6 @@ fn collect_lazy_auto_vetoed_by_shuffle_or_incremental() {
     c.order = Some("fail-fast".into());
     assert!(!collect_lazy(
         &c,
-        &settings_collect(None),
         "load",
         std::path::Path::new("/nonexistent/python"),
         &[],
@@ -683,7 +662,6 @@ fn collect_lazy_auto_vetoed_by_shuffle_or_incremental() {
     c.incremental = true;
     assert!(!collect_lazy(
         &c,
-        &settings_collect(None),
         "load",
         std::path::Path::new("/nonexistent/python"),
         &[],
@@ -817,7 +795,7 @@ fn lazy_layout_rejects_a_file_longer_than_a_worker_share() {
 
 #[test]
 fn lazy_measured_slower_only_on_a_comparable_slower_lazy_run() {
-    use crate::scheduling::durations::{ModeWall, ModeWalls};
+    use crate::scheduling::walls::{ModeWall, ModeWalls};
     let w = |secs: f64, workers: usize, tests: usize| ModeWall {
         secs,
         workers,
@@ -1121,7 +1099,7 @@ fn require_baseline_accepts_the_baseline_the_regress_gate_uses() {
     assert!(check_require_baseline(&cli, true).is_ok());
     std::fs::write(
         dir.join("durations.json"),
-        br#"{"gone.py::t":{"secs":1.0,"src":"rstest-no-such-dir/gone.py","hash":"00"}}"#,
+        br#"{"schema":1,"tests":{"gone.py::t":{"secs":1.0,"src":"rstest-no-such-dir/gone.py","hash":"00"}}}"#,
     )
     .unwrap();
     assert!(crate::scheduling::durations::load().is_empty());
@@ -1178,24 +1156,14 @@ fn dispatch_cache_compact_without_remote_errors() {
 fn resolve_shuffle_seed_none_and_happy_path() {
     // No flag => no seed, no error.
     assert_eq!(
-        resolve_shuffle_seed(
-            None,
-            4,
-            false,
-            false,
-            false,
-            "load",
-            &mut Sink::captured().0
-        )
-        .unwrap(),
+        resolve_shuffle_seed(None, true, false, false, "load", &mut Sink::captured().0).unwrap(),
         None
     );
     // A numeric seed parses through on the parallel pool.
     assert_eq!(
         resolve_shuffle_seed(
             Some("42"),
-            4,
-            false,
+            true,
             false,
             false,
             "load",
@@ -1207,8 +1175,7 @@ fn resolve_shuffle_seed_none_and_happy_path() {
     // `random` yields *some* seed (nondeterministic value).
     assert!(resolve_shuffle_seed(
         Some("random"),
-        4,
-        false,
+        true,
         false,
         false,
         "load",
@@ -1223,7 +1190,6 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     // One-worker pool: its own tailored message.
     assert!(resolve_shuffle_seed(
         Some("1"),
-        1,
         false,
         true,
         false,
@@ -1236,7 +1202,6 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     // Plain single-worker / passthrough.
     assert!(resolve_shuffle_seed(
         Some("1"),
-        1,
         false,
         false,
         false,
@@ -1248,8 +1213,7 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     .contains("needs the parallel pool"));
     assert!(resolve_shuffle_seed(
         Some("1"),
-        4,
-        true,
+        false,
         false,
         false,
         "load",
@@ -1259,8 +1223,7 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     // Lazy collection and --dist each are unsupported.
     assert!(resolve_shuffle_seed(
         Some("1"),
-        4,
-        false,
+        true,
         false,
         true,
         "load",
@@ -1271,8 +1234,7 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     .contains("--collect lazy"));
     assert!(resolve_shuffle_seed(
         Some("1"),
-        4,
-        false,
+        true,
         false,
         false,
         "each",
@@ -1284,8 +1246,7 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
     // A non-numeric seed is rejected.
     assert!(resolve_shuffle_seed(
         Some("abc"),
-        4,
-        false,
+        true,
         false,
         false,
         "load",
@@ -1299,36 +1260,36 @@ fn resolve_shuffle_seed_rejects_incompatible_modes() {
 #[test]
 fn resolve_shard_none_noop_and_happy_path() {
     assert_eq!(
-        resolve_shard(None, 4, false, false, false, "load").unwrap(),
+        resolve_shard(None, true, false, false, "load").unwrap(),
         None
     );
     // 1/1 is the whole suite => no filter.
     assert_eq!(
-        resolve_shard(Some("1/1"), 4, false, false, false, "load").unwrap(),
+        resolve_shard(Some("1/1"), true, false, false, "load").unwrap(),
         None
     );
     assert_eq!(
-        resolve_shard(Some("2/3"), 4, false, false, false, "load").unwrap(),
+        resolve_shard(Some("2/3"), true, false, false, "load").unwrap(),
         Some((2, 3))
     );
 }
 
 #[test]
 fn resolve_shard_rejects_incompatible_modes() {
-    assert!(resolve_shard(Some("2/3"), 1, false, true, false, "load")
+    assert!(resolve_shard(Some("2/3"), false, true, false, "load")
         .unwrap_err()
         .to_string()
         .contains("one-worker pool"));
-    assert!(resolve_shard(Some("2/3"), 1, false, false, false, "load")
+    assert!(resolve_shard(Some("2/3"), false, false, false, "load")
         .unwrap_err()
         .to_string()
         .contains("needs the parallel pool"));
     // --shuffle active: shards must be machine-stable.
-    assert!(resolve_shard(Some("2/3"), 4, false, false, true, "load")
+    assert!(resolve_shard(Some("2/3"), true, false, true, "load")
         .unwrap_err()
         .to_string()
         .contains("not supported with --shuffle"));
-    assert!(resolve_shard(Some("2/3"), 4, false, false, false, "each")
+    assert!(resolve_shard(Some("2/3"), true, false, false, "each")
         .unwrap_err()
         .to_string()
         .contains("--dist each"));
@@ -1354,12 +1315,8 @@ fn warn_incremental_conflicts_picks_the_first_applicable_note() {
 
 #[test]
 fn network_guard_only_records_under_doctor() {
-    let off = crate::config::RstestSettings::default();
-    assert_eq!(super::network_guard(&off, false), None);
-    let configured = crate::config::RstestSettings {
-        network_allow: Some(vec!["redis".into()]),
-        ..Default::default()
-    };
+    assert_eq!(super::network_guard(&[], false), None);
+    let configured = vec!["redis".to_string()];
     // The allowlist alone turns nothing on: there is no blocking mode.
     assert_eq!(super::network_guard(&configured, false), None);
     assert_eq!(
@@ -1372,15 +1329,21 @@ fn network_guard_only_records_under_doctor() {
 
 #[test]
 fn lazy_steal_all_on_load_none_on_loadfile_else_over_share() {
-    assert_eq!(lazy_steal(Some("load"), None), Steal::All);
-    assert_eq!(lazy_steal(None, Some("load")), Steal::All);
+    // `dist` is the merged one: --dist, else [tool.rstest] dist.
+    assert_eq!(lazy_steal(Some("load")), Steal::All);
+    assert_eq!(lazy_steal(Some("loadfile")), Steal::None);
     // Default (no --dist): split only a file over the fair share.
-    assert_eq!(lazy_steal(None, None), Steal::OverShare);
-    // Explicit loadfile from either source keeps strict file affinity.
-    assert_eq!(lazy_steal(Some("loadfile"), Some("loadscope")), Steal::None);
-    assert_eq!(lazy_steal(None, Some("loadfile")), Steal::None);
-    // Either source's `load` wins; a CLI `loadfile` doesn't veto.
-    assert_eq!(lazy_steal(Some("loadfile"), Some("load")), Steal::All);
+    assert_eq!(lazy_steal(None), Steal::OverShare);
+    assert_eq!(lazy_steal(Some("loadscope")), Steal::OverShare);
+    // A CLI loadfile beats a config load: the run is loadfile, so it keeps
+    // file affinity (it used to steal anyway).
+    let mut c = cli();
+    c.dist = Some("loadfile".into());
+    c.apply_settings(&RstestSettings {
+        dist: Some("load".into()),
+        ..Default::default()
+    });
+    assert_eq!(lazy_steal(c.dist.as_deref()), Steal::None);
 }
 
 #[test]
@@ -1828,4 +1791,33 @@ fn one_worker_pool_note_only_for_reruns() {
     assert!(note(2).contains("--reruns at -n auto runs a one-worker rerun pool"));
     // `--watch --incremental` uses the same pool with no --reruns: no note.
     assert_eq!(note(0), "");
+}
+
+#[test]
+fn run_path_resolves_once_and_turns_lazy_only_from_the_pool() {
+    use RunPath::{Lazy, Passthrough, Pool, SingleWorker};
+    // (passthrough, n, single_worker_reruns) -> path
+    for (pt, n, swr, want) in [
+        (true, 8, false, Passthrough),
+        (true, 1, false, Passthrough),
+        (false, 1, false, SingleWorker),
+        (false, 0, false, SingleWorker),
+        (false, 1, true, Pool),
+        (false, 4, false, Pool),
+    ] {
+        assert_eq!(RunPath::resolve(pt, n, swr), want, "{pt} {n} {swr}");
+    }
+    assert_eq!(Pool.with_lazy(true), Lazy);
+    assert_eq!(Pool.with_lazy(false), Pool);
+    // `--collect lazy` never moves a single session onto a pool.
+    assert_eq!(SingleWorker.with_lazy(true), SingleWorker);
+    assert_eq!(Passthrough.with_lazy(true), Passthrough);
+    assert!(Lazy.is_pool() && Pool.is_pool() && !SingleWorker.is_pool());
+}
+
+#[test]
+fn dist_name_round_trips() {
+    for name in ["load", "loadfile", "loadscope", "loadgroup", "each"] {
+        assert_eq!(name.parse::<pool::Dist>().unwrap().name(), name);
+    }
 }

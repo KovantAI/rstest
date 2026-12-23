@@ -1,7 +1,7 @@
 use super::{
     build_child_args, child_output, refuse_single_project_flags, report_part_path,
     resolve_mono_shuffle, resolve_report_out, spawn_child_stream, validate_monorepo_flags,
-    verdict_label, ChildSpec,
+    verdict_label, ChildSpec, Fwd, FORWARD,
 };
 use std::path::{Path, PathBuf};
 
@@ -37,10 +37,9 @@ fn validate_monorepo_flags_rejects_watch_and_unmergeable_streams() {
 }
 
 fn root_cli(extra: &[&str]) -> crate::cli::Cli {
-    use clap::Parser;
-    let mut argv = vec!["rstest"];
-    argv.extend_from_slice(extra);
-    crate::cli::Cli::parse_from(argv)
+    let mut argv = vec!["rstest".to_string()];
+    argv.extend(extra.iter().map(|s| s.to_string()));
+    crate::cli::Cli::parse_own(argv)
 }
 
 #[test]
@@ -91,12 +90,7 @@ fn resolve_mono_shuffle_pins_one_seed() {
 }
 
 // A minimal spec with everything off; tests flip on just what they exercise.
-fn bare_spec<'a>(
-    root: &'a Path,
-    slug: &'a str,
-    only_rerun: &'a [String],
-    fail_on: &'a [String],
-) -> ChildSpec<'a> {
+fn bare_spec<'a>(root: &'a Path, slug: &'a str) -> ChildSpec<'a> {
     ChildSpec {
         share: 3,
         root,
@@ -104,35 +98,15 @@ fn bare_spec<'a>(
         run_uid: "uid",
         cli_python: None,
         project_python: None,
-        dist: None,
-        order: None,
-        output: None,
-        reruns: None,
         quarantine: None,
-        auto_quarantine: None,
-        auto_quarantine_max: None,
-        only_rerun,
-        worker_timeout: None,
-        doctor: false,
         changed: None,
         junitxml: None,
         report_json: false,
         doctor_json: None,
         doctor_md: None,
-        doctor_fail_on: fail_on,
-        timeout: None,
         html: None,
-        fail_on_leak: false,
-        xleak: &[],
-        instrument_workers: false,
-        reruns_only_known_flaky: false,
-        collect: None,
         shuffle: None,
-        durations_regress: None,
-        require_baseline: false,
-        incremental: false,
-        fork_pool: None,
-        shard: None,
+        pass: vec![],
     }
 }
 
@@ -147,72 +121,54 @@ fn val_after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
 #[test]
 fn build_child_args_emits_share_and_nothing_else_when_bare() {
     let root = Path::new("/repo");
-    let args = build_child_args(&bare_spec(root, "libs-a", &[], &[]));
+    let args = build_child_args(&bare_spec(root, "libs-a"));
     assert_eq!(args, vec!["-n".to_string(), "3".to_string()]);
 }
 
 #[test]
-fn build_child_args_translates_every_root_flag() {
+fn build_child_args_rewrites_per_child_flags() {
     let root = Path::new("/repo");
-    let only = vec!["reA".to_string(), "reB".to_string()];
-    let fail = vec!["p95<1.0".to_string()];
-    let junit = PathBuf::from("out.xml");
-    let dj = PathBuf::from("d.json");
-    let dm = PathBuf::from("d.md");
     // Nonexistent quarantine path: canonicalize fails, the raw path is the
     // fallback (both the call and the unwrap_or branch execute).
-    let quar = PathBuf::from("/nope/quarantine.txt");
-    let mut spec = bare_spec(root, "libs-a", &only, &fail);
-    spec.cli_python = Some("/venv/bin/python");
+    let cli = root_cli(&[
+        "-n4",
+        "--python",
+        "/venv/bin/python",
+        "--quarantine",
+        "/nope/quarantine.txt",
+        "--changed=HEAD~2",
+        "--changed-strict",
+        "--junitxml",
+        "out.xml",
+        "--report-json",
+        "r.json",
+        "--doctor-json",
+        "d.json",
+        "--doctor-md",
+        "d.md",
+        "--html",
+        "out/report.html",
+        "--shuffle",
+    ]);
+    let mut spec = ChildSpec::from_cli(&cli, 3, root, "libs-a", "uid", Some("42"));
     spec.project_python = Some(PathBuf::from("/proj/.venv/bin/python"));
-    spec.dist = Some("loadscope");
-    spec.order = Some("fail-fast");
-    spec.output = Some("github");
-    spec.reruns = Some(2);
-    spec.quarantine = Some(&quar);
-    spec.auto_quarantine = Some(4);
-    spec.auto_quarantine_max = Some(10);
-    spec.worker_timeout = Some(30);
-    spec.doctor = true;
     spec.changed = Some(("HEAD~2", true));
-    spec.junitxml = Some(&junit);
-    spec.report_json = true;
-    spec.doctor_json = Some(&dj);
-    spec.doctor_md = Some(&dm);
-    let html = PathBuf::from("out/report.html");
-    spec.timeout = Some(2.5);
-    spec.html = Some(&html);
-    spec.fail_on_leak = true;
-    let xleak = vec!["tests/a/*".to_string()];
-    spec.xleak = &xleak;
-    spec.instrument_workers = true;
-    spec.reruns_only_known_flaky = true;
-    spec.collect = Some("lazy");
-    spec.shuffle = Some("42");
-    spec.durations_regress = Some(2.0);
-    spec.require_baseline = true;
-    spec.incremental = true;
-    spec.fork_pool = Some(crate::scheduling::warm::ForkPool::App);
+    // Every flag above is a rewrite: none travels as typed.
+    assert!(spec.pass.is_empty(), "{:?}", spec.pass);
 
     let args = build_child_args(&spec);
 
     assert_eq!(&args[0..2], &["-n".to_string(), "3".to_string()]);
+    assert_eq!(args.iter().filter(|a| a.starts_with("-n")).count(), 1);
     // Explicit --python wins over the project venv.
     assert_eq!(val_after(&args, "--python"), Some("/venv/bin/python"));
-    assert_eq!(val_after(&args, "--dist"), Some("loadscope"));
-    assert_eq!(val_after(&args, "--order"), Some("fail-fast"));
-    assert_eq!(val_after(&args, "--output"), Some("github"));
-    assert_eq!(val_after(&args, "--reruns"), Some("2"));
     assert_eq!(
         val_after(&args, "--quarantine"),
         Some("/nope/quarantine.txt")
     );
-    assert!(args.iter().any(|a| a == "--auto-quarantine=4"));
-    assert_eq!(val_after(&args, "--auto-quarantine-max"), Some("10"));
-    assert_eq!(val_after(&args, "--worker-timeout"), Some("30"));
-    assert!(args.iter().any(|a| a == "--doctor"));
     assert!(args.iter().any(|a| a == "--changed=HEAD~2"));
     assert!(args.iter().any(|a| a == "--changed-strict"));
+    assert!(args.iter().any(|a| a == "--shuffle=42"));
     // Output paths anchor at the root with the slug suffix.
     assert!(val_after(&args, "--junitxml").unwrap().contains("libs-a"));
     assert!(val_after(&args, "--report-json")
@@ -222,40 +178,102 @@ fn build_child_args_translates_every_root_flag() {
         .unwrap()
         .contains("libs-a"));
     assert!(val_after(&args, "--doctor-md").unwrap().contains("libs-a"));
-    // Repeated flags: one per pattern / condition.
-    let rerun_vals: Vec<&String> = args
-        .iter()
-        .enumerate()
-        .filter(|(i, a)| *a == "--only-rerun" && i + 1 < args.len())
-        .map(|(i, _)| &args[i + 1])
-        .collect();
-    assert_eq!(rerun_vals, vec!["reA", "reB"]);
-    assert_eq!(val_after(&args, "--doctor-fail-on"), Some("p95<1.0"));
-    assert_eq!(val_after(&args, "--timeout"), Some("2.5"));
     assert_eq!(
         val_after(&args, "--html").map(PathBuf::from),
         Some(root.join("out/report.libs-a.html"))
     );
-    assert_eq!(val_after(&args, "--collect"), Some("lazy"));
-    assert_eq!(val_after(&args, "--durations-regress"), Some("2"));
-    assert_eq!(val_after(&args, "--xleak"), Some("tests/a/*"));
-    for flag in [
+}
+
+#[test]
+fn build_child_args_passes_other_root_flags_as_typed() {
+    // Includes flags the old per-field forwarding dropped silently
+    // (--budget, --warn-on-dead-master-path, --cache-compact-threshold,
+    // --deadline), every token shape, and repeated flags.
+    let typed = [
+        "--budget",
+        "5m",
+        "--warn-on-dead-master-path",
+        "--cache-compact-threshold=9",
+        "--deadline",
+        "20m",
+        "--dist=loadscope",
+        "--order",
+        "fail-fast",
+        "--output",
+        "github",
+        "--reruns",
+        "2",
+        "--auto-quarantine=4",
+        "--auto-quarantine-max",
+        "10",
+        "--only-rerun",
+        "reA",
+        "--only-rerun",
+        "reB",
+        "--worker-timeout",
+        "30",
+        "--doctor",
+        "--doctor-fail-on",
+        "p95<1.0",
+        "--timeout",
+        "2.5",
         "--fail-on-leak",
-        "--require-baseline",
+        "--xleak",
+        "tests/a/*",
         "--instrument-workers",
         "--reruns-only-known-flaky",
+        "--collect",
+        "lazy",
+        "--durations-regress",
+        "2.0",
+        "--require-baseline",
         "--incremental",
-        "--shuffle=42",
         "--fork-pool=app",
-    ] {
-        assert!(args.iter().any(|a| a == flag), "missing {flag}: {args:?}");
-    }
+    ];
+    let cli = root_cli(&typed);
+    let spec = ChildSpec::from_cli(&cli, 2, Path::new("/repo"), "a", "uid", None);
+    let a = build_child_args(&spec);
+    assert_eq!(&a[..2], &["-n".to_string(), "2".to_string()]);
+    assert_eq!(&a[2..], &typed.map(String::from), "{a:?}");
+}
+
+#[test]
+fn every_cli_flag_has_a_forwarding_rule() {
+    use clap::CommandFactory;
+    let mut cmd = crate::cli::Cli::command();
+    cmd.build();
+    let flags: Vec<String> = cmd
+        .get_arguments()
+        .filter_map(|a| a.get_long().map(|l| format!("--{l}")))
+        .collect();
+    let missing: Vec<&String> = flags
+        .iter()
+        .filter(|f| !FORWARD.iter().any(|(n, _)| n == f))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "classify these in mono/run.rs FORWARD (Pass / Rewrite / Root): {missing:?}"
+    );
+    let stale: Vec<&str> = FORWARD
+        .iter()
+        .map(|(n, _)| *n)
+        .filter(|n| !flags.iter().any(|f| f == n))
+        .collect();
+    assert!(stale.is_empty(), "not Cli flags: {stale:?}");
+}
+
+#[test]
+fn root_only_flags_never_reach_a_child() {
+    let cli = root_cli(&["--since-green", "--changed", "--cache-remote", "x"]);
+    let spec = ChildSpec::from_cli(&cli, 1, Path::new("/repo"), "a", "uid", None);
+    assert!(spec.pass.is_empty(), "{:?}", spec.pass);
+    assert_eq!(super::forward_rule("--since-green"), Fwd::Root);
 }
 
 #[test]
 fn build_child_args_falls_back_to_project_venv() {
     let root = Path::new("/repo");
-    let mut spec = bare_spec(root, "libs-a", &[], &[]);
+    let mut spec = bare_spec(root, "libs-a");
     // No explicit --python => the project-local venv is used.
     spec.project_python = Some(PathBuf::from("/proj/.venv/bin/python"));
     let args = build_child_args(&spec);
@@ -266,14 +284,14 @@ fn build_child_args_falls_back_to_project_venv() {
 fn build_child_args_omits_changed_for_dependent_projects() {
     let root = Path::new("/repo");
     // A dependent (changed: None) runs its full suite: no --changed passed.
-    let args = build_child_args(&bare_spec(root, "libs-a", &[], &[]));
+    let args = build_child_args(&bare_spec(root, "libs-a"));
     assert!(!args.iter().any(|a| a.starts_with("--changed")));
 }
 
 #[test]
 fn build_child_args_passes_changed_without_strict() {
     let root = Path::new("/repo");
-    let mut spec = bare_spec(root, "libs-a", &[], &[]);
+    let mut spec = bare_spec(root, "libs-a");
     // Directly-changed but not --changed-strict: rev travels, strict flag
     // does not.
     spec.changed = Some(("HEAD~1", false));

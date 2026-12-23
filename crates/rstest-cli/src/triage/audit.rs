@@ -15,8 +15,8 @@ use anyhow::Result;
 use serde::Serialize;
 
 use super::bisect::MAXFAIL_LIFT;
-use super::classify::{classify_failures, Verdict};
 use super::{run_session_report, Outcomes, Phase};
+use crate::migrate::classify::{classify_failures, Verdict};
 use crate::reporting::sink::Sink;
 
 /// Whether a verdict is fixable by pinning the test to `@pytest.mark.serial`.

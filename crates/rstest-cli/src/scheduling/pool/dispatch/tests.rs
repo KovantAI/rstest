@@ -128,7 +128,7 @@ fn failfast_dispatch_puts_red_first_and_singles_red_and_long_poles() {
         vec![],
         HashMap::new(),
         &cache,
-        &crate::scheduling::durations::FailFastSignals {
+        &crate::scheduling::ordering::FailFastSignals {
             flakes,
             ..Default::default()
         },
@@ -150,7 +150,7 @@ fn failfast_dispatch_puts_red_first_and_singles_red_and_long_poles() {
 /// A fail-fast queue over `names` with `cofail` partners and no other
 /// signal: collection order, nothing single-dispatched.
 fn cofail_queue(names: &[String], cofail: &[(&str, &[&str])]) -> Dispatch {
-    let signals = crate::scheduling::durations::FailFastSignals {
+    let signals = crate::scheduling::ordering::FailFastSignals {
         cofail: cofail
             .iter()
             .map(|(a, bs)| {
@@ -218,7 +218,7 @@ fn promote_inside_the_single_dispatch_prefix_keeps_its_length_honest() {
 fn partners_map_to_queue_indices_of_dispatched_tests_only() {
     let names = ids(&["a", "b", "c"]);
     // "gone" isn't in this run; c is shard-filtered out.
-    let signals = crate::scheduling::durations::FailFastSignals {
+    let signals = crate::scheduling::ordering::FailFastSignals {
         cofail: HashMap::from([(
             "a".to_string(),
             vec![
@@ -251,7 +251,7 @@ fn partners_map_to_queue_indices_of_dispatched_tests_only() {
 #[test]
 fn failfast_dispatch_caps_single_dispatch_suspect_prefix() {
     use crate::reporting::flakes::FlakeStats;
-    use crate::scheduling::durations::FAILFAST_SUSPECT_CAP;
+    use crate::scheduling::ordering::FAILFAST_SUSPECT_CAP;
     // Mass failure: more suspects than the cap, none slow.
     let n = FAILFAST_SUSPECT_CAP + 50;
     let owned: Vec<String> = (0..n).map(|i| format!("t/a.py::t{i}")).collect();
@@ -273,7 +273,7 @@ fn failfast_dispatch_caps_single_dispatch_suspect_prefix() {
         vec![],
         HashMap::new(),
         &HashMap::new(),
-        &crate::scheduling::durations::FailFastSignals {
+        &crate::scheduling::ordering::FailFastSignals {
             flakes,
             ..Default::default()
         },

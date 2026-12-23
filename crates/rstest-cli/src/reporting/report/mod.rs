@@ -6,8 +6,10 @@ use serde::Serialize;
 
 use crate::proto;
 
+mod read;
 /// Terminal rendering (`print_*`) lives here; the data model stays in this module.
 mod render;
+pub use read::{ReportDoc, ShardDoc};
 pub(crate) use render::{trim_message, wcswidth};
 
 /// Per-test phase outcomes, mirroring the compat-harness recorder schema
@@ -318,7 +320,7 @@ pub struct WarmTemplateJson {
 
 /// Failures with one cause: the same exception type, message (numbers and
 /// addresses masked) and deepest project frame.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct FailureGroup {
     /// Exception type name.

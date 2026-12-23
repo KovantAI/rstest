@@ -9,8 +9,6 @@ mod cli;
 mod collect; // D5: single-point collection
 mod config;
 mod cost;
-mod cov_scope;
-mod coverage_skip;
 mod dashboard;
 mod discover;
 #[cfg(test)]
@@ -36,18 +34,17 @@ mod schema;
 mod scratch;
 mod select;
 mod shardverify;
-mod since_green;
 mod skills;
 #[cfg(test)]
 mod test_env;
 mod text;
 mod time;
 mod timeline;
+mod triage;
 mod vendor;
 mod watch;
 
 use anyhow::Result;
-use clap::Parser;
 
 pub use cli::Cli;
 pub use run::execute;
@@ -57,7 +54,7 @@ pub use run::execute;
 /// exit status (the bin turns it into `process::exit`).
 pub fn run() -> Result<i32> {
     let (own_args, args) = cli::split_argv();
-    let mut cli = Cli::parse_from(&own_args);
+    let mut cli = Cli::parse_own(own_args);
     cli.accept_xdist_spellings();
     if cli.help_json {
         cli::print_flags_json();
@@ -85,13 +82,15 @@ pub fn run() -> Result<i32> {
     // runs only (the subcommands above exist to read an existing cache).
     if std::env::current_dir()
         .ok()
-        .map(|cwd| cov_scope::effective_pytest_args(&cwd, &args))
+        .map(|cwd| incremental::cov_scope::effective_pytest_args(&cwd, &args))
         .is_some_and(|eff| cache::cacheprovider_disabled(&eff))
     {
         cache::disable_for_run();
     }
-    run::arm_deadline(&cli)?;
     if cli.watch {
+        if cli.deadline.is_some() {
+            anyhow::bail!("--deadline is not supported with --watch (it bounds one run)");
+        }
         if cli.budget.is_some() {
             anyhow::bail!(
                 "--budget is not supported with --watch (each save already runs \

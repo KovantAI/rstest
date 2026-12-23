@@ -1,8 +1,8 @@
 use super::{
-    collect_errors, commits_per_day, compute_parity, dead_master_warnings, fmt_secs,
-    not_comparable, red_note, rstest_leg, workers_clause,
+    commits_per_day, compute_parity, dead_master_warnings, fmt_secs, not_comparable, red_note,
+    rstest_leg, workers_clause,
 };
-use crate::migrate::{Outcomes, Phase, Rec};
+use crate::triage::{Outcomes, Phase, Rec};
 
 #[test]
 fn not_comparable_on_a_collection_error_names_it() {
@@ -55,13 +55,6 @@ fn exit_codes_doc_lists_the_not_comparable_exit() {
             "try row, `{code}`: {cell:?} lacks {words:?}"
         );
     }
-}
-
-#[test]
-fn collect_errors_reads_the_top_level_list() {
-    let doc = serde_json::json!({"collect_errors": ["a.py", "b.py"], "tests": {}});
-    assert_eq!(collect_errors(&doc), vec!["a.py", "b.py"]);
-    assert!(collect_errors(&serde_json::json!({"tests": {}})).is_empty());
 }
 
 #[test]
@@ -163,8 +156,8 @@ fn compute_parity_tells_skipped_from_passed() {
     // but skipped under rstest (a skipif on PYTEST_XDIST_WORKER, which
     // only rstest sets), and the reverse, showed as identical outcomes.
     let doc = |a: serde_json::Value, b: serde_json::Value| {
-        crate::migrate::parse_outcomes(&serde_json::json!({"tests": {"a": a, "b": b}}), false)
-            .unwrap()
+        let doc = serde_json::from_value(serde_json::json!({"tests": {"a": a, "b": b}})).unwrap();
+        crate::triage::parse_outcomes(&doc, false)
     };
     let ran = || serde_json::json!({"setup": "passed", "call": "passed"});
     let skipped = || serde_json::json!({"setup": "skipped", "teardown": "passed"});

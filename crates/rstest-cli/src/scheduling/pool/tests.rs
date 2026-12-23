@@ -17,7 +17,7 @@ fn budget_costs_add_the_history_setup_the_cache_has_not_measured() {
 
 #[test]
 fn budget_summary_names_the_pick_and_flags_cold_and_overrun() {
-    use crate::scheduling::durations::BudgetPick;
+    use crate::scheduling::ordering::BudgetPick;
     let b = Budget {
         secs: 60.0,
         label: "1m".into(),

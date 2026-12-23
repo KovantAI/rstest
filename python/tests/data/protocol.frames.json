@@ -1,0 +1,336 @@
+[
+ {
+  "kind": "collect_error",
+  "payload": {
+   "longrepr": "s",
+   "path": "s"
+  }
+ },
+ {
+  "kind": "collect_skip",
+  "payload": {
+   "path": "s"
+  }
+ },
+ {
+  "kind": "collection_done",
+  "payload": {
+   "args_source": "s",
+   "cache_dir": "s",
+   "chains": {
+    "k": 3
+   },
+   "collect_seconds": 1.5,
+   "confcutdir": "s",
+   "count": 3,
+   "deselected": 3,
+   "flaky": {
+    "k": 3
+   },
+   "groups": {
+    "k": "s"
+   },
+   "hash": "s",
+   "ids": [
+    "s"
+   ],
+   "inifile": "s",
+   "locations": [
+    [
+     "tests/test_a.py",
+     3
+    ]
+   ],
+   "marks": [
+    [
+     "s"
+    ]
+   ],
+   "maxfail": 3,
+   "order_flags": [
+    "s"
+   ],
+   "root_args": [
+    "s"
+   ],
+   "rootdir": "s",
+   "serial": [
+    3
+   ]
+  }
+ },
+ {
+  "kind": "doctor_fixtures",
+  "payload": {
+   "fixtures": [
+    {
+     "constant": true,
+     "count": 3,
+     "fingerprint": "s",
+     "name": "s",
+     "redundant": 1.5,
+     "repeated": true,
+     "scope": "s",
+     "total": 1.5
+    }
+   ]
+  }
+ },
+ {
+  "kind": "done",
+  "payload": {
+   "coverage": true,
+   "env": [
+    "s"
+   ],
+   "exitstatus": 3,
+   "imported": [
+    "s"
+   ],
+   "peak_rss": 3,
+   "rewrite": [
+    "s"
+   ],
+   "sys_path": [
+    "s"
+   ]
+  }
+ },
+ {
+  "kind": "file_collected",
+  "payload": {
+   "deselected": 3,
+   "flaky": {
+    "k": 3
+   },
+   "ids": [
+    "s"
+   ],
+   "path": "s",
+   "serial": [
+    "s"
+   ]
+  }
+ },
+ {
+  "kind": "fixture_leaks",
+  "payload": {
+   "leaks": [
+    {
+     "fds": 3,
+     "fixture": "s",
+     "instances": 3,
+     "scope": "s",
+     "threads": 3
+    }
+   ]
+  }
+ },
+ {
+  "kind": "fixture_times",
+  "payload": {
+   "fixtures": [
+    {
+     "count": 3,
+     "fixture": "s",
+     "scope": "s",
+     "setup": 1.5,
+     "teardown": 1.5
+    }
+   ]
+  }
+ },
+ {
+  "kind": "interrupted",
+  "payload": {}
+ },
+ {
+  "kind": "item_done",
+  "payload": {
+   "index": 3
+  }
+ },
+ {
+  "kind": "item_done_id",
+  "payload": {
+   "id": "s"
+  }
+ },
+ {
+  "kind": "item_start",
+  "payload": {
+   "index": 3,
+   "timeout": 1.5
+  }
+ },
+ {
+  "kind": "item_start_id",
+  "payload": {
+   "id": "s",
+   "timeout": 1.5
+  }
+ },
+ {
+  "kind": "junit_case",
+  "payload": {
+   "cases": [
+    "s"
+   ],
+   "nodeid": "s"
+  }
+ },
+ {
+  "kind": "junit_suite",
+  "payload": {
+   "extra": [
+    "s"
+   ],
+   "hostname": "s",
+   "name": "s",
+   "properties": [
+    "s"
+   ],
+   "timestamp": "s"
+  }
+ },
+ {
+  "kind": "lazy_ready",
+  "payload": {
+   "cache_dir": "s",
+   "maxfail": 3,
+   "rootdir": "s"
+  }
+ },
+ {
+  "kind": "lf_recollected",
+  "payload": {
+   "ids": [
+    "s"
+   ],
+   "path": "s"
+  }
+ },
+ {
+  "kind": "node_input",
+  "payload": {
+   "workerinput": {
+    "k": "v"
+   }
+  }
+ },
+ {
+  "kind": "report",
+  "payload": {
+   "cause": {
+    "at": "s",
+    "exc": "s",
+    "message": "s"
+   },
+   "cpu": 1.5,
+   "crash": "s",
+   "duration": 1.5,
+   "fd_delta": 3,
+   "fixtures": [
+    "s"
+   ],
+   "inputs": {
+    "dirs": [
+     "s"
+    ],
+    "reads": [
+     "s"
+    ],
+    "spawn": "s"
+   },
+   "lineno": 3,
+   "longrepr": "s",
+   "marker_timeout": 1.5,
+   "network": [
+    "s"
+   ],
+   "no_rerun": true,
+   "nodeid": "s",
+   "outcome": "s",
+   "sections": [
+    [
+     "Captured stdout call",
+     "out"
+    ]
+   ],
+   "skip_location": [
+    "tests/test_a.py",
+    3
+   ],
+   "skip_reason": "s",
+   "start": 1.5,
+   "stop": 1.5,
+   "subtest": true,
+   "subtest_desc": "s",
+   "subtest_shown": true,
+   "thread_delta": 3,
+   "wasxfail": true,
+   "when": "s",
+   "wide_setup": 1.5,
+   "xfail_reason": "s",
+   "xleak": "s"
+  }
+ },
+ {
+  "kind": "scope_costs",
+  "payload": {
+   "costs": [
+    {
+     "count": 3,
+     "key": "s",
+     "total": 1.5
+    }
+   ]
+  }
+ },
+ {
+  "kind": "session_exit",
+  "payload": {
+   "reason": "s",
+   "returncode": 3
+  }
+ },
+ {
+  "kind": "stopped",
+  "payload": {
+   "unrun": [
+    3
+   ]
+  }
+ },
+ {
+  "kind": "stopped_ids",
+  "payload": {
+   "unrun": [
+    "s"
+   ]
+  }
+ },
+ {
+  "kind": "terminal_summary",
+  "payload": {
+   "text": "s"
+  }
+ },
+ {
+  "kind": "warnings",
+  "payload": {
+   "entries": [
+    {
+     "category": "s",
+     "count": 3,
+     "filename": "s",
+     "lineno": 3,
+     "location": "s",
+     "message": "s",
+     "text": "s",
+     "when": "s"
+    }
+   ]
+  }
+ }
+]

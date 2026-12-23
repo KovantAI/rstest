@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use anyhow::Result;
 use serde::Serialize;
 
-use crate::explain::median;
+use crate::reporting::history::median;
 use crate::reporting::history::{History, RunCost};
 use crate::reporting::sink::Sink;
 

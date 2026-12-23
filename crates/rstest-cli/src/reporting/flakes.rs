@@ -10,6 +10,26 @@ use crate::cache;
 use crate::reporting::report::Run;
 
 pub const FILE: &str = "flakes.json";
+const SCHEMA: u32 = 1;
+
+/// The flake log as stored.
+#[derive(Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct FlakeLog {
+    /// File format version, currently 1. A file of another version (or an
+    /// unversioned one from an older rstest) is ignored and read as empty.
+    pub schema: u32,
+    /// Each test's flake and failure counts, keyed by node id. Sparse: only
+    /// tests that flaked or failed inside the retention window.
+    pub tests: HashMap<String, FlakeStats>,
+}
+
+impl cache::Versioned for FlakeLog {
+    const SCHEMA: u32 = SCHEMA;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
+}
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -77,12 +97,22 @@ pub fn load() -> HashMap<String, FlakeStats> {
 
 /// `load` against an explicit `flakes.json` path, with the same retention aging.
 pub fn load_from(path: &std::path::Path) -> HashMap<String, FlakeStats> {
-    let mut log: HashMap<String, FlakeStats> = std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    let mut log = cache::load_versioned::<FlakeLog>(path)
+        .map(|l| l.tests)
         .unwrap_or_default();
     retain_recent(&mut log, crate::time::now_epoch_secs(), retention_secs());
     log
+}
+
+/// Store `tests` as the flake log at `path` (best effort, atomic).
+pub fn store_to(path: &std::path::Path, tests: HashMap<String, FlakeStats>) {
+    let _ = cache::store_versioned(
+        path,
+        &FlakeLog {
+            schema: SCHEMA,
+            tests,
+        },
+    );
 }
 
 /// Node ids with a recorded *flaky* history (`flaky > 0`) — tests that have
@@ -132,9 +162,7 @@ pub fn record(run: &Run) {
             }
             e.last_epoch = now;
         }
-        if let Ok(bytes) = serde_json::to_vec(&log) {
-            let _ = cache::write_atomic(&cache::file(FILE), &bytes);
-        }
+        store_to(&cache::file(FILE), log);
     });
 }
 

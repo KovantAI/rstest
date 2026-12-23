@@ -164,7 +164,7 @@ fn summarize_keeps_failures_and_drops_passes() {
             "t.py::td": {"call": "passed", "teardown": "failed", "crashed": true},
         }
     });
-    let s = summarize(&report);
+    let s = summarize_value(&report);
     assert_eq!(s["exitstatus"], 1);
     assert_eq!(s["counts"]["failed"], 2);
     assert_eq!(
@@ -189,7 +189,7 @@ fn summarize_caps_failure_text() {
             )
         })
         .collect();
-    let s = summarize(&json!({"meta": {}, "tests": tests}));
+    let s = summarize_value(&json!({"meta": {}, "tests": tests}));
     let f = s["failures"].as_array().unwrap();
     assert_eq!(f.len(), FAILURES_WITH_TEXT + 5);
     assert_eq!(
@@ -206,7 +206,7 @@ fn summarize_keeps_shared_causes_and_collect_tracebacks() {
     let groups = json!([{"exception": "KeyError", "message": "'db'", "at": "conftest.py:9",
                              "count": 2, "nodeids": ["t.py::a", "t.py::b"]}]);
     let reprs = json!({"tests/test_broken.py": "ImportError: no module named nope"});
-    let s = summarize(&json!({
+    let s = summarize_value(&json!({
         "meta": {"exitstatus": 1},
         "tests": {},
         "collect_errors": ["tests/test_broken.py"],
@@ -217,6 +217,10 @@ fn summarize_keeps_shared_causes_and_collect_tracebacks() {
     assert_eq!(s["collect_errors"], json!(["tests/test_broken.py"]));
     assert_eq!(s["collect_error_reprs"], reprs);
     // Absent upstream stays absent, not null.
-    let s = summarize(&json!({"meta": {}, "tests": {}, "collect_error_reprs": {}}));
+    let s = summarize_value(&json!({"meta": {}, "tests": {}, "collect_error_reprs": {}}));
     assert!(s.get("failure_groups").is_none() && s.get("collect_error_reprs").is_none());
+}
+
+fn summarize_value(report: &Value) -> Value {
+    summarize(&ReportDoc::parse(report.to_string().as_bytes()).unwrap())
 }

@@ -75,9 +75,9 @@ pub(super) fn seed_replay(
         for (i, s) in states
             .iter_mut()
             .enumerate()
-            .filter(|(_, s)| s.collected && !s.seeded && !s.dead)
+            .filter(|(_, s)| s.extra.collected && !s.extra.seeded && !s.dead)
         {
-            s.seeded = true;
+            s.extra.seeded = true;
             if stopping {
                 let _ = s.worker.send(&proto::Command::EndSession);
                 s.ended = true;
@@ -124,7 +124,7 @@ pub(super) fn seed_replay(
             if stopping {
                 replay.serial_held.iter_mut().for_each(|h| *h = None);
             } else {
-                let idle = |s: &WorkerState| s.seeded && s.outstanding.is_empty();
+                let idle = |s: &WorkerState| s.extra.seeded && s.outstanding.is_empty();
                 let others_done = states
                     .iter()
                     .enumerate()
@@ -143,7 +143,7 @@ pub(super) fn seed_replay(
         if !replay.missing_warned
             && replay.missing > 0
             && !ids.is_empty()
-            && states.iter().all(|s| s.seeded || s.dead)
+            && states.iter().all(|s| s.extra.seeded || s.dead)
         {
             replay.missing_warned = true;
             sink.warn(&format!(
@@ -157,7 +157,7 @@ pub(super) fn seed_replay(
         states.iter_mut().for_each(|s| feed(s, true));
     }
     for (_, s) in states.iter_mut().enumerate().filter(|(i, s)| {
-        s.seeded
+        s.extra.seeded
             && !s.dead
             && !s.ended
             && s.outstanding.is_empty()

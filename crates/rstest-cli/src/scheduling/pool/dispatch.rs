@@ -5,6 +5,7 @@
 use std::collections::{HashSet, VecDeque};
 
 use super::Dist;
+use crate::scheduling::ordering;
 
 /// Items per dispatch message (load mode). Contiguous ranges keep module
 /// locality and cut protocol round-trips; sized so each worker sees ~16
@@ -41,7 +42,7 @@ pub(super) struct Dispatch {
     /// What [`fixture_lead`] grouped, for the doctor.
     pub(super) fixture_groups: Vec<FixtureGroup>,
     /// What fail-fast pulled to the front (`None` under any other order).
-    pub(super) failfast: Option<crate::scheduling::durations::FailFastLead>,
+    pub(super) failfast: Option<ordering::FailFastLead>,
     /// Fail-fast co-failure partners by queue index (empty otherwise).
     pub(super) partners: std::collections::HashMap<u64, Vec<u64>>,
     pub(super) cursor: usize,
@@ -241,7 +242,7 @@ pub(super) fn build_dispatch(
     serial: Vec<u64>,
     groups: std::collections::HashMap<String, String>,
     cache: &std::collections::HashMap<String, f64>,
-    signals: &crate::scheduling::durations::FailFastSignals,
+    signals: &ordering::FailFastSignals,
     scope_costs: &std::collections::HashMap<String, f64>,
     workers: usize,
     dist: Dist,
@@ -255,7 +256,12 @@ pub(super) fn build_dispatch(
     let kept = |i: &u64| keep.is_none_or(|k| k.contains(i));
     let serial: Vec<u64> = serial.into_iter().filter(|i| kept(i)).collect();
     let serial_set: HashSet<u64> = serial.iter().copied().collect();
-    let parallel = || (0..ids.len() as u64).filter(|i| !serial_set.contains(i) && kept(i));
+    let in_parallel = |i: u64| !serial_set.contains(&i) && kept(&i);
+    let parallel = || (0..ids.len() as u64).filter(|&i| in_parallel(i));
+    let throughput = || {
+        let (order, slow_count) = ordering::throughput(ids, cache, in_parallel);
+        (order, slow_count, None)
+    };
 
     let mut lead_ends = Vec::new();
     let mut fixture_groups = Vec::new();
@@ -276,31 +282,17 @@ pub(super) fn build_dispatch(
                         fixture_groups = groups;
                         (order, slow_count, None)
                     }
-                    None => throughput(ids, cache, &serial_set, &kept),
+                    None => throughput(),
                 }
             }
-            super::Order::Throughput => throughput(ids, cache, &serial_set, &kept),
+            super::Order::Throughput => throughput(),
             // Fail-fast: suspects (failed, near a change, flaky) first, then
-            // the throughput order. The single-dispatch prefix covers the
-            // suspects AND the long poles, so reds spread across workers at
-            // once and slow tests still don't pile onto one worker's chunk.
+            // the throughput order (see `ordering::failfast_plan`).
             super::Order::FailFast => {
-                use crate::scheduling::durations::{failfast_order, SLOW_THRESHOLD_SECS};
-                let (order, lead) = failfast_order(ids, cache, signals, |i| {
-                    !serial_set.contains(&i) && kept(&i)
-                });
+                let (order, slow_count, lead) =
+                    ordering::failfast_plan(ids, cache, signals, in_parallel);
                 partners = partner_index(ids, &order, &signals.cofail);
                 failfast = Some(lead);
-                let lead = lead.len();
-                let slow_count = lead
-                    + order[lead..]
-                        .iter()
-                        .take_while(|&&i| {
-                            cache
-                                .get(&ids[i as usize])
-                                .is_some_and(|&d| d >= SLOW_THRESHOLD_SECS)
-                        })
-                        .count();
                 (order, slow_count, None)
             }
         },
@@ -563,30 +555,6 @@ fn partner_index(
         .collect()
 }
 
-/// `--dist load`'s throughput order: cached long poles first (longest first),
-/// then the rest in collection order. Returns (order, slow_count, None).
-fn throughput(
-    ids: &[String],
-    cache: &std::collections::HashMap<String, f64>,
-    serial_set: &HashSet<u64>,
-    kept: &impl Fn(&u64) -> bool,
-) -> (Vec<u64>, usize, Option<Vec<usize>>) {
-    let full = crate::scheduling::durations::dispatch_order(ids, cache);
-    let order: Vec<u64> = full
-        .into_iter()
-        .filter(|i| !serial_set.contains(i) && kept(i))
-        .collect();
-    let slow_count = order
-        .iter()
-        .take_while(|&&i| {
-            cache
-                .get(&ids[i as usize])
-                .is_some_and(|&d| d >= crate::scheduling::durations::SLOW_THRESHOLD_SECS)
-        })
-        .count();
-    (order, slow_count, None)
-}
-
 /// A module or class whose module/class-scoped fixtures take at least this
 /// long to set up keeps its tests on one worker.
 pub(crate) const GROUP_MIN_SETUP_SECS: f64 = 0.5;
@@ -607,7 +575,7 @@ fn fixture_lead(
     scope_costs: &std::collections::HashMap<String, f64>,
     workers: usize,
 ) -> Option<(Vec<u64>, Vec<usize>, Vec<FixtureGroup>)> {
-    use crate::scheduling::durations::SLOW_THRESHOLD_SECS;
+    use crate::scheduling::ordering::SLOW_THRESHOLD_SECS;
     // The widest costly scope wins: a costly module groups its classes too.
     let scope_of = |id: &str| {
         id.match_indices("::").find_map(|(pos, _)| {

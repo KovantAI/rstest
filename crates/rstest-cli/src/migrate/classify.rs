@@ -9,14 +9,14 @@ use std::sync::OnceLock;
 use anyhow::Result;
 use regex::Regex;
 
-use super::bisect::{child_pins, pinned_inifile, workdir, MAXFAIL_LIFT};
-use super::{file_of, run_session, Outcomes, Phase};
 use crate::reporting::sink::Sink;
+use crate::triage::bisect::{child_pins, pinned_inifile, workdir, MAXFAIL_LIFT};
+use crate::triage::{file_of, run_session, Outcomes, Phase};
 
 /// Why a parametrize id is unstable. `WILL` bail are per-process (differ in
 /// every worker); `MAY` bail depend on collection timing.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
+pub(crate) enum Kind {
     Address, // 0x... - repr() fallback id; differs every process
     Uuid,    // uuid4 in the id
     Time,    // timestamp / date in the id
@@ -24,10 +24,10 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    pub(super) fn will_bail(self) -> bool {
+    pub(crate) fn will_bail(self) -> bool {
         matches!(self, Kind::Address | Kind::Uuid)
     }
-    pub(super) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Kind::Address => "address",
             Kind::Uuid => "uuid",
@@ -35,7 +35,7 @@ impl Kind {
             Kind::Other => "other",
         }
     }
-    pub(super) fn fix(self) -> &'static str {
+    pub(crate) fn fix(self) -> &'static str {
         match self {
             Kind::Address => {
                 "give this parametrize stable ids= (its default id falls back to \
@@ -66,7 +66,7 @@ fn classifiers() -> &'static Classifiers {
     })
 }
 
-pub(super) fn classify(param: &str) -> Kind {
+pub(crate) fn classify(param: &str) -> Kind {
     let c = classifiers();
     if c.address.is_match(param) {
         Kind::Address
@@ -82,7 +82,7 @@ pub(super) fn classify(param: &str) -> Kind {
 /// The parametrize site (nodeid with the trailing `[...]` stripped) and the
 /// param segment. The param starts at the FIRST `[`: names/paths never contain
 /// one, but a param's repr can (nested brackets), so `rfind` would split it.
-pub(super) fn split_param(nodeid: &str) -> (&str, &str) {
+pub(crate) fn split_param(nodeid: &str) -> (&str, &str) {
     if nodeid.ends_with(']') {
         if let Some(open) = nodeid.find('[') {
             return (&nodeid[..open], &nodeid[open + 1..nodeid.len() - 1]);
@@ -93,7 +93,7 @@ pub(super) fn split_param(nodeid: &str) -> (&str, &str) {
 
 /// The classifier verdict for one test that failed in the parallel pass.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Verdict {
+pub(crate) enum Verdict {
     NotParallel,     // fails at -n 0 too (deterministically) - a plain bug / env
     IntrinsicFlake,  // serial runs disagree - flaky under any runner
     OrderDependency, // passes serial + loadfile, fails under load
@@ -104,7 +104,7 @@ pub(super) enum Verdict {
 }
 
 impl Verdict {
-    pub(super) fn title(&self) -> &'static str {
+    pub(crate) fn title(&self) -> &'static str {
         match self {
             Verdict::NotParallel => "NOT PARALLEL-SPECIFIC",
             Verdict::IntrinsicFlake => "INTRINSIC FLAKE",
@@ -115,7 +115,7 @@ impl Verdict {
             Verdict::Inconclusive => "INCONCLUSIVE",
         }
     }
-    pub(super) fn advice(&self) -> (&'static str, &'static str) {
+    pub(crate) fn advice(&self) -> (&'static str, &'static str) {
         match self {
             Verdict::NotParallel => (
                 "fails at -n 0 too — not a parallelism issue; a plain bug or env gap",
@@ -160,7 +160,7 @@ impl Verdict {
 /// Matching the discriminator run counts to the parallel pass keeps the
 /// evidence symmetric: an intermittent failure caught once in N parallel runs
 /// gets N chances to show up serially and under loadfile too.
-pub(super) fn classify_failures(
+pub(crate) fn classify_failures(
     python: &Path,
     args: &[String],
     par: &Outcomes,
@@ -188,7 +188,7 @@ pub(super) fn classify_failures(
     // otherwise load that config instead of the one the parallel pass used.
     // Best effort: without a rootdir the paths stay as-is, and any test the
     // children then miss comes back INCONCLUSIVE below rather than a pass.
-    let collected = super::collect_session(python, args).ok();
+    let collected = crate::triage::collect_session(python, args).ok();
     // Holds the blank stand-in config (when none was loaded) until the
     // discriminators finish.
     let work = workdir()?;
@@ -236,7 +236,7 @@ pub(super) fn classify_failures(
              tests of the same file.",
         );
     }
-    let n = super::parallel_n();
+    let n = crate::triage::parallel_n();
     let loadfile: Vec<Outcomes> = (0..loadfile_runs)
         .map(|_| run_session(python, &["--dist", "loadfile", "-n", &n], &lf_sel))
         .collect::<Result<_>>()?;
@@ -301,7 +301,7 @@ fn loadfile_selection(
 /// blank stand-in config when none was loaded.
 fn scoped_selection(
     files: &[&str],
-    collected: Option<&super::Collected>,
+    collected: Option<&crate::triage::Collected>,
     work: &Path,
 ) -> Result<Vec<String>> {
     let Some((root, c)) =
@@ -328,7 +328,7 @@ fn scoped_selection(
 /// whole selection, the loadfile run, whether its parallel run was wait-bound,
 /// and whether it is the only test in its file. Kept separate from the I/O so
 /// it's testable.
-pub(super) fn decide(
+pub(crate) fn decide(
     serial1: bool,
     serial2: bool,
     full_serial: bool,
@@ -360,7 +360,7 @@ pub(super) fn decide(
 }
 
 /// Where a victim's pollution comes from.
-pub(super) enum Polluter {
+pub(crate) enum Polluter {
     SameFile(String),  // reproduces running the victim's own file alone
     OtherFile(String), // a different file, run before the victim, reproduces
     NotReproducible,   // no serial ordering reproduces - likely a concurrent race
@@ -369,7 +369,7 @@ pub(super) enum Polluter {
 /// Find the polluter: the file whose tests, run serially BEFORE the victim,
 /// reproduce its failure. Checks the victim's own file first (same-file
 /// co-location), then binary-searches the rest (polluter must precede victim).
-pub(super) fn bisect_polluter(
+pub(crate) fn bisect_polluter(
     python: &Path,
     args: &[String],
     victim: &str,
@@ -378,7 +378,7 @@ pub(super) fn bisect_polluter(
     let vfile = file_of(victim).to_string();
     // Anchor the rootdir-relative files and pin the config, as the
     // discriminators do: a child resolves bare paths from the cwd.
-    let collected = super::collect_session(python, args).ok();
+    let collected = crate::triage::collect_session(python, args).ok();
     let work = workdir()?;
 
     // reproduce(subset): run `-n 0 <subset…> <vfile>` (vfile last so the

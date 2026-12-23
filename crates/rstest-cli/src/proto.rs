@@ -5,12 +5,15 @@
 //! Wire shape: every message is a msgpack map `{"kind": ..., "payload": ...}`.
 //!
 //! This enum is the source of truth for the protocol. The Python worker mirrors
-//! it as TypedDicts in `python/rstest_worker/_internal/messages.py`; the parity
-//! test `python/tests/test_protocol_parity.py` fails if the two `kind` sets
-//! diverge, so add/rename a variant on both sides together.
+//! it as TypedDicts in `python/rstest_worker/_internal/messages.py`. Parity
+//! tests on both sides (`proto/tests.rs`, `python/tests/test_protocol_parity.py`)
+//! compare kinds, payload keys and required-ness, and decode a Python-built
+//! frame per event kind strictly; change both sides together and regenerate
+//! the goldens with `RSTEST_BLESS_SCHEMAS=1` (Rust first, then pytest).
 
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(Clone))]
 #[serde(tag = "kind", content = "payload", rename_all = "snake_case")]
@@ -70,6 +73,7 @@ pub enum Command {
 /// `--incremental` to decide which docs and repo files may leave the config
 /// fingerprint (`rstest_worker._internal.inputs`). Paths are absolute, with
 /// symlinks resolved, and under the worker's rootdir.
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, Deserialize, Serialize, PartialEq)]
 pub struct Inputs {
     /// Files opened in the worker process (at any time).
@@ -86,6 +90,7 @@ pub struct Inputs {
 
 /// xdist-shaped per-phase test report (subset; grows toward the full
 /// `_report_to_json` schema as the vendored core lands).
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Deserialize, Serialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct Report {
@@ -191,6 +196,7 @@ pub struct Report {
 }
 
 /// What a failure raised and where (see [`Report::cause`]).
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct Cause {
     /// Exception type name, e.g. `ConnectionRefusedError`.
@@ -202,6 +208,7 @@ pub struct Cause {
     pub at: Option<String>,
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Serialize))]
 pub struct WarningEntry {
@@ -223,6 +230,7 @@ pub struct WarningEntry {
     pub text: String,
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Serialize))]
 pub struct FixtureStat {
@@ -255,6 +263,7 @@ pub struct FixtureStat {
 
 /// One fixture's setups and their setup and teardown seconds over one worker
 /// session, sent on every run for the run history.
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Serialize))]
 pub struct FixtureTime {
@@ -269,6 +278,7 @@ pub struct FixtureTime {
 
 /// Setup seconds of one scope node's session/package/module/class-scoped
 /// fixtures over one worker session. The session's key is "".
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Serialize))]
 pub struct ScopeCost {
@@ -282,6 +292,7 @@ pub struct ScopeCost {
 
 /// Leak check: a class/module/package fixture whose threads/fds outlived its
 /// scope end in at least two of its setups, over one worker session.
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Serialize))]
 pub struct FixtureLeak {
@@ -295,6 +306,7 @@ pub struct FixtureLeak {
     pub instances: u64,
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Serialize))]
 #[serde(tag = "kind", content = "payload", rename_all = "snake_case")]

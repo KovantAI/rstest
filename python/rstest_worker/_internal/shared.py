@@ -59,6 +59,8 @@ from typing import Any
 
 import pytest
 
+from rstest_worker._internal import workerenv
+
 ENV = "RSTEST_SHARED_FIXTURES"
 _POLL = 0.1
 DOCKER = "@docker"
@@ -160,10 +162,10 @@ class _Request:
 
     def __init__(self, request: Any, finalizers: list[Any]) -> None:
         self._request = request
-        self._finalizers = finalizers
+        self._kept = finalizers
 
     def addfinalizer(self, finalizer: Any) -> None:
-        self._finalizers.append(finalizer)
+        self._kept.append(finalizer)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._request, name)
@@ -259,9 +261,9 @@ def _teardown(func: Any, it: Any, finalizers: tuple[Any, ...] = ()) -> None:
         for finalizer in finalizers:
             stack.callback(finalizer)
         if it is not None:
-            from _pytest.fixtures import _teardown_yield_fixture
+            from rstest_worker._internal.pytest_private import teardown_yield_fixture
 
-            stack.callback(_teardown_yield_fixture, func, it)
+            stack.callback(teardown_yield_fixture, func, it)
 
 
 def _retire(home: Path, func: Any, it: Any, finalizers: tuple[Any, ...] = ()) -> bool:
@@ -430,11 +432,12 @@ class SharedFixtures:
 
     @classmethod
     def from_env(cls, worker: str) -> SharedFixtures | None:
-        names = {n for n in os.environ.get(ENV, "").splitlines() if n.strip()}
-        basetemp = os.environ.get("RSTEST_BASETEMP")
+        env = workerenv.get()
+        names = {n for n in (env.shared_fixtures or "").splitlines() if n.strip()}
+        basetemp = env.basetemp
         if not names or not basetemp:
             return None
-        uid = os.environ.get("RSTEST_RUN_UID", "")
+        uid = env.run_uid
         return cls(names, Path(basetemp) / f"shared-{uid}", worker)
 
     @pytest.hookimpl(tryfirst=True)

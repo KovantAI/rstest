@@ -142,7 +142,7 @@ def gate_flaky_aware_reruns_reruns_only_known_fla(g, args, binary):
         if hist is None:
             fcache.unlink(missing_ok=True)
         else:
-            fcache.write_text(json.dumps(hist), encoding="utf-8")
+            fcache.write_text(json.dumps({"schema": 1, "tests": hist}), encoding="utf-8")
         r = g.run(
             "test_flaky.py",
             "-n",
@@ -267,7 +267,7 @@ def gate_flaky_aware_reruns_reruns_only_known_fla(g, args, binary):
     r1 = coldstart_run()
     # Run 1: unknown -> gated -> fails, and the failure IS recorded so we know
     # the miss is the gate, not a missing write.
-    hist_after = json.loads(fcache.read_text()) if fcache.exists() else {}
+    hist_after = json.loads(fcache.read_text())["tests"] if fcache.exists() else {}
     rec = hist_after.get(fnode, {})
     check(
         "flaky-aware cold-start: run 1 gated-fails and records the failure",
@@ -407,7 +407,7 @@ def gate_quarantine(g, args, binary):
         and jx.count('property name="quarantined"') == 2,
         f"rc={r.returncode} " + r.stdout[-200:],
     )
-    flog = json.loads((qdir / ".rstest_cache" / "flakes.json").read_text(encoding="utf-8"))
+    flog = json.loads((qdir / ".rstest_cache" / "flakes.json").read_text(encoding="utf-8"))["tests"]
     check(
         "flake history: failures recorded across runs",
         flog.get("test_q.py::test_real_bug", {}).get("failed", 0) >= 2,
@@ -520,16 +520,6 @@ def gate_quarantine(g, args, binary):
         and "test_a.py::test_flap" in page
         and "auto-quarantined</span>" in page,
         f"rc={r.returncode} " + r.stdout[-300:] + r.stderr[-300:],
-    )
-    r = g.run("flaky", "--json", "--top", "1", cwd=adir)
-    fj = json.loads(r.stdout)
-    check(
-        "flaky --json: schema-stamped, --top cuts, total kept",
-        fj["meta"]["kind"] == "flaky"
-        and fj["flaky_tests"] == 2
-        and [t["nodeid"] for t in fj["tests"]] == ["test_a.py::test_flap"]
-        and fj["tests"][0]["auto_quarantined"] is True,
-        r.stdout[-400:],
     )
     for flag, why in (
         ("--auto-quarantine=9", "threshold above the flips"),

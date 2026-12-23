@@ -195,12 +195,29 @@ fn load_ages_out_stale_entries_and_tolerates_garbage() {
             ("stale".to_string(), entry(now - 91 * DAY)),
             ("fresh".to_string(), entry(now)),
         ]);
-        std::fs::write(&path, serde_json::to_vec(&log).unwrap()).unwrap();
+        store_to(&path, log);
         let got = load_from(&path);
         assert_eq!(got.keys().collect::<Vec<_>>(), ["fresh"]);
         std::fs::write(&path, b"{not json").unwrap();
         assert!(load_from(&path).is_empty());
         assert!(load_from(&dir.join("absent.json")).is_empty());
+    });
+}
+
+#[test]
+fn stamped_round_trip_and_an_unstamped_log_reads_empty() {
+    with_cache(|dir| {
+        let path = dir.join(FILE);
+        let now = crate::time::now_epoch_secs();
+        let log = HashMap::from([("t.py::a".to_string(), entry(now))]);
+        store_to(&path, log.clone());
+        assert_eq!(load_from(&path), log);
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(raw["schema"], 1);
+        // The pre-schema shape (a bare nodeid -> stats map) starts cold.
+        std::fs::write(&path, serde_json::to_vec(&log).unwrap()).unwrap();
+        assert!(load_from(&path).is_empty());
     });
 }
 

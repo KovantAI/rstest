@@ -17,41 +17,17 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
-use serde::Deserialize;
-
 use crate::reporting::color::Palette;
+use crate::reporting::report::{ReportDoc, ShardDoc};
 use crate::reporting::sink::Sink;
-
-#[derive(Deserialize)]
-struct ReportDoc {
-    #[serde(default)]
-    meta: Meta,
-    #[serde(default)]
-    tests: HashMap<String, serde_json::Value>,
-}
-
-#[derive(Deserialize, Default)]
-struct Meta {
-    shard: Option<ShardMeta>,
-}
-
-#[derive(Deserialize, Clone, Debug)]
-struct ShardMeta {
-    k: usize,
-    n: usize,
-    collection_hash: String,
-    collection_size: u64,
-    #[serde(default)]
-    budget_skipped: Vec<String>,
-}
+use anyhow::{Context, Result};
 
 /// One loaded shard report: label (for messages), its shard meta, and its
 /// bucket: the nodeids it ran plus those its `--budget` left out.
 #[derive(Debug)]
 struct Shard {
     label: String,
-    meta: ShardMeta,
+    meta: ShardDoc,
     ran: BTreeSet<String>,
 }
 
@@ -59,8 +35,7 @@ struct Shard {
 /// was not produced by a `--shard` run (no `meta.shard`). Pure (no IO) so the
 /// parse + missing-stamp error paths are unit-tested directly.
 fn parse_report(label: String, bytes: &[u8]) -> Result<Shard> {
-    let doc: ReportDoc = serde_json::from_slice(bytes)
-        .with_context(|| format!("parsing {label} as rstest report-json"))?;
+    let doc: ReportDoc = ReportDoc::parse(bytes).with_context(|| format!("parsing {label}"))?;
     let meta = doc.meta.shard.ok_or_else(|| {
         anyhow::anyhow!(
             "{label}: no shard metadata. Run each shard with `--shard K/N --report-json`; \

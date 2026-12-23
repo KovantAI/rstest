@@ -16,6 +16,30 @@ between 0.x releases and are listed here.
   instead. See
   [test-level reruns](docs/guides/watch-mode.md#test-level-reruns).
 
+### Behavior changes
+
+- **Every JSON cache file carries a schema version.** `flakes.json`,
+  `durations.json`, `memory.json`, `wall.json`, `collect.json`,
+  `mode_wall.json`, `scope_costs.json` and the warm template's
+  `manifest.json` now hold a `schema` field, so a future format change
+  starts that cache cold instead of misreading it. A file written by an
+  earlier release has no version and is ignored: the first run after the
+  upgrade has no cached durations, flake history or walls, and rebuilds
+  them. `flakes.json` keeps its entries under `tests`
+  ([flake log schema](docs/reference/schemas/flake-log.md)); tools that
+  read it need that one change. Share a cache only between machines on
+  this release or later
+  ([Reliability](docs/guides/ci-shared-cache.md#reliability)).
+- **The `--since-green` baseline is now `since_green_baseline.json`.** It
+  was `last_green.json`, a name easy to confuse with `green_env.json`, the
+  environment of the last whole-suite green run that `rstest since-green`
+  reads. The two record different runs, so both stay. The old file is not
+  read: the first `--since-green` run after the upgrade runs everything and
+  sets the new baseline. Delete a leftover `last_green.json` by hand. See
+  [Caching](docs/concepts/caching.md) for which file holds what, including
+  why `flakes.json` and the run history can disagree
+  ([Flake counts and run history](docs/concepts/caching.md#flake-counts-and-run-history)).
+
 ## 0.16.0 (2026-12-22)
 
 ### Features

@@ -29,6 +29,8 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
+from rstest_worker._internal import workerenv
+
 
 def _reap(_signum: int, _frame: Any) -> None:
     """Collect every exited worker: this process is their parent for the whole
@@ -99,7 +101,7 @@ def serve(path: str, run: Callable, warm_used: bool) -> None:
     out = sys.stdout
     # `warm`: still holding the manifest's imports (false after a guard
     # restarted this process cold).
-    warm = bool(os.environ.get("RSTEST_WARM_MANIFEST"))
+    warm = bool(workerenv.get().warm_manifest)
     ready = {"files": imported_files(), "site": site_dirs(), "warm": warm}
     out.write(json.dumps(ready) + "\n")
     out.flush()

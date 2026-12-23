@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::history::{is_pass, History};
+use super::history::{is_pass, median, History};
 
 /// A follower's call counts as carrying a lump when it is at least this many
 /// seconds above the follower's fastest recorded passing call...
@@ -178,7 +178,7 @@ pub fn absorbed_waits(
             }
             AbsorbedWait {
                 culprit: culprit.to_string(),
-                lump_seconds: (median(&s.lumps) * 1e4).round() / 1e4,
+                lump_seconds: (median(&s.lumps).unwrap_or(0.0) * 1e4).round() / 1e4,
                 runs: s.lumps.len(),
                 of_runs: s.of_runs,
                 absorbed_by,
@@ -275,7 +275,7 @@ pub fn absorbed_by(
             l.sort_by(f64::total_cmp);
             Absorbed {
                 culprit: culprit.to_string(),
-                lump_seconds: (median(&l) * 1e4).round() / 1e4,
+                lump_seconds: (median(&l).unwrap_or(0.0) * 1e4).round() / 1e4,
                 runs: l.len(),
             }
         })
@@ -395,16 +395,6 @@ fn fastest(history: &History) -> HashMap<&str, f64> {
 /// Whether a call time carries a lump over the test's fastest one.
 fn is_lump(call: f64, fast: f64) -> bool {
     call - fast >= LUMP_MIN_SECONDS && call >= LUMP_FACTOR * fast
-}
-
-/// Median of an ascending, non-empty slice.
-fn median(sorted: &[f64]) -> f64 {
-    let n = sorted.len();
-    if n % 2 == 1 {
-        sorted[n / 2]
-    } else {
-        (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
-    }
 }
 
 #[cfg(test)]

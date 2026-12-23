@@ -11,6 +11,8 @@ import zlib
 from collections.abc import Callable, Iterator
 from typing import Any
 
+from rstest_worker._internal import workerenv
+
 # Every `workerinput` key rstest provisions in a pool worker, so a plugin's
 # direct `workerinput["k"]` read cannot KeyError. The first group is seeded by
 # `StreamPlugin._build_workerinput`; the rest are owned by other mechanisms.
@@ -291,7 +293,7 @@ def _warn_pytest_pins(config: Any) -> None:
     session, or from gw0 only in the pool. Best-effort: a metadata oddity must
     never break a run."""
     global _pins_checked
-    if _pins_checked or os.environ.get("RSTEST_WORKER_ID") not in (None, "gw0"):
+    if _pins_checked or workerenv.get().worker_id not in (None, "gw0"):
         return
     _pins_checked = True
     try:
@@ -409,6 +411,7 @@ def forward_terminal_summaries(
         return
     from _pytest.config import create_terminal_writer
 
+    from rstest_worker._internal import pytest_private as pp
     from rstest_worker._internal.reportreplay import PLUGINS
 
     skip = {"_pytest", "pytest", "rstest_worker", "xdist", "pytest_cov", *PLUGINS}
@@ -426,12 +429,12 @@ def forward_terminal_summaries(
             with captured_stdout(send) as buf:
                 if tr is None:
                     return _orig(*args)
-                saved = tr._tw
-                tr._tw = create_terminal_writer(config, buf)
+                saved = pp.terminal_writer(tr)
+                pp.set_terminal_writer(tr, create_terminal_writer(config, buf))
                 try:
                     return _orig(*args)
                 finally:
-                    tr._tw = saved
+                    pp.set_terminal_writer(tr, saved)
 
         forwarded._rstest_forwarded = True  # ty: ignore[unresolved-attribute]
         impl.function = forwarded

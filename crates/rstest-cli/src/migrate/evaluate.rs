@@ -13,8 +13,8 @@ use super::try_cmd::{
     commits_per_day, compute_parity, dead_master_warnings, fmt_secs, not_comparable, pytest_leg,
     red_note, rstest_leg, time_run, Parity, TimedRun,
 };
-use super::{Outcomes, Phase};
 use crate::reporting::sink::Sink;
+use crate::triage::{Outcomes, Phase};
 
 /// Whether `python` can import pytest-xdist (the xdist leg runs only then).
 fn has_xdist(python: &Path) -> bool {

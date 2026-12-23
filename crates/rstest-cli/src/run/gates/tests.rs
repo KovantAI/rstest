@@ -1,10 +1,10 @@
 use super::{
-    apply_diff_cov_gate, build_diff_lines, build_run_meta, copy_diff_cov_json, covtool_command,
-    diff_cov_gate, finalize_output, maybe_auto_compact, merge_fixtures, merged_lastfailed,
-    print_warnings_summary, quarantine_note, reconcile_cov_status, report_push_result,
+    apply_diff_cov_gate, build_diff_lines, build_run_meta, copy_diff_cov_json, cov_failed,
+    covtool_command, diff_cov_gate, finalize_output, maybe_auto_compact, merge_fixtures,
+    merged_lastfailed, print_warnings_summary, quarantine_note, report_push_result,
     resolve_compact_threshold, results_bar_line, stopping_banner, validate_regress_ratio,
     warn_cov_only_in_addopts, warn_doctor_gate_passthrough, write_report_json, write_run_reports,
-    write_teamcity_flaky,
+    write_teamcity_flaky, GateVerdicts,
 };
 use crate::proto::{FixtureStat, WarningEntry};
 use crate::reporting::color::Palette;
@@ -335,51 +335,115 @@ fn covtool_command_scrubs_the_remote_cache_token() {
     assert!(removed, "covtool inherits RSTEST_CACHE_REMOTE_TOKEN");
 }
 
+/// Each gate on its own, so the fold is checked per field.
+fn each_breach() -> Vec<(&'static str, GateVerdicts)> {
+    let none = GateVerdicts::default();
+    vec![
+        (
+            "coverage",
+            GateVerdicts {
+                coverage: true,
+                ..none
+            },
+        ),
+        (
+            "diff_coverage",
+            GateVerdicts {
+                diff_coverage: true,
+                ..none
+            },
+        ),
+        (
+            "doctor",
+            GateVerdicts {
+                doctor: true,
+                ..none
+            },
+        ),
+        (
+            "leaks",
+            GateVerdicts {
+                leaks: true,
+                ..none
+            },
+        ),
+        (
+            "durations_regress",
+            GateVerdicts {
+                durations_regress: true,
+                ..none
+            },
+        ),
+    ]
+}
+
 #[test]
-fn reconcile_cov_status_only_raises_a_green_run() {
+fn gate_verdicts_each_breach_turns_a_green_run_red() {
+    for (name, v) in each_breach() {
+        assert_eq!(v.exit_code(0), 1, "{name}");
+    }
+}
+
+#[test]
+fn gate_verdicts_never_rewrite_a_red_run() {
+    // Failed tests, interrupted, internal error, usage error, nothing
+    // collected, and anything else non-zero pass through as they were.
+    let all = GateVerdicts {
+        coverage: true,
+        diff_coverage: true,
+        doctor: true,
+        leaks: true,
+        durations_regress: true,
+    };
+    for base in [1, 2, 3, 4, 5, 137, -1] {
+        assert_eq!(all.exit_code(base), base, "all breached, base {base}");
+        assert_eq!(
+            GateVerdicts::default().exit_code(base),
+            base,
+            "none, base {base}"
+        );
+        for (name, v) in each_breach() {
+            assert_eq!(v.exit_code(base), base, "{name}, base {base}");
+        }
+    }
+    assert_eq!(all.exit_code(0), 1);
+}
+
+#[test]
+fn gate_verdicts_without_a_breach_keep_a_green_run() {
+    assert_eq!(GateVerdicts::default().exit_code(0), 0);
+}
+
+#[test]
+fn cov_failed_on_a_nonzero_covtool_exit_only() {
     let mut sink = Vec::new();
-    // covtool failed and the run was green => red.
-    assert_eq!(reconcile_cov_status(&mut sink, Ok(false), 0), 1);
-    // covtool failed but the run was already red => unchanged.
-    assert_eq!(reconcile_cov_status(&mut sink, Ok(false), 2), 2);
-    // covtool succeeded => status untouched.
-    assert_eq!(reconcile_cov_status(&mut sink, Ok(true), 0), 0);
+    assert!(cov_failed(&mut sink, Ok(false)));
+    assert!(!cov_failed(&mut sink, Ok(true)));
     assert!(sink.is_empty());
     // Spawn error warns but never fails the run.
     let mut buf = Vec::new();
-    assert_eq!(
-        reconcile_cov_status(&mut buf, Err("no python".into()), 0),
-        0
-    );
+    assert!(!cov_failed(&mut buf, Err("no python".into())));
     assert!(utf8(buf).contains("coverage reporting failed to run: no python"));
 }
 
 #[test]
-fn diff_cov_gate_fails_a_green_run_below_threshold() {
-    let (status, msg) = diff_cov_gate(Some(50.0), 80.0, 0);
-    assert_eq!(status, 1);
+fn diff_cov_gate_breaches_below_threshold() {
+    let (breached, msg) = diff_cov_gate(Some(50.0), 80.0);
+    assert!(breached);
     assert!(msg.contains("diff coverage 50.0% is below 80%"), "{msg}");
-}
-
-#[test]
-fn diff_cov_gate_never_lowers_a_red_run() {
-    // Already-failed run stays failed even when the diff meets the bar.
-    let (status, msg) = diff_cov_gate(Some(100.0), 80.0, 2);
-    assert_eq!(status, 2);
+    let (breached, msg) = diff_cov_gate(Some(100.0), 80.0);
+    assert!(!breached);
     assert!(msg.contains("meets 80%"), "{msg}");
-    // And a below-threshold diff can't turn a red run into a 1.
-    let (status, _) = diff_cov_gate(Some(10.0), 80.0, 2);
-    assert_eq!(status, 2);
 }
 
 #[test]
 fn diff_cov_gate_meets_threshold_passes() {
-    let (status, msg) = diff_cov_gate(Some(80.0), 80.0, 0);
-    assert_eq!(status, 0);
+    let (breached, msg) = diff_cov_gate(Some(80.0), 80.0);
+    assert!(!breached);
     assert!(msg.contains("meets 80%"), "{msg}");
     // Exactly-at with float slop (e.g. 79.9999996) still counts as meeting.
-    let (status, _) = diff_cov_gate(Some(80.0 - 1e-10), 80.0, 0);
-    assert_eq!(status, 0);
+    let (breached, _) = diff_cov_gate(Some(80.0 - 1e-10), 80.0);
+    assert!(!breached);
 }
 
 #[test]
@@ -412,9 +476,8 @@ fn apply_diff_cov_gate_reads_pct_and_warns() {
         std::env::temp_dir().join(format!("rstest-diffcov-test-{}.json", std::process::id()));
     std::fs::write(&path, br#"{"pct": 40.0}"#).unwrap();
     let mut buf = Vec::new();
-    // 40% below an 80% bar fails a green run.
-    let status = apply_diff_cov_gate(&mut buf, &path, 80.0, 0);
-    assert_eq!(status, 1);
+    // 40% below an 80% bar breaches.
+    assert!(apply_diff_cov_gate(&mut buf, &path, 80.0));
     assert!(utf8(buf).contains("diff coverage 40.0% is below 80%"));
     std::fs::remove_file(&path).ok();
 }
@@ -428,8 +491,7 @@ fn apply_diff_cov_gate_missing_file_scores_none() {
     std::fs::remove_file(&path).ok();
     let mut buf = Vec::new();
     // No result file => None pct => reported, never failed.
-    let status = apply_diff_cov_gate(&mut buf, &path, 80.0, 0);
-    assert_eq!(status, 0);
+    assert!(!apply_diff_cov_gate(&mut buf, &path, 80.0));
     assert!(utf8(buf).contains("no added executable lines to score"));
 }
 
@@ -465,8 +527,8 @@ fn copy_diff_cov_json_missing_src_warns() {
 
 #[test]
 fn diff_cov_gate_none_reports_nothing_scored_without_failing() {
-    let (status, msg) = diff_cov_gate(None, 80.0, 0);
-    assert_eq!(status, 0);
+    let (breached, msg) = diff_cov_gate(None, 80.0);
+    assert!(!breached);
     assert!(msg.contains("no added executable lines to score"), "{msg}");
 }
 

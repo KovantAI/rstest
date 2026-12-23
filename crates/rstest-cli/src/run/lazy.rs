@@ -11,7 +11,7 @@ use super::workers::PER_TEST_OVERHEAD_SECS;
 use crate::cli::Cli;
 use crate::reporting::sink::Sink;
 use crate::scheduling::lazy::Steal;
-use crate::scheduling::{durations, pool};
+use crate::scheduling::{durations, pool, selection, walls};
 use crate::{collect, config};
 
 /// Auto-lazy floor: below this many known tests, full collection's locality
@@ -169,7 +169,6 @@ fn lazy_splits_chains(python: &Path) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn collect_lazy(
     cli: &Cli,
-    settings: &config::RstestSettings,
     dist_name: &str,
     python: &Path,
     args: &[String],
@@ -177,8 +176,7 @@ pub(super) fn collect_lazy(
     cache: &DurationCache,
     sink: &mut Sink,
 ) -> Result<bool> {
-    let explicit = cli.collect.clone().or_else(|| settings.collect.clone());
-    match explicit.as_deref() {
+    match cli.collect.as_deref() {
         Some("full") => Ok(false),
         Some("lazy") => {
             if !matches!(dist_name, "load" | "loadfile") {
@@ -237,7 +235,7 @@ pub(super) fn collect_lazy(
             || cli.incremental
             || cli.shard.is_some()
             || cli.budget.is_some()
-            || matches!(resolve_order(cli, settings), Ok(pool::Order::FailFast)) =>
+            || matches!(resolve_order(cli), Ok(pool::Order::FailFast)) =>
         {
             Ok(false)
         }
@@ -284,14 +282,14 @@ pub(super) fn collect_lazy(
                         .replace('\\', "/")
                 })
                 .collect();
-            let selected = durations::load_selected_files(&durations::selection_key(args));
+            let selected = selection::load_selected_files(&selection::selection_key(args));
             lazy_layout_fits(
                 cache.get(),
                 selected.as_ref(),
                 &rel,
                 n,
-                durations::load_collect(),
-            ) && !lazy_measured_slower(&durations::load_mode_walls(), n)
+                walls::load_collect(),
+            ) && !lazy_measured_slower(&walls::load_mode_walls(), n)
         }),
     }
 }
@@ -325,7 +323,7 @@ pub(super) fn requests_doctests<'a>(mut opts: impl Iterator<Item = &'a str>) -> 
 /// pole the eager pool avoids by spreading its tests (this also covers
 /// `files < n`). Lazy pays that excess but saves each worker most of the
 /// whole-suite collection eager repeats per worker: `collect` (cached seconds
-/// one worker spends collecting, `durations::COLLECT_FILE`) times
+/// one worker spends collecting, `walls::COLLECT_FILE`) times
 /// `(1 - 1/n)`. The excess may use that saving, never less than
 /// [`LAZY_LONG_POLE_SLACK_SECS`] (the whole budget while nothing is recorded).
 ///
@@ -374,7 +372,7 @@ pub(super) const LAZY_SLOWER_MARGIN: f64 = 1.05;
 /// against 47s full (its files share one-time setup that full collection
 /// pays once per worker). An aged-out record (`RSTEST_WALL_TTL_DAYS`) lets
 /// auto try lazy again.
-pub(super) fn lazy_measured_slower(walls: &durations::ModeWalls, n: usize) -> bool {
+pub(super) fn lazy_measured_slower(walls: &walls::ModeWalls, n: usize) -> bool {
     let (Some(full), Some(lazy)) = (walls.full, walls.lazy) else {
         return false;
     };
@@ -410,16 +408,12 @@ impl DurationCache {
 /// load` splits any file; an explicit `loadfile` keeps strict file affinity,
 /// since stealing exposes the cross-file / in-file order dependence affinity
 /// hides; the default splits only a file over the fair share, which would
-/// otherwise set the run's wall time alone. A `load` from either the CLI or
-/// `[tool.rstest] dist` wins (by design, a CLI `loadfile` does not override a
-/// config `load`).
-pub(super) fn lazy_steal(cli_dist: Option<&str>, settings_dist: Option<&str>) -> Steal {
-    let either = |d: &str| cli_dist == Some(d) || settings_dist == Some(d);
-    if either("load") {
-        Steal::All
-    } else if either("loadfile") {
-        Steal::None
-    } else {
-        Steal::OverShare
+/// otherwise set the run's wall time alone. `dist` is `--dist`, else
+/// `[tool.rstest] dist` (the flag wins, as for the run's dist itself).
+pub(super) fn lazy_steal(dist: Option<&str>) -> Steal {
+    match dist {
+        Some("load") => Steal::All,
+        Some("loadfile") => Steal::None,
+        _ => Steal::OverShare,
     }
 }

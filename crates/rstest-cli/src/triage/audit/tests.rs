@@ -1,5 +1,5 @@
-use super::super::{Outcomes, Phase, Rec};
 use super::*;
+use crate::triage::{Outcomes, Phase, Rec};
 
 fn rec(phase: Phase) -> Rec {
     Rec {
@@ -145,10 +145,10 @@ fn report_names_the_shared_resource_and_its_fixture() {
         ("a.py::other".to_string(), Verdict::Isolation),
     ]);
     b.resources
-        .insert("a.py::server".into(), crate::migrate::Resource::Port);
+        .insert("a.py::server".into(), crate::triage::Resource::Port);
     let (code, out) = render(2, &b);
     assert_eq!(code, 1);
-    let hint = crate::migrate::Resource::Port.hint();
+    let hint = crate::triage::Resource::Port.hint();
     assert!(
         out.contains(&format!(
             "    a.py::server   [ISOLATION / CO-LOCATION]\n      CAUSE: {hint}"

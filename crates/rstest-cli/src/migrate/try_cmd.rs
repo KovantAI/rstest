@@ -6,10 +6,11 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use super::bisect::MAXFAIL_LIFT;
-use super::{Outcomes, Phase};
+use crate::reporting::report::ReportDoc;
 use crate::reporting::sink::Sink;
 use crate::scheduling::worker;
+use crate::triage::bisect::MAXFAIL_LIFT;
+use crate::triage::{Outcomes, Phase};
 
 /// One timed child run (the pytest baseline or the rstest run), read back
 /// from the JSON it wrote (recorder snapshot / `--report-json`).
@@ -33,21 +34,22 @@ pub(super) fn time_run(mut cmd: std::process::Command, record_path: &Path) -> Ti
     let t0 = std::time::Instant::now();
     let code = cmd.status().ok().and_then(|s| s.code()).unwrap_or(-1);
     let wall = t0.elapsed().as_secs_f64();
-    let doc: Option<serde_json::Value> = std::fs::read_to_string(record_path)
-        .ok()
-        .and_then(|txt| serde_json::from_str(&txt).ok());
+    let doc: Option<ReportDoc> = ReportDoc::read(record_path).ok();
     TimedRun {
-        outcomes: doc.as_ref().and_then(|d| super::parse_outcomes(d, false)),
-        collect_errors: doc.as_ref().map(collect_errors).unwrap_or_default(),
-        workers: doc
+        outcomes: doc
             .as_ref()
-            .and_then(|d| d.get("meta")?.get("workers")?.as_u64()),
+            .map(|d| crate::triage::parse_outcomes(d, false)),
+        collect_errors: doc
+            .as_ref()
+            .map(|d| d.collect_errors.clone())
+            .unwrap_or_default(),
+        workers: doc.as_ref().and_then(|d| d.meta.workers),
         versions: doc.as_ref().and_then(|d| {
-            let m = d.get("meta")?;
+            let m = &d.meta;
             Some(format!(
                 "Python {}, pytest {}",
-                m.get("python")?.as_str()?,
-                m.get("pytest")?.as_str()?
+                m.python.as_deref()?,
+                m.pytest.as_deref()?
             ))
         }),
         wall,
@@ -110,18 +112,6 @@ pub(super) fn dead_master_warnings(stderr: &str) -> Vec<&str> {
         .lines()
         .filter(|l| l.starts_with("rstest: warning: ") && l.contains("xdist controller"))
         .collect()
-}
-
-/// The `collect_errors` list of a recorder / report-json document.
-fn collect_errors(doc: &serde_json::Value) -> Vec<String> {
-    doc.get("collect_errors")
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .map(|e| e.as_str().unwrap_or("<unknown>").to_string())
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// Why a run can't be compared, if it can't: a parity verdict over a suite
