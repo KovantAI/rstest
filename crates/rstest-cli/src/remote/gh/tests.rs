@@ -9,6 +9,8 @@ use crate::remote::cli::CliOutput;
 pub(crate) struct FakeGh {
     pub artifacts: Vec<&'static str>,
     pub payload: Vec<u8>,
+    /// File the fake download writes the payload to.
+    pub payload_name: &'static str,
     pub fail_list: bool,
     pub calls: RefCell<Vec<Vec<String>>>,
 }
@@ -18,6 +20,7 @@ impl FakeGh {
         FakeGh {
             artifacts: artifacts.to_vec(),
             payload: b"{}".to_vec(),
+            payload_name: "latest.json",
             fail_list: false,
             calls: RefCell::new(Vec::new()),
         }
@@ -45,7 +48,7 @@ impl CommandRunner for FakeGh {
         }
         let dir = &args[args.iter().position(|a| a == "-D").unwrap() + 1];
         std::fs::create_dir_all(dir).unwrap();
-        std::fs::write(Path::new(dir).join("latest.json"), &self.payload).unwrap();
+        std::fs::write(Path::new(dir).join(self.payload_name), &self.payload).unwrap();
         Ok(ok(vec![]))
     }
     fn program_exists(&self, program: &str) -> bool {

@@ -521,3 +521,95 @@ fn ci_fetched_journal_replaces_an_older_download() {
     assert_eq!(std::fs::read(path).unwrap(), b"{\"new\":1}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn ci_fetch_rejects_an_artifact_without_latest_at_its_root() {
+    use crate::remote::gh::tests::FakeGh;
+    let root = ci_root("nested");
+    let mut gh = FakeGh::new(&["rstest-replay-x"]);
+    gh.payload_name = "other.json";
+    let err = fetch_ci_journal(&gh, "9", None, &root)
+        .unwrap_err()
+        .to_string();
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(
+        err.contains("artifact rstest-replay-x has no latest.json") && err.contains("--journal"),
+        "{err}"
+    );
+}
+
+#[test]
+fn run_replay_with_ci_fetches_before_loading_any_journal() {
+    // --ci wins over --journal: a bad run reference fails on the fetch, not
+    // on the (absent) local journal, and nothing is printed first.
+    let cli = <crate::Cli as clap::Parser>::parse_from(["rstest"]);
+    let (mut sink, cap) = crate::reporting::sink::Sink::captured();
+    let gone = std::env::temp_dir().join("rstest-replay-no-such-journal.json");
+    let err = run_replay(
+        &cli,
+        None,
+        Some(&gone),
+        Some(("not-a-run", None)),
+        &mut sink,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(!err.contains("no replay journal"), "{err}");
+    assert_eq!(cap.err(), "");
+}
+
+#[test]
+fn recent_orders_reads_per_uid_journals_only() {
+    with_cache_dir(|dir| {
+        assert!(recent_orders().is_empty(), "no replay dir yet");
+        let a = journal("a", vec![vec!["t::1"], vec!["t::2"]]);
+        let b = journal("b", vec![vec!["t::3"], vec![]]);
+        write(&a);
+        write(&b);
+        let rdir = dir.join(DIR);
+        // latest.json under a uid of its own must not add an entry.
+        std::fs::write(
+            rdir.join(LATEST),
+            serde_json::to_vec(&journal("only-latest", vec![vec!["t::9"]])).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(rdir.join("junk.json"), b"{not json").unwrap();
+        let got = recent_orders();
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got["a"], a.assignment);
+        assert_eq!(got["b"], b.assignment);
+    });
+}
+
+#[test]
+fn write_swallows_an_unwritable_cache() {
+    let held = crate::test_env::lock();
+    let base = std::env::temp_dir().join(format!(
+        "rstest-replay-ro-{}-{}",
+        std::process::id(),
+        crate::time::now_epoch_nanos()
+    ));
+    std::fs::create_dir_all(&base).unwrap();
+    // The cache "dir" is a regular file, so nothing under it can be created.
+    let blocker = base.join("cache");
+    std::fs::write(&blocker, b"").unwrap();
+    {
+        let _cache = crate::test_env::set_var(&held, "RSTEST_CACHE", &blocker);
+        write(&journal("x", vec![vec!["a::t"], vec![]]));
+        assert!(load(None, None).is_err());
+    }
+    assert_eq!(std::fs::read(&blocker).unwrap(), b"");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn prune_ignores_a_missing_dir() {
+    prune(&std::env::temp_dir().join("rstest-replay-no-such-dir-xyz"));
+}
+
+#[test]
+fn canonical_lenient_returns_an_unresolvable_path_as_is() {
+    // No ancestor of a missing relative path canonicalizes (not even "").
+    let p = Path::new("no-such-dir-xyz/f.py");
+    assert_eq!(canonical_lenient(p), p);
+}

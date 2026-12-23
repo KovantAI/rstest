@@ -167,6 +167,10 @@ jobs:
       - name: scaffold suite (3 pass, 1 fail)
         run: |
           mkdir -p smoke
+          # Pin rootdir (and so .rstest_cache) to smoke/: without an ini here
+          # pytest climbs to this repo's pyproject.toml and the journal lands
+          # outside the working-directory the action uploads from.
+          printf '[pytest]\n' > smoke/pytest.ini
           cat > smoke/test_r.py <<'EOF'
           def test_a():
               assert True
