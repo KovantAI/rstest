@@ -47,7 +47,6 @@ mod vendor;
 mod watch;
 
 use anyhow::Result;
-use clap::Parser;
 
 pub use cli::Cli;
 pub use run::execute;
@@ -57,7 +56,7 @@ pub use run::execute;
 /// exit status (the bin turns it into `process::exit`).
 pub fn run() -> Result<i32> {
     let (own_args, args) = cli::split_argv();
-    let mut cli = Cli::parse_from(&own_args);
+    let mut cli = Cli::parse_own(own_args);
     cli.accept_xdist_spellings();
     if cli.help_json {
         cli::print_flags_json();
@@ -90,8 +89,10 @@ pub fn run() -> Result<i32> {
     {
         cache::disable_for_run();
     }
-    run::arm_deadline(&cli)?;
     if cli.watch {
+        if cli.deadline.is_some() {
+            anyhow::bail!("--deadline is not supported with --watch (it bounds one run)");
+        }
         if cli.budget.is_some() {
             anyhow::bail!(
                 "--budget is not supported with --watch (each save already runs \

@@ -3,7 +3,7 @@ use super::*;
 fn shard(k: usize, n: usize, hash: &str, size: u64, ran: &[&str]) -> Shard {
     Shard {
         label: format!("shard.{k}.json"),
-        meta: ShardMeta {
+        meta: ShardDoc {
             k,
             n,
             collection_hash: hash.into(),
@@ -94,6 +94,16 @@ fn parse_report_rejects_malformed_json() {
         .unwrap_err()
         .to_string();
     assert!(err.contains("parsing junk.json"), "{err}");
+}
+
+#[test]
+fn parse_report_refuses_a_newer_schema() {
+    // A newer rstest's shard stamp may not mean what this one assumes.
+    let body = br#"{"meta": {"runner":"rstest","schema":999,
+        "shard":{"k":1,"n":1,"collection_hash":"h","collection_size":1}},
+        "tests": {"t.py::a": {"call":"passed"}}}"#;
+    let err = format!("{:#}", parse_report("new.json".into(), body).unwrap_err());
+    assert!(err.contains("schema 999 is newer"), "{err}");
 }
 
 #[test]

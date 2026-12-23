@@ -652,9 +652,90 @@ pub struct Cli {
     /// appends to the `--stream-json` FILE instead of truncating it.
     #[arg(skip)]
     pub(crate) stream_json_append: bool,
+
+    /// Not a flag: the rstest-owned argv tokens this was parsed from (program
+    /// name dropped), so a monorepo / matrix child gets them as typed.
+    #[arg(skip)]
+    pub(crate) own_argv: Vec<String>,
+
+    /// Not flags: `[tool.rstest]` keys with no flag of their own, set by
+    /// [`Cli::apply_settings`].
+    #[arg(skip)]
+    pub(crate) config: ConfigOnly,
+}
+
+/// `[tool.rstest]` keys a [`Cli`] has no flag for, carried beside the merged
+/// flags so nothing below the merge reads the settings again.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ConfigOnly {
+    pub(crate) network_allow: Vec<String>,
+    pub(crate) shared_fixtures: Vec<String>,
+    pub(crate) xleak_strict: bool,
+    /// The order came from `[tool.rstest]`, not `--order`.
+    pub(crate) order_from_config: bool,
 }
 
 impl Cli {
+    /// Merge `[tool.rstest]` in, once per run: a flag wins over its setting,
+    /// a setting over the built-in default. `deadline` is left out under
+    /// `--watch` (it bounds one CI run). `projects` is read by the monorepo
+    /// check, before the merge.
+    pub(crate) fn apply_settings(&mut self, s: &crate::config::RstestSettings) {
+        // No `..`: a new setting must be handled here to compile.
+        let crate::config::RstestSettings {
+            numprocesses,
+            dist,
+            reruns,
+            reruns_only_known_flaky,
+            worker_timeout,
+            deadline,
+            projects: _,
+            collect,
+            order,
+            output,
+            quarantine,
+            auto_quarantine,
+            auto_quarantine_max,
+            network_allow,
+            shared_fixtures,
+            fail_on_leak,
+            xleak_strict,
+            xleak,
+        } = s.clone();
+        self.config.order_from_config = self.order.is_none() && order.is_some();
+        fn or<T>(flag: &mut Option<T>, setting: Option<T>) {
+            if flag.is_none() {
+                *flag = setting;
+            }
+        }
+        or(&mut self.numprocesses, numprocesses);
+        or(&mut self.dist, dist);
+        or(&mut self.reruns, reruns);
+        or(&mut self.worker_timeout, worker_timeout);
+        if !self.watch {
+            or(&mut self.deadline, deadline);
+        }
+        or(&mut self.collect, collect);
+        or(&mut self.order, order);
+        or(&mut self.output, output);
+        or(&mut self.quarantine, quarantine);
+        or(&mut self.auto_quarantine, auto_quarantine);
+        or(&mut self.auto_quarantine_max, auto_quarantine_max);
+        self.reruns_only_known_flaky |= reruns_only_known_flaky.unwrap_or(false);
+        self.fail_on_leak |= fail_on_leak.unwrap_or(false);
+        self.xleak.extend(xleak.unwrap_or_default());
+        self.config.network_allow = network_allow.unwrap_or_default();
+        self.config.shared_fixtures = shared_fixtures.unwrap_or_default();
+        self.config.xleak_strict = xleak_strict.unwrap_or(false);
+    }
+
+    /// Parse the rstest-owned half of [`split_args`] and keep its tokens.
+    pub(crate) fn parse_own(own: Vec<String>) -> Self {
+        let mut cli = Self::parse_from(&own);
+        cli.own_argv = own.into_iter().skip(1).collect();
+        cli
+    }
+
     /// Map pytest-xdist `--dist` spellings rstest has no mode of its own for,
     /// so every reader of `dist` sees an rstest mode. `worksteal` is `load`
     /// (already slowest-first from the duration cache). `no` follows xdist:

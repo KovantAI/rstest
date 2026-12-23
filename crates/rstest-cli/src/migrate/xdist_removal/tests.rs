@@ -488,8 +488,8 @@ fn trial_counts_pass_to_skip_as_a_regression() {
     // with it hidden (a fixture skipping on `has_plugin("xdist")`) read
     // as "none regressed", though the uninstall drops it from the run.
     let doc = |t: serde_json::Value| {
-        crate::migrate::parse_outcomes(&serde_json::json!({"tests": {"t.py::t": t}}), false)
-            .unwrap()
+        let doc = serde_json::from_value(serde_json::json!({"tests": {"t.py::t": t}})).unwrap();
+        crate::migrate::parse_outcomes(&doc, false)
     };
     let base = doc(serde_json::json!({"setup": "passed", "call": "passed"}));
     let hidden = doc(serde_json::json!({"setup": "skipped", "teardown": "passed"}));

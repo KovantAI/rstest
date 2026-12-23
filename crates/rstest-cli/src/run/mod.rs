@@ -33,7 +33,7 @@ use crate::reporting::{color, flakes, progress, report};
 use crate::scheduling::{durations, pool, warm, worker};
 use crate::{config, coverage_skip, discover, doctor, migrate, mono, select};
 use cache::{preflight_cache, pull_shared_cache, run_cache_compact};
-use dispatch::{dispatch_run, resolve_order, DispatchSelection};
+use dispatch::{dispatch_run, resolve_order, DispatchSelection, RunPath};
 use incremental::resolve_incremental;
 use lazy::DurationCache;
 pub(crate) use workers::check_workers;
@@ -318,8 +318,8 @@ struct RunConfig {
     numprocesses: String,
     /// Resolved worker count (forced to 1 for the single-worker rerun pool).
     n: usize,
-    /// `--dist` name, validated but kept as a string (lazy/each check it).
-    dist_name: String,
+    /// `--dist`, parsed once.
+    dist: pool::Dist,
     /// Resolved `--order` (validated up front like `--dist`).
     order: pool::Order,
     /// Whether `--order` came from the flag or `[tool.rstest]` (vs the auto
@@ -328,7 +328,11 @@ struct RunConfig {
     reruns: u32,
     known_flaky: Option<std::collections::HashSet<String>>,
     worker_timeout: Option<u64>,
-    passthrough: bool,
+    /// Where the tests run, resolved once (lazy is set after collection is
+    /// chosen, see [`RunPath::with_lazy`]).
+    path: RunPath,
+    /// The pool has one worker because `--reruns` needs the orchestrator's
+    /// rerun loop at `-n <= 1` (`n` is 1, `path` a pool).
     single_worker_reruns: bool,
     very_verbose: bool,
     mode: progress::Mode,
@@ -367,12 +371,20 @@ struct RunConfig {
     /// `--order` given on the command line (`order_explicit` also counts
     /// `[tool.rstest]`).
     order_flag: bool,
-    /// `--dist` as given on the command line, before settings and default.
-    dist_flag: Option<String>,
+    /// `--dist` or `[tool.rstest] dist`, before the default.
+    dist_explicit: Option<String>,
     collect: Option<String>,
     fork_pool: Option<crate::scheduling::warm::ForkPool>,
     /// `--only-rerun` patterns, compiled at dispatch.
     only_rerun: Vec<String>,
+}
+
+impl RunConfig {
+    /// The parallel pool: `-n >= 2`, not passthrough. What dispatch filters
+    /// (`--shuffle`, `--shard`, `--budget`, `--incremental`, replay) need.
+    fn parallel(&self) -> bool {
+        self.path.is_pool() && !self.single_worker_reruns
+    }
 }
 
 /// Resolve [`RunConfig`] from the CLI, `[tool.rstest]` settings, and forwarded
@@ -381,44 +393,33 @@ struct RunConfig {
 /// missing Python aborts before any worker spawns.
 fn resolve_run_config(
     cli: &Cli,
-    settings: &config::RstestSettings,
     args: &[String],
     run_uid: &str,
     sink: &mut Sink,
 ) -> Result<RunConfig> {
-    let numprocesses = cli
-        .numprocesses
-        .clone()
-        .or_else(|| settings.numprocesses.clone())
-        .unwrap_or_else(|| "auto".into());
-    let dist_name = cli
+    let numprocesses = cli.numprocesses.clone().unwrap_or_else(|| "auto".into());
+    // Parsed once, up front: every run path (byte-exact, lazy, pool) shares
+    // it, so an invalid value errors the same way regardless of suite size.
+    let dist: pool::Dist = cli
         .dist
-        .clone()
-        .or_else(|| settings.dist.clone())
-        .unwrap_or_else(|| "load".into());
-    // Validate once, up front: every run path (byte-exact, lazy, pool) shares
-    // this name, so an invalid value must error the same way regardless of
-    // suite size, not slip through the lazy/small-suite path silently. The name
-    // stays a string downstream (lazy/each checks); dispatch_run re-parses it to
-    // the enum via the same `FromStr`.
-    dist_name
-        .parse::<pool::Dist>()
-        .map_err(|e| anyhow::anyhow!(e))?;
-    let reruns = cli.reruns.or(settings.reruns).unwrap_or(0);
+        .as_deref()
+        .unwrap_or("load")
+        .parse()
+        .map_err(|e: String| anyhow::anyhow!(e))?;
+    let reruns = cli.reruns.unwrap_or(0);
     // Flaky-aware reruns: when on, load the prior flaky set ONCE so the pool
     // can gate rerun eligibility on it. None = feature off (no gating).
     // Gate on `reruns > 0` deliberately: the gate only ever suppresses the
     // global `--reruns` budget. @mark.flaky tests always bypass it (see the
     // pool gate), so a run whose only budget is @mark.flaky needs no set
     // loaded — loading one would change nothing.
-    let known_flaky: Option<std::collections::HashSet<String>> = if reruns > 0
-        && (cli.reruns_only_known_flaky || settings.reruns_only_known_flaky.unwrap_or(false))
-    {
-        Some(flakes::known_flaky())
-    } else {
-        None
-    };
-    let worker_timeout = cli.worker_timeout.or(settings.worker_timeout);
+    let known_flaky: Option<std::collections::HashSet<String>> =
+        if reruns > 0 && cli.reruns_only_known_flaky {
+            Some(flakes::known_flaky())
+        } else {
+            None
+        };
+    let worker_timeout = cli.worker_timeout;
     warn_windows_timeout(sink.err(), cfg!(windows), cli.timeout, worker_timeout);
     let n = parse_numprocesses(&numprocesses, args)?;
     // `--debug` runs one worker with inherited stdio (like --pdb) so debugpy
@@ -429,10 +430,11 @@ fn resolve_run_config(
     // the rerun loop is orchestrator-side (rerunfailures neutralized inside).
     // Passthrough can't be pooled, so reruns stay inert there.
     let single_worker_reruns = reruns > 0 && n <= 1 && !passthrough;
+    let path = RunPath::resolve(passthrough, n, single_worker_reruns);
     // Resolve `--order` here, not at pool dispatch, so a bad value errors on
     // every run path (same rule as `--dist` above).
-    let order = resolve_order(cli, settings)?;
-    let order_explicit = cli.order.is_some() || settings.order.is_some();
+    let order = resolve_order(cli)?;
+    let order_explicit = cli.order.is_some();
     // A one-worker rerun pool is 1 worker everywhere downstream (banner,
     // doctor, report-json meta), never 0.
     let n = if single_worker_reruns { 1 } else { n };
@@ -448,7 +450,7 @@ fn resolve_run_config(
     // to the sugar bar on an interactive terminal (`Palette::live`: a color
     // tty outside CI, not TERM=dumb), stay on plain dots elsewhere so logs
     // stay byte-stable (the live footer self-disables there).
-    let mode = match cli.output.as_deref().or(settings.output.as_deref()) {
+    let mode = match cli.output.as_deref() {
         Some("bar") => progress::Mode::Bar,
         Some("verbose") => progress::Mode::Verbose,
         Some("dots") => progress::Mode::Dots,
@@ -468,7 +470,7 @@ fn resolve_run_config(
             ));
             progress::Mode::Dots
         }
-        None if n <= 1 && !single_worker_reruns && !passthrough => progress::Mode::Pytest,
+        None if path == RunPath::SingleWorker => progress::Mode::Pytest,
         None if verbose => progress::Mode::Verbose,
         None if sink.palette().live() => progress::Mode::Bar,
         None => progress::Mode::Dots,
@@ -490,7 +492,7 @@ fn resolve_run_config(
     // global env.
     // Leak measurement runs under doctor OR --fail-on-leak (doctor already
     // instruments; --fail-on-leak needs the deltas without the full report).
-    let fail_on_leak = cli.fail_on_leak || settings.fail_on_leak.unwrap_or(false);
+    let fail_on_leak = cli.fail_on_leak;
     let leakcheck = doctor || fail_on_leak;
     // A parent rstest (migrate-check's classifier runs) can ask for the worker
     // instrumentation alone via the hidden --instrument-workers flag, without
@@ -514,8 +516,8 @@ fn resolve_run_config(
         reruns: reruns > 0,
         // Filled in once the --quarantine list is loaded (before dispatch).
         quarantine: None,
-        network: network_guard(settings, instrument),
-        shared_fixtures: settings.shared_fixtures.clone().unwrap_or_default(),
+        network: network_guard(&cli.config.network_allow, instrument),
+        shared_fixtures: cli.config.shared_fixtures.clone(),
         // Set in run_pipeline, once the selection settled the args.
         report_spool: None,
         controller_input: None,
@@ -529,13 +531,13 @@ fn resolve_run_config(
     Ok(RunConfig {
         numprocesses,
         n,
-        dist_name,
+        dist,
         order,
         order_explicit,
         reruns,
         known_flaky,
         worker_timeout,
-        passthrough,
+        path,
         single_worker_reruns,
         very_verbose,
         mode,
@@ -543,13 +545,8 @@ fn resolve_run_config(
         doctor,
         doctor_gate,
         fail_on_leak,
-        xleak_strict: settings.xleak_strict.unwrap_or(false),
-        xleak: cli
-            .xleak
-            .iter()
-            .chain(settings.xleak.iter().flatten())
-            .cloned()
-            .collect(),
+        xleak_strict: cli.config.xleak_strict,
+        xleak: cli.xleak.clone(),
         worker_env,
         scope,
         python,
@@ -572,8 +569,8 @@ fn resolve_run_config(
             .into_iter()
             .map(Path::to_path_buf)
             .collect(),
-        order_flag: cli.order.is_some(),
-        dist_flag: cli.dist.clone(),
+        order_flag: order_explicit && !cli.config.order_from_config,
+        dist_explicit: cli.dist.clone(),
         collect: cli.collect.clone(),
         fork_pool: cli.fork_pool,
         only_rerun: cli.only_rerun.clone(),
@@ -640,22 +637,13 @@ pub fn execute(cli: &Cli, args: &[String]) -> Result<i32> {
 pub(crate) use cache::parse_duration_secs;
 
 /// Arm the run's deadline (see [`crate::scheduling::interrupt`]), counted from
-/// now, i.e. rstest's start: `--deadline`, else `[tool.rstest] deadline`. The
-/// flag is refused under `--watch`; the setting, meant for CI runs, is not
-/// applied there.
-pub(crate) fn arm_deadline(cli: &Cli) -> Result<()> {
-    let spec = match &cli.deadline {
-        Some(spec) => spec.clone(),
-        None if cli.watch => return Ok(()),
-        None => {
-            let cwd = std::env::current_dir()?;
-            match config::rstest_settings(&cwd, &mut std::io::stderr()).deadline {
-                Some(spec) => spec,
-                None => return Ok(()),
-            }
-        }
+/// now, the start of the run: `--deadline`, else `[tool.rstest] deadline`
+/// (merged into `cli`, never under `--watch`, which refuses the flag).
+fn arm_deadline(cli: &Cli) -> Result<()> {
+    let Some(spec) = &cli.deadline else {
+        return Ok(());
     };
-    let secs = deadline_secs(&spec, cli.watch)?;
+    let secs = deadline_secs(spec, cli.watch)?;
     crate::scheduling::interrupt::set_deadline(std::time::Duration::from_secs(secs), spec.trim());
     Ok(())
 }
@@ -730,8 +718,14 @@ pub(crate) fn execute_inner(
     if let Some(path) = &cli.stream_json {
         attach_stream_json(&mut sink, path, cli.stream_json_append);
     }
-    let code = run_pipeline(cli, args, pinned, &mut sink)?;
-    emit_rundone(cli, code, &mut sink);
+    // CLI > [tool.rstest] > built-in defaults: loaded once per run (each
+    // --watch cycle reloads), merged into one `Cli` that everything past the
+    // monorepo / matrix check reads.
+    let settings = config::rstest_settings(&std::env::current_dir()?, sink.err());
+    let mut merged = cli.clone();
+    merged.apply_settings(&settings);
+    let code = run_pipeline(cli, &merged, &settings, args, pinned, &mut sink)?;
+    emit_rundone(&merged, code, &mut sink);
     Ok(code)
 }
 
@@ -744,17 +738,18 @@ pub(crate) fn execute_inner(
 fn emit_rundone(cli: &Cli, code: i32, sink: &mut Sink) {
     let event = serde_json::json!({"event": "rundone", "exitstatus": code});
     sink.emit_event(event.clone());
-    let output = cli.output.clone().or_else(|| {
-        let cwd = std::env::current_dir().ok()?;
-        config::rstest_settings(&cwd, &mut std::io::sink()).output
-    });
-    if output.as_deref() == Some("json") {
+    if cli.output.as_deref() == Some("json") {
         sink.out_line(&event.to_string());
     }
 }
 
+/// `unmerged` is the command line alone, for the monorepo and matrix drivers:
+/// their children read their own `[tool.rstest]`. `cli` has the settings
+/// merged in; `settings` is read only for the monorepo's `projects`.
 fn run_pipeline(
+    unmerged: &Cli,
     cli: &Cli,
+    settings: &config::RstestSettings,
     args: &[String],
     pinned: Option<&crate::replay::PinnedSchedule>,
     sink: &mut Sink,
@@ -777,13 +772,10 @@ fn run_pipeline(
     preflight_cache(cli, &cache_remote, sink)?;
     reject_looponfail(&args)?;
 
-    // CLI > [tool.rstest] > built-in defaults.
-    let settings = config::rstest_settings(&std::env::current_dir()?, sink.err());
-
     // Monorepo: cwd has no pytest config of its own but subdirectories do —
     // dispatch to the per-project driver and return its exit code.
     if let ControlFlow::Break(code) =
-        maybe_dispatch_monorepo(cli, &args, &settings, &run_uid, sink)?
+        maybe_dispatch_monorepo(unmerged, &args, settings, &run_uid, sink)?
     {
         return Ok(code);
     }
@@ -791,15 +783,19 @@ fn run_pipeline(
     // one recorded schedule, so it keeps the single-interpreter refusal.
     if let Some(entries) = cli.python.as_deref().and_then(discover::split_matrix) {
         if pinned.is_none() {
-            return matrix::execute_matrix(cli, &args, &entries, &run_uid, sink);
+            return matrix::execute_matrix(unmerged, &args, &entries, &run_uid, sink);
         }
+    }
+    // A replay re-runs a recorded schedule; it never had a deadline.
+    if pinned.is_none() {
+        arm_deadline(cli)?;
     }
     // --cache-pull: warm the local cache from the remote BEFORE anything reads
     // it (scheduling, selection, the regression baseline). Placed after the
     // monorepo guard so a monorepo run is rejected rather than pulling into the
     // wrong (root) cache and printing a misleading success line first.
     pull_shared_cache(cli, &cache_remote, sink)?;
-    let mut cfg = resolve_run_config(cli, &settings, &args, &run_uid, sink)?;
+    let mut cfg = resolve_run_config(cli, &args, &run_uid, sink)?;
     // Lift the resolved config into the local names the rest of the pipeline
     // reads. Copy fields copy; the few owned fields clone once (cheap) so their
     // types match the original locals exactly, leaving `cfg` intact to hand to
@@ -808,13 +804,13 @@ fn run_pipeline(
     let RunConfig {
         n,
         reruns,
-        passthrough,
         single_worker_reruns,
         very_verbose,
         mode,
         durations,
         ..
     } = cfg;
+    let passthrough = cfg.path.is_passthrough();
     let scope = cfg.scope.clone();
     let python = cfg.python.clone();
     // `--collect-only --report-json <p>` writes a structured discovery doc
@@ -878,7 +874,7 @@ fn run_pipeline(
     );
     // An explicit -n that passthrough silently collapses to one process: say
     // so, or `rstest -n 4 -s` looks like a parallel run that isn't.
-    let n_explicit = cli.numprocesses.is_some() || settings.numprocesses.is_some();
+    let n_explicit = cli.numprocesses.is_some();
     let trigger = if cli.debug.is_some() {
         Some("--debug")
     } else {
@@ -890,15 +886,9 @@ fn run_pipeline(
     // Resolve dispatch selection (--shuffle/--shard) and the --incremental skip
     // set in one phase.
     let duration_cache = DurationCache::default();
-    let inc = resolve_incremental(
-        &cfg,
-        cli,
-        &settings,
-        &args,
-        since_green,
-        &duration_cache,
-        sink,
-    )?;
+    let inc = resolve_incremental(&cfg, cli, &args, since_green, &duration_cache, sink)?;
+    // Collection is chosen: a pool path that collects lazily is the lazy pool.
+    cfg.path = cfg.path.with_lazy(inc.lazy);
     // Load the --quarantine list once, before dispatch: fail-fast ordering needs
     // it (a quarantined test must not lead the queue and trip -x), and the
     // post-run demotion reuses it. Inert under passthrough. Replay never
@@ -909,16 +899,13 @@ fn run_pipeline(
         None
     } else {
         quarantine::quarantine_set(
-            cli.quarantine.as_deref().or(settings.quarantine.as_deref()),
+            cli.quarantine.as_deref(),
             if pinned.is_some() {
                 0
             } else {
-                cli.auto_quarantine
-                    .or(settings.auto_quarantine)
-                    .unwrap_or(crate::cli::AUTO_QUARANTINE)
+                cli.auto_quarantine.unwrap_or(crate::cli::AUTO_QUARANTINE)
             },
             cli.auto_quarantine_max
-                .or(settings.auto_quarantine_max)
                 .unwrap_or(crate::cli::AUTO_QUARANTINE_MAX),
             &mut history,
             sink,
@@ -965,9 +952,7 @@ fn run_pipeline(
         .or_else(join_stamp)
         .expect("run stamp joined once");
     // `--fork-pool=app`: only a pool run has a zygote to warm.
-    let warm_run = (cli.fork_pool == Some(warm::ForkPool::App)
-        && !passthrough
-        && (n > 1 || single_worker_reruns))
+    let warm_run = (cli.fork_pool == Some(warm::ForkPool::App) && cfg.path.is_pool())
         .then(|| {
             let key = warm::Key {
                 python: python.display().to_string(),
@@ -979,7 +964,7 @@ fn run_pipeline(
         })
         .flatten();
     cfg.worker_env.warm = warm_run.as_ref().map(|w| w.env.clone());
-    let pool = !passthrough && (n > 1 || single_worker_reruns);
+    let pool = cfg.path.is_pool();
     cfg.worker_env.report_spool = plugin_reports::spool_dir(pool, &scope, &args);
     let controller = plugin_reports::Controller::start(
         &python,
@@ -995,20 +980,11 @@ fn run_pipeline(
         shuffle_seed: inc.shuffle_seed,
         shard: inc.shard,
         budget: budget.as_ref(),
-        lazy: inc.lazy,
         quarantine: quarantine.as_ref(),
         durations: &duration_cache,
         env_fp: &env_fp,
     };
-    let mut outcome = dispatch_run(
-        &cfg,
-        &settings,
-        &args,
-        &inc.skip_ids,
-        selection,
-        pinned,
-        sink,
-    )?;
+    let mut outcome = dispatch_run(&cfg, &args, &inc.skip_ids, selection, pinned, sink)?;
     // `--fork-pool=app`: every worker forked from the warm template died
     // before any test reported (agent-platform-backend on macOS: a library's
     // background thread hit the Objective-C fork-safety abort). Nothing ran,
@@ -1025,15 +1001,7 @@ fn run_pipeline(
         );
         outcome.reap_workers();
         cfg.worker_env.warm = None;
-        outcome = dispatch_run(
-            &cfg,
-            &settings,
-            &args,
-            &inc.skip_ids,
-            selection,
-            pinned,
-            sink,
-        )?;
+        outcome = dispatch_run(&cfg, &args, &inc.skip_ids, selection, pinned, sink)?;
     }
 
     quarantine::apply_quarantine(cli, quarantine.as_ref(), &mut outcome, passthrough, sink)?;
@@ -1478,9 +1446,9 @@ fn passthrough_n_warning(
 
 /// The outbound-network recorder for this run's workers: on under doctor
 /// instrumentation, else off. It never blocks (pytest-socket does that).
-fn network_guard(settings: &config::RstestSettings, record: bool) -> Option<worker::NetworkGuard> {
+fn network_guard(allow: &[String], record: bool) -> Option<worker::NetworkGuard> {
     record.then(|| worker::NetworkGuard {
-        allow: settings.network_allow.clone().unwrap_or_default(),
+        allow: allow.to_vec(),
     })
 }
 

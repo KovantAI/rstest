@@ -18,6 +18,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 
+use crate::reporting::report::ReportDoc;
+
 /// Protocol revisions this server speaks, newest first. A tools-only server is
 /// wire-compatible across them; clients older than 2025-06-18 ignore
 /// `structuredContent` and read the text block.
@@ -437,7 +439,7 @@ fn execute(exe: &Path, call: &Call, work: &Path, key: &str, inflight: &Inflight)
     let doc = match &call.doc {
         Doc::Stdout => read(&stdout),
         Doc::Bisect => read(&work.join("bisect.json")),
-        Doc::Report { doctor } => read(&work.join("report.json")).map(|r| {
+        Doc::Report { doctor } => ReportDoc::read(&work.join("report.json")).ok().map(|r| {
             let mut v = summarize(&r);
             if *doctor {
                 v["doctor"] = read(&work.join("doctor.json")).unwrap_or(Value::Null);
@@ -492,46 +494,42 @@ fn terminate(child: &mut Child) {
 
 /// A report-json document cut down to what an agent acts on: the verdict, the
 /// counts, and the failures. Passing tests are left out.
-fn summarize(report: &Value) -> Value {
-    let meta = &report["meta"];
+fn summarize(report: &ReportDoc) -> Value {
+    let meta = &report.meta;
     let mut failures = Vec::new();
     let mut flaky = Vec::new();
     let mut quarantined = Vec::new();
-    let tests = report["tests"].as_object().into_iter().flatten();
-    for (nodeid, t) in tests {
-        if t["flaky"] == true {
+    for (nodeid, t) in &report.tests {
+        if t.flaky {
             flaky.push(nodeid.clone());
         }
-        let failed: Vec<&str> = ["setup", "call", "teardown"]
-            .into_iter()
-            .filter(|p| t[p] == "failed")
-            .collect();
+        let failed = t.failed_phases();
         if failed.is_empty() {
             continue;
         }
-        if t["quarantined"] == true {
+        if t.quarantined {
             quarantined.push(nodeid.clone());
             continue;
         }
         let mut f = json!({"nodeid": nodeid, "when": failed});
-        if let Some(line) = t["lineno"].as_u64() {
+        if let Some(line) = t.lineno {
             f["line"] = json!(line + 1); // report-json is 0-based
         }
-        if t["crashed"] == true {
+        if t.crashed {
             f["crashed"] = json!(true);
         }
         if failures.len() < FAILURES_WITH_TEXT {
-            if let Some(text) = t.get("longrepr") {
-                f["longrepr"] = text.clone();
+            if let Some(text) = &t.longrepr {
+                f["longrepr"] = json!(text);
             }
         }
         failures.push(f);
     }
     let truncated = failures.len() > FAILURES_WITH_TEXT;
     let mut out = json!({
-        "exitstatus": meta["exitstatus"],
-        "counts": meta["counts"],
-        "duration_seconds": meta["duration_seconds"],
+        "exitstatus": meta.exitstatus,
+        "counts": meta.counts,
+        "duration_seconds": meta.duration_seconds,
         "failures": failures,
     });
     if truncated {
@@ -542,21 +540,21 @@ run again with those paths to see the rest"
     }
     // `failure_groups`: failures sharing one cause, so a broken helper reads as
     // one problem. `collect_error_reprs`: why each `collect_errors` file failed.
-    for (key, v) in [
-        ("failure_groups", report["failure_groups"].clone()),
-        ("collect_errors", report["collect_errors"].clone()),
-        ("collect_error_reprs", report["collect_error_reprs"].clone()),
-        ("flaky", json!(flaky)),
-        ("quarantined", json!(quarantined)),
-    ] {
-        let present = match &v {
-            Value::Array(a) => !a.is_empty(),
-            Value::Object(m) => !m.is_empty(),
-            _ => false,
-        };
-        if present {
-            out[key] = v;
-        }
+    // Each only when non-empty.
+    if !report.failure_groups.is_empty() {
+        out["failure_groups"] = json!(report.failure_groups);
+    }
+    if !report.collect_errors.is_empty() {
+        out["collect_errors"] = json!(report.collect_errors);
+    }
+    if !report.collect_error_reprs.is_empty() {
+        out["collect_error_reprs"] = json!(report.collect_error_reprs);
+    }
+    if !flaky.is_empty() {
+        out["flaky"] = json!(flaky);
+    }
+    if !quarantined.is_empty() {
+        out["quarantined"] = json!(quarantined);
     }
     out
 }

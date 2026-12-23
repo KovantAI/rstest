@@ -29,6 +29,8 @@ from typing import TYPE_CHECKING, Any
 
 from _pytest import fixtures as _fixtures
 
+from rstest_worker._internal import pytest_private as pp
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
@@ -55,8 +57,8 @@ def _defs_at(
 def getfixturedefs(self, argname: str, node: Node) -> Sequence[FixtureDef[Any]] | None:
     # pytest 9.2's FixtureManager.getfixturedefs, with `_defs_at` for the
     # node-keyed lookup.
-    node2fixturedefs = self._arg2node2fixturedefs.get(argname, {})
-    nodeid2fixturedefs = self._arg2nodeid2fixturedefs.get(argname, {})
+    node2fixturedefs = pp.fixturedefs_by_node(self).get(argname, {})
+    nodeid2fixturedefs = pp.fixturedefs_by_nodeid(self).get(argname, {})
     if not node2fixturedefs and not nodeid2fixturedefs:
         return None
     fixturedefs = [
@@ -74,10 +76,10 @@ def getfixturedefs(self, argname: str, node: Node) -> Sequence[FixtureDef[Any]] 
 def _get_all_fixture_defs_for_node(self, node: Node) -> Iterable[FixtureDef[Any]]:
     # pytest 9.2's version (the "available fixtures" list of a lookup error),
     # with the same fallback.
-    for node2fixturedefs in self._arg2node2fixturedefs.values():
+    for node2fixturedefs in pp.fixturedefs_by_node(self).values():
         for parent in node.iter_parents():
             yield from _defs_at(node2fixturedefs, parent)
-    for nodeid2fixturedefs in self._arg2nodeid2fixturedefs.values():
+    for nodeid2fixturedefs in pp.fixturedefs_by_nodeid(self).values():
         for parent in node.iter_parents():
             yield from nodeid2fixturedefs.get(parent.nodeid, ())
 
@@ -88,5 +90,4 @@ def install() -> None:
         return
     # Idempotency marker stamped on the replacement function (dynamic attr).
     getfixturedefs._rstest_patched = True  # ty: ignore[unresolved-attribute]
-    _fixtures.FixtureManager.getfixturedefs = getfixturedefs
-    _fixtures.FixtureManager._get_all_fixture_defs_for_node = _get_all_fixture_defs_for_node
+    pp.patch_fixture_lookups(getfixturedefs, _get_all_fixture_defs_for_node)

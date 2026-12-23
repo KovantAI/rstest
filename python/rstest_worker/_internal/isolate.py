@@ -31,6 +31,7 @@ from typing import Any
 
 import pytest
 
+from rstest_worker._internal import pytest_private as pp
 from rstest_worker._internal.marks import closest_marker, drop_unless_marked
 
 MARKER = "isolated"
@@ -73,7 +74,7 @@ def _run_in_child(item, nextitem, write_fd: int) -> None:
 
     code = 0
     try:
-        state = item.session._setupstate
+        state = pp.setupstate(item.session)
         owned = {node: len(fins) for node, (fins, _) in state.stack.items()}
         chain = _Chain(list(owned))
         teardown_exact = state.teardown_exact
@@ -150,7 +151,7 @@ def _parent_teardown(item, nextitem):
     from _pytest.reports import TestReport
     from _pytest.runner import CallInfo
 
-    state = item.session._setupstate
+    state = pp.setupstate(item.session)
     if item.session.shouldfail or item.session.shouldstop:
         nextitem = None
     call = CallInfo.from_call(lambda: state.teardown_exact(nextitem), when="teardown")

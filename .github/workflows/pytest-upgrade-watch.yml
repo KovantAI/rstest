@@ -29,12 +29,36 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
 
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.cmp.outputs.outdated == 'true'
+        with:
+          version: "0.12.7"
+
+      # Overlay the new release onto _vendor/ (this checkout only), as a
+      # re-vendor would, and check every pytest private the worker touches
+      # (rstest_worker/_internal/pytest_private.py) against it.
+      - name: Check the worker's pytest-private surface on the new release
+        id: surface
+        if: steps.cmp.outputs.outdated == 'true'
+        continue-on-error: true
+        env:
+          LATEST: ${{ steps.cmp.outputs.latest }}
+        run: |
+          python -m pip download -q --no-deps --only-binary :all: "pytest==${LATEST}" -d "${RUNNER_TEMP}/whl"
+          python -m zipfile -e "${RUNNER_TEMP}"/whl/pytest-*.whl "${RUNNER_TEMP}/pytest"
+          vendor=python/rstest_worker/_vendor
+          rm -rf "${vendor}/pytest" "${vendor}/_pytest" "${vendor}/py.py"
+          cp -R "${RUNNER_TEMP}/pytest/pytest" "${RUNNER_TEMP}/pytest/_pytest" "${RUNNER_TEMP}/pytest/py.py" "${vendor}/"
+          uvx --with "pytest==${LATEST}" "pytest@${LATEST}" python/tests/test_private_surface.py -v
+
       - name: Open upgrade issue
         if: steps.cmp.outputs.outdated == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           LATEST: ${{ steps.cmp.outputs.latest }}
           VENDORED: ${{ steps.cmp.outputs.vendored }}
+          SURFACE: ${{ steps.surface.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Upgrade vendored pytest to ${LATEST}"
           # Ensure the label exists (gh issue create fails on an unknown label).
@@ -56,6 +80,10 @@ jobs:
 
           - Vendored: \`${VENDORED}\`
           - Latest on PyPI: \`${LATEST}\`
+          - Worker's pytest-private surface on \`${LATEST}\`: **${SURFACE}**
+            ([run](${RUN_URL}); \`python/tests/test_private_surface.py\`). On
+            failure, fix \`rstest_worker/_internal/pytest_private.py\` in the
+            re-vendor PR.
 
           rstest pins a complete, unmodified copy of pytest under
           \`python/rstest_worker/_vendor/\`. To upgrade, re-extract the new wheel

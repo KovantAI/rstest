@@ -454,7 +454,7 @@ fn timeout_advice(
         .tests()
         .iter()
         .filter_map(|(id, e)| {
-            let calls = crate::scheduling::durations::passing_calls(history, id)?;
+            let calls = crate::scheduling::regress::passing_calls(history, id)?;
             let slowest = calls.iter().copied().fold(0.0, f64::max);
             let limit = timeout_for(slowest);
             Some((id.clone(), slowest, calls.len(), limit, e.marker_timeout))

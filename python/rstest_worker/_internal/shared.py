@@ -160,10 +160,10 @@ class _Request:
 
     def __init__(self, request: Any, finalizers: list[Any]) -> None:
         self._request = request
-        self._finalizers = finalizers
+        self._kept = finalizers
 
     def addfinalizer(self, finalizer: Any) -> None:
-        self._finalizers.append(finalizer)
+        self._kept.append(finalizer)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._request, name)
@@ -259,9 +259,9 @@ def _teardown(func: Any, it: Any, finalizers: tuple[Any, ...] = ()) -> None:
         for finalizer in finalizers:
             stack.callback(finalizer)
         if it is not None:
-            from _pytest.fixtures import _teardown_yield_fixture
+            from rstest_worker._internal.pytest_private import teardown_yield_fixture
 
-            stack.callback(_teardown_yield_fixture, func, it)
+            stack.callback(teardown_yield_fixture, func, it)
 
 
 def _retire(home: Path, func: Any, it: Any, finalizers: tuple[Any, ...] = ()) -> bool:
