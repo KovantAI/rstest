@@ -238,6 +238,17 @@
           "format": "uint",
           "minimum": 0
         },
+        "trend": {
+          "description": "The newest run's metrics against the median of the 10 runs before\nit; absent when no run recorded them (before rstest 0.16).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Trend"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "wall_is_test_time": {
           "description": "No run recorded its wall, so `median_wall_seconds` is the median of\nsummed test call seconds per run instead.",
           "type": "boolean"
@@ -251,7 +262,64 @@
         "last_run_epoch",
         "median_wall_seconds",
         "wall_is_test_time",
-        "flaky_tests"
+        "flaky_tests",
+        "trend"
+      ]
+    },
+    "Trend": {
+      "description": "The newest run against the median of up to 10 runs before it. A change\nis absent when no earlier run has the metric.",
+      "type": "object",
+      "properties": {
+        "efficiency_change_pt": {
+          "description": "Its change, in percentage points.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "efficiency_pct": {
+          "description": "Newest multi-worker run's parallel efficiency, in percent.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "long_pole_change_pct": {
+          "description": "Its change, in percent.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "long_pole_seconds": {
+          "description": "Newest run's longest test (setup and call), in seconds.",
+          "type": "number",
+          "format": "double"
+        },
+        "wall_change_pct": {
+          "description": "Its change, in percent.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "wall_seconds": {
+          "description": "Newest run's wall seconds.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "wall_seconds",
+        "wall_change_pct",
+        "efficiency_pct",
+        "efficiency_change_pt",
+        "long_pole_seconds",
+        "long_pole_change_pct"
       ]
     }
   }

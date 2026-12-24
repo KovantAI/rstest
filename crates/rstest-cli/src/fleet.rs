@@ -7,10 +7,10 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use serde::Serialize;
 
-use crate::dashboard::{run_stats, slowest_fixtures, when, DASH_CSS};
+use crate::dashboard::{run_metrics, run_stats, slowest_fixtures, when, DASH_CSS};
 use crate::flaky::FlakyTest;
 use crate::reporting::history::{self, median, History};
 use crate::reporting::html::{esc, CSS};
@@ -21,6 +21,8 @@ const SCHEMA: u32 = 1;
 const TOP_FLAKY: usize = 20;
 /// Fixture hotspots per suite.
 const TOP_FIXTURES: usize = 5;
+/// Runs before the newest that its trend deltas compare against.
+pub(crate) const WINDOW: usize = 10;
 const NEWER: &str = "history written by a newer rstest; report with that version";
 
 /// One `[name=]remote` argument.
@@ -46,7 +48,8 @@ pub(crate) fn parse_specs(raw: &[String]) -> Result<Vec<Spec>> {
                 )
             }
         };
-        if specs.iter().any(|p| p.name == name) {
+        // `gh:` names are per expanded suite, checked after loading.
+        if !remote.starts_with("gh:") && specs.iter().any(|p| p.name == name) {
             anyhow::bail!(
                 "--fleet: two suites are named `{name}`; name each one: `--fleet NAME=REMOTE`"
             );
@@ -112,6 +115,8 @@ pub(crate) struct FleetReport {
     pub(crate) flaky: Vec<FleetFlaky>,
     /// Each suite's costliest fixtures per run, at most 5 per suite.
     pub(crate) fixtures: Vec<FleetFixture>,
+    #[serde(skip)]
+    regress: bool,
 }
 
 /// One suite: one remote.
@@ -136,6 +141,66 @@ pub(crate) struct Suite {
     pub(crate) wall_is_test_time: bool,
     /// Tests that flipped at least once.
     pub(crate) flaky_tests: usize,
+    /// The newest run's metrics against the median of the 10 runs before
+    /// it; absent when no run recorded them (before rstest 0.16).
+    pub(crate) trend: Option<Trend>,
+}
+
+/// The newest run against the median of up to 10 runs before it. A change
+/// is absent when no earlier run has the metric.
+#[derive(Serialize, Debug, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(crate) struct Trend {
+    /// Newest run's wall seconds.
+    pub(crate) wall_seconds: f64,
+    /// Its change, in percent.
+    pub(crate) wall_change_pct: Option<f64>,
+    /// Newest multi-worker run's parallel efficiency, in percent.
+    pub(crate) efficiency_pct: Option<f64>,
+    /// Its change, in percentage points.
+    pub(crate) efficiency_change_pt: Option<f64>,
+    /// Newest run's longest test (setup and call), in seconds.
+    pub(crate) long_pole_seconds: f64,
+    /// Its change, in percent.
+    pub(crate) long_pole_change_pct: Option<f64>,
+}
+
+/// `(newest, median of up to `n` values before it)`; the median is `None`
+/// with nothing before it.
+pub(crate) fn delta(series: &[f64], n: usize) -> Option<(f64, Option<f64>)> {
+    let (&last, prior) = series.split_last()?;
+    let mut prior = prior[prior.len().saturating_sub(n)..].to_vec();
+    prior.sort_by(f64::total_cmp);
+    Some((last, median(&prior)))
+}
+
+fn pct(now: f64, base: Option<f64>) -> Option<f64> {
+    base.filter(|b| *b > 0.0).map(|b| 100.0 * (now - b) / b)
+}
+
+/// [`Trend`] over a suite's runs, oldest first by epoch.
+pub(crate) fn trend(h: &History) -> Option<Trend> {
+    let m = run_metrics(h);
+    let mut runs: Vec<_> = h
+        .runs
+        .iter()
+        .filter_map(|r| Some((r.epoch, m.get(&r.seq)?)))
+        .collect();
+    runs.sort_by_key(|r| r.0);
+    let series = |f: &dyn Fn(&crate::dashboard::RunMetrics) -> Option<f64>| -> Vec<f64> {
+        runs.iter().filter_map(|(_, m)| f(m)).collect()
+    };
+    let (wall, wall_base) = delta(&series(&|m| Some(m.wall)), WINDOW)?;
+    let (pole, pole_base) = delta(&series(&|m| Some(m.long_pole)), WINDOW)?;
+    let eff = delta(&series(&|m| m.efficiency.map(|e| 100.0 * e)), WINDOW);
+    Some(Trend {
+        wall_seconds: wall,
+        wall_change_pct: pct(wall, wall_base),
+        efficiency_pct: eff.map(|e| e.0),
+        efficiency_change_pt: eff.and_then(|(now, base)| Some(now - base?)),
+        long_pole_seconds: pole,
+        long_pole_change_pct: pct(pole, pole_base),
+    })
 }
 
 /// A flaky test and the suite it belongs to.
@@ -170,10 +235,13 @@ pub(crate) struct FleetFixture {
 
 /// Pure over loaded histories, in SPEC order. `auto`: the auto-quarantine
 /// threshold the flaky rows are marked against; `cap`: `RSTEST_HISTORY_RUNS`.
+/// `regress`: order the suites by their newest run's wall change instead,
+/// largest rise first.
 pub(crate) fn gather(
     loaded: Vec<(Spec, Result<History, String>)>,
     auto: u32,
     cap: usize,
+    regress: bool,
 ) -> FleetReport {
     let mut suites = Vec::new();
     let mut flaky = Vec::new();
@@ -188,6 +256,7 @@ pub(crate) fn gather(
             median_wall_seconds: None,
             wall_is_test_time: false,
             flaky_tests: 0,
+            trend: None,
         };
         let h = match h {
             Ok(h) => h,
@@ -210,6 +279,7 @@ pub(crate) fn gather(
         row.runs = h.runs.len();
         row.last_run_epoch = h.runs.iter().map(|r| r.epoch).max();
         row.median_wall_seconds = median(&walls);
+        row.trend = trend(&h);
         let f = crate::flaky::gather(&h, auto, 0);
         row.flaky_tests = f.flaky_tests;
         flaky.extend(f.tests.into_iter().map(|test| FleetFlaky {
@@ -231,12 +301,25 @@ pub(crate) fn gather(
     }
     // Slowest first; no runs, then unreachable, last.
     let rank = |s: &Suite| (s.error.is_some(), s.median_wall_seconds.is_none());
+    let change = |s: &Suite| {
+        s.trend
+            .as_ref()
+            .and_then(|t| t.wall_change_pct)
+            .unwrap_or(f64::NEG_INFINITY)
+    };
     suites.sort_by(|a, b| {
         rank(a).cmp(&rank(b)).then_with(|| {
-            b.median_wall_seconds
-                .unwrap_or(0.0)
-                .total_cmp(&a.median_wall_seconds.unwrap_or(0.0))
-                .then_with(|| a.name.cmp(&b.name))
+            let by = if regress {
+                change(b).total_cmp(&change(a))
+            } else {
+                std::cmp::Ordering::Equal
+            };
+            by.then_with(|| {
+                b.median_wall_seconds
+                    .unwrap_or(0.0)
+                    .total_cmp(&a.median_wall_seconds.unwrap_or(0.0))
+            })
+            .then_with(|| a.name.cmp(&b.name))
         })
     });
     flaky.sort_by(|a, b| {
@@ -257,6 +340,7 @@ pub(crate) fn gather(
         suites,
         flaky,
         fixtures,
+        regress,
     }
 }
 
@@ -273,23 +357,66 @@ fn status(s: &Suite, now: u64) -> String {
     } else {
         "wall"
     };
-    format!(
+    let mut line = format!(
         "{} runs, last {}, {what} {}, {} flaky",
         s.runs,
         crate::explain::ago(s.last_run_epoch.unwrap_or(0), now),
         crate::cost::secs(med),
         s.flaky_tests
-    )
+    );
+    if let Some(t) = &s.trend {
+        line.push_str(&format!("; newest {}", trend_text(t)));
+    }
+    line
+}
+
+/// `wall 4m12s ▲18%, efficiency 61% ▼9pt, long pole 40.0s ▲2%`.
+pub(crate) fn trend_text(t: &Trend) -> String {
+    let arrow = |d: f64, unit: &str| {
+        if d.abs() < 0.5 {
+            format!(" ={unit}")
+        } else {
+            format!(" {}{:.0}{unit}", if d > 0.0 { '▲' } else { '▼' }, d.abs())
+        }
+    };
+    let ch = |d: Option<f64>, unit: &str| d.map_or(String::new(), |d| arrow(d, unit));
+    let mut out = format!(
+        "wall {}{}",
+        crate::cost::secs(t.wall_seconds),
+        ch(t.wall_change_pct, "%")
+    );
+    if let Some(e) = t.efficiency_pct {
+        out.push_str(&format!(
+            ", efficiency {e:.0}%{}",
+            ch(t.efficiency_change_pt, "pt")
+        ));
+    }
+    out.push_str(&format!(
+        ", long pole {}{}",
+        crate::cost::secs(t.long_pole_seconds),
+        ch(t.long_pole_change_pct, "%")
+    ));
+    out
 }
 
 pub(crate) fn render(r: &FleetReport, now: u64) -> Vec<String> {
     let mut out = vec![format!(
-        "{} suite(s), slowest median wall first:",
-        r.suites.len()
+        "{} suite(s), {}:",
+        r.suites.len(),
+        if r.regress {
+            "largest wall rise first"
+        } else {
+            "slowest median wall first"
+        }
     )];
     let w = r.suites.iter().map(|s| s.name.len()).max().unwrap_or(0);
     for s in &r.suites {
         out.push(format!("  {:<w$}  {}", s.name, status(s, now)));
+    }
+    if r.suites.iter().any(|s| s.trend.is_some()) {
+        out.push(format!(
+            "  (newest: the newest run against the median of the {WINDOW} before it)"
+        ));
     }
     if r.suites.iter().any(|s| s.wall_is_test_time) {
         out.push(
@@ -341,11 +468,19 @@ fn render_html(r: &FleetReport, now: u64) -> String {
          <p class=\"meta\">{} suite(s)</p>\n</header>\n",
         r.suites.len()
     );
-    html.push_str(
-        "<section>\n<h2>Suites</h2>\n<p class=\"muted\">Slowest median wall first. \
+    let _ = write!(
+        html,
+        "<section>\n<h2>Suites</h2>\n<p class=\"muted\">{}. <em>Newest run</em>: the newest \
+         run against the median of the {WINDOW} before it. \
          <em>test time</em>: summed test call seconds, for runs recorded before rstest 0.16.</p>\n\
          <table><thead><tr><th>suite</th><th class=\"num\">runs</th><th>last run</th>\
-         <th class=\"num\">median</th><th class=\"num\">flaky</th><th>remote</th></tr></thead><tbody>\n",
+         <th class=\"num\">median</th><th class=\"num\">flaky</th><th>newest run</th>\
+         <th>remote</th></tr></thead><tbody>\n",
+        if r.regress {
+            "Largest wall rise first"
+        } else {
+            "Slowest median wall first"
+        }
     );
     for s in &r.suites {
         let (last, med) = match (&s.error, s.median_wall_seconds) {
@@ -364,13 +499,15 @@ fn render_html(r: &FleetReport, now: u64) -> String {
                 ),
             ),
         };
-        let _ = write!(
+        let _ =
+            write!(
             html,
             "<tr><td>{}</td><td class=\"num\">{}</td><td>{last}</td><td class=\"num\">{med}</td>\
-             <td class=\"num\">{}</td><td class=\"nid\">{}</td></tr>\n",
+             <td class=\"num\">{}</td><td>{}</td><td class=\"nid\">{}</td></tr>\n",
             esc(&s.name),
             s.runs,
             s.flaky_tests,
+            s.trend.as_ref().map_or(String::new(), |t| esc(&trend_text(t))),
             esc(&s.remote),
         );
     }
@@ -428,20 +565,297 @@ fn render_html(r: &FleetReport, now: u64) -> String {
     html
 }
 
-/// `rstest report --fleet SPEC... [--json] [--out FILE]`. Exits 1 only when
-/// no remote could be read.
-pub fn run_fleet(sink: &mut Sink, raw: &[String], json: bool, out: Option<&Path>) -> Result<i32> {
-    let specs = parse_specs(raw)?;
-    let loaded = specs
-        .into_iter()
-        .map(|s| {
-            let h = load(&s.remote, sink).map_err(|e| format!("{e:#}"));
-            (s, h)
-        })
-        .collect();
+/// Artifact name prefix of a shared-cache segment upload; the scope sits
+/// between it and `--` (`rstest-seg-py3.13--<run>-<attempt>-<shard>`).
+const SEG_PREFIX: &str = "rstest-seg-";
+/// Newest runs per suite a `gh:` source downloads.
+const GH_RUNS: usize = 20;
+
+/// Group `repo`'s segment artifacts (newest first) by scope, keeping those
+/// from trusted runs (`push`, default branch) among each scope's newest `n`
+/// runs. Names without `--` carry no scope and are skipped. Scopes sorted.
+pub(crate) fn by_scope(
+    arts: Vec<crate::remote::gh::Artifact>,
+    trusted: &std::collections::HashSet<String>,
+    n: usize,
+) -> Vec<(String, Vec<crate::remote::gh::Artifact>)> {
+    let mut scopes: std::collections::BTreeMap<String, (Vec<String>, Vec<_>)> =
+        std::collections::BTreeMap::new();
+    for a in arts.into_iter().filter(|a| trusted.contains(&a.run)) {
+        let Some((scope, _)) = a
+            .name
+            .strip_prefix(SEG_PREFIX)
+            .and_then(|r| r.split_once("--"))
+        else {
+            continue;
+        };
+        let (runs, keep) = scopes.entry(scope.to_string()).or_default();
+        if !runs.contains(&a.run) {
+            runs.push(a.run.clone());
+        }
+        if runs.len() <= n {
+            keep.push(a);
+        }
+    }
+    scopes.into_iter().map(|(s, (_, keep))| (s, keep)).collect()
+}
+
+type Loaded = Vec<(Spec, Result<History, String>)>;
+
+/// Expand `gh:OWNER` or `gh:OWNER/REPO` into one suite per repo and
+/// artifact scope, named `repo/scope`, each pulled from its newest
+/// [`GH_RUNS`] runs' segment artifacts, downloaded under `root`. A repo
+/// that can't be read is an unreachable row. Also returns the count of
+/// repos with no segment artifacts.
+pub(crate) fn load_gh(
+    runner: &dyn crate::remote::gh::CommandRunner,
+    target: &str,
+    root: &Path,
+    sink: &mut Sink,
+) -> (Loaded, usize) {
+    use crate::remote::gh;
+    let unreachable = |name: &str, e: anyhow::Error| {
+        (
+            Spec {
+                name: name.into(),
+                remote: format!("gh:{target}"),
+            },
+            Err(format!("{e:#}")),
+        )
+    };
+    let repos = if target.contains('/') {
+        gh::default_branch(runner, target).map(|b| vec![(target.to_string(), b)])
+    } else {
+        gh::list_repos(runner, target)
+    };
+    let repos = match repos {
+        Ok(r) => r,
+        Err(e) => return (vec![unreachable(target, e)], 0),
+    };
+    let mut out = Vec::new();
+    let mut bare = 0;
+    for (repo, branch) in &repos {
+        let short = repo.rsplit('/').next().unwrap_or(repo);
+        let found = gh::repo_artifacts(runner, repo, SEG_PREFIX).and_then(|arts| {
+            if arts.is_empty() {
+                return Ok(Vec::new());
+            }
+            Ok(by_scope(
+                arts,
+                &gh::push_runs(runner, repo, branch)?,
+                GH_RUNS,
+            ))
+        });
+        let scopes = match found {
+            Ok(v) if v.is_empty() => {
+                bare += 1;
+                continue;
+            }
+            Ok(v) => v,
+            Err(e) => {
+                out.push(unreachable(short, e));
+                continue;
+            }
+        };
+        for (scope, arts) in scopes {
+            let dir = root.join(out.len().to_string());
+            let h = pull_artifacts(runner, repo, &arts, &dir, sink).map_err(|e| format!("{e:#}"));
+            out.push((
+                Spec {
+                    name: format!("{short}/{scope}"),
+                    remote: format!("gh:{repo}"),
+                },
+                h,
+            ));
+        }
+    }
+    (out, bare)
+}
+
+/// Download `arts` into `dir/segments/` (the dir-remote layout) and pull.
+fn pull_artifacts(
+    runner: &dyn crate::remote::gh::CommandRunner,
+    repo: &str,
+    arts: &[crate::remote::gh::Artifact],
+    dir: &Path,
+    sink: &mut Sink,
+) -> Result<History> {
+    use crate::remote::gh;
+    let segs = dir.join("segments");
+    std::fs::create_dir_all(&segs)?;
+    // ponytail: sequential downloads; parallel if large orgs get slow.
+    for (k, a) in arts.iter().enumerate() {
+        let run = gh::Run {
+            repo: Some(repo.into()),
+            id: a.run.clone(),
+        };
+        let dl = dir.join("dl").join(k.to_string());
+        gh::download_artifact(runner, &run, &a.name, &dl)?;
+        for f in std::fs::read_dir(&dl)?.flatten() {
+            let name = f.file_name();
+            if name.to_string_lossy().starts_with("seg-") {
+                std::fs::rename(f.path(), segs.join(name))?;
+            }
+        }
+    }
+    let t = crate::remote::DirTransport::new(dir);
+    Ok(crate::remote::pull(&t, sink)?.history)
+}
+
+/// `(owner, repo)` of a github.com remote URL: `git@github.com:o/r.git`,
+/// `https://github.com/o/r`, `ssh://git@github.com/o/r.git`.
+pub(crate) fn parse_origin(url: &str) -> Option<(String, String)> {
+    let url = url.trim();
+    let path = [
+        "git@github.com:",
+        "https://github.com/",
+        "http://github.com/",
+        "ssh://git@github.com/",
+    ]
+    .iter()
+    .find_map(|p| url.strip_prefix(p))?;
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    match path.split('/').collect::<Vec<_>>().as_slice() {
+        [o, r] if !o.is_empty() && !r.is_empty() => Some((o.to_string(), r.to_string())),
+        _ => None,
+    }
+}
+
+/// The GitHub `(owner, OWNER/REPO)` this job or checkout belongs to:
+/// `GITHUB_REPOSITORY_OWNER` / `GITHUB_REPOSITORY` in Actions, else the
+/// `origin` remote (github.com only).
+pub(crate) fn github_home(
+    env: &dyn Fn(&str) -> Option<String>,
+    origin: &dyn Fn() -> Option<String>,
+) -> Option<(String, Option<String>)> {
+    if let Some(owner) = env("GITHUB_REPOSITORY_OWNER").filter(|o| !o.is_empty()) {
+        return Some((owner, env("GITHUB_REPOSITORY").filter(|r| r.contains('/'))));
+    }
+    let (o, r) = parse_origin(&origin()?)?;
+    Some((o.clone(), Some(format!("{o}/{r}"))))
+}
+
+fn real_home() -> Option<(String, Option<String>)> {
+    github_home(&|k| std::env::var(k).ok(), &|| {
+        let out = std::process::Command::new("git")
+            .args(["remote", "get-url", "origin"])
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    })
+}
+
+/// A scratch dir for downloaded artifacts, removed on drop. Created
+/// atomically under an unpredictable name, owner-only on Unix: a path
+/// another local user pre-created (or symlinked) is an error, never reused,
+/// so nobody can plant segments in it.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new() -> Result<Self> {
+        use std::hash::{BuildHasher, Hasher};
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u128(crate::time::now_epoch_nanos());
+        let path = std::env::temp_dir().join(format!(
+            "rstest-gh-{}-{:016x}",
+            std::process::id(),
+            h.finish()
+        ));
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        b.create(&path)
+            .with_context(|| format!("creating scratch dir {}", path.display()))?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Load every SPEC: `gh:` ones expand into a suite per repo and scope.
+fn load_all(
+    runner: &dyn crate::remote::gh::CommandRunner,
+    specs: Vec<Spec>,
+    root: &Path,
+    sink: &mut Sink,
+) -> Result<Loaded> {
+    if specs.iter().any(|s| s.remote.starts_with("gh:")) && !runner.program_exists("gh") {
+        anyhow::bail!(
+            "--fleet gh:... needs the `gh` CLI on PATH, logged in (`gh auth login`, or \
+             GH_TOKEN set; an org's private repos need an App token or PAT with actions:read)"
+        );
+    }
+    let mut loaded = Vec::new();
+    let mut bare = 0;
+    for (i, s) in specs.into_iter().enumerate() {
+        match s.remote.strip_prefix("gh:") {
+            Some(target) => {
+                let (l, b) = load_gh(runner, target, &root.join(i.to_string()), sink);
+                loaded.extend(l);
+                bare += b;
+            }
+            None => {
+                let h = load(&s.remote, sink).map_err(|e| format!("{e:#}"));
+                loaded.push((s, h));
+            }
+        }
+    }
+    if bare > 0 {
+        sink.warn(&format!(
+            "rstest: report: {bare} repo(s) without {SEG_PREFIX}* artifacts from default-branch push runs"
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for (s, _) in &loaded {
+        if !seen.insert(s.name.clone()) {
+            anyhow::bail!(
+                "--fleet: two suites are named `{}`; name each one: `--fleet NAME=REMOTE`",
+                s.name
+            );
+        }
+    }
+    Ok(loaded)
+}
+
+/// `rstest report --fleet [SPEC...] [--sort regress] [--json] [--out FILE]`.
+/// No SPEC: the GitHub owner of this job or checkout (`gh:OWNER`). Exits 1
+/// only when no remote could be read.
+pub fn run_fleet(
+    sink: &mut Sink,
+    raw: &[String],
+    regress: bool,
+    json: bool,
+    out: Option<&Path>,
+) -> Result<i32> {
+    let raw = if raw.is_empty() {
+        let Some((owner, _)) = real_home() else {
+            anyhow::bail!(
+                "--fleet with no SPEC reads this checkout's GitHub owner, and found none \
+                 (no GITHUB_REPOSITORY_OWNER, no github.com origin): pass SPECs, e.g. \
+                 `--fleet gh:ORG` or `--fleet s3://bucket/prefix`"
+            );
+        };
+        sink.warn(&format!("rstest: report: fleet source gh:{owner}"));
+        vec![format!("gh:{owner}")]
+    } else {
+        raw.to_vec()
+    };
+    let specs = parse_specs(&raw)?;
+    let scratch = Scratch::new()?;
+    let loaded = load_all(&crate::remote::gh::RealRunner, specs, &scratch.0, sink)?;
+    drop(scratch);
     let cwd = std::env::current_dir()?;
     let auto = crate::config::auto_quarantine_at(&cwd, &mut std::io::sink());
-    let report = gather(loaded, auto, history::cap());
+    let report = gather(loaded, auto, history::cap(), regress);
     let now = crate::time::now_epoch_secs();
     if json {
         let mut bytes = serde_json::to_vec_pretty(&report)?;
@@ -458,6 +872,56 @@ pub fn run_fleet(sink: &mut Sink, raw: &[String], json: bool, out: Option<&Path>
         }
     }
     Ok(i32::from(report.suites.iter().all(|s| s.error.is_some())))
+}
+
+/// Plain `rstest report` with no local history: this repo's newest-run
+/// scope from its segment artifacts (`gh:OWNER/REPO`), or `None` when there
+/// is no GitHub home, no `gh`, or nothing to read (the caller keeps its
+/// "no history yet" message).
+pub(crate) fn repo_history(sink: &mut Sink) -> Option<History> {
+    let (_, repo) = real_home()?;
+    let repo = repo?;
+    let runner = crate::remote::gh::RealRunner;
+    use crate::remote::gh::CommandRunner as _;
+    if !runner.program_exists("gh") {
+        return None;
+    }
+    let scratch = Scratch::new().ok()?;
+    let (loaded, _) = load_gh(&runner, &repo, &scratch.0, sink);
+    let (picked, others) = pick_newest(loaded, sink)?;
+    let also = if others.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " (also: {}; `rstest report --fleet gh:{repo}` shows all)",
+            others.join(", ")
+        )
+    };
+    sink.warn(&format!(
+        "rstest: report: no local history; reading gh:{repo} suite {}{also}",
+        picked.0
+    ));
+    Some(picked.1)
+}
+
+/// The readable suite with the newest run, and the other suites' names.
+/// Unreachable rows are warned.
+pub(crate) fn pick_newest(
+    loaded: Loaded,
+    sink: &mut Sink,
+) -> Option<((String, History), Vec<String>)> {
+    let mut ok: Vec<(String, History)> = Vec::new();
+    for (s, h) in loaded {
+        match h {
+            Ok(h) if !h.runs.is_empty() => ok.push((s.name, h)),
+            Ok(_) => {}
+            Err(e) => sink.warn(&format!("rstest: report: {}: unreachable: {e}", s.name)),
+        }
+    }
+    let newest = |h: &History| h.runs.iter().map(|r| r.epoch).max().unwrap_or(0);
+    let i = (0..ok.len()).max_by_key(|&i| newest(&ok[i].1))?;
+    let picked = ok.swap_remove(i);
+    Some((picked, ok.into_iter().map(|(n, _)| n).collect()))
 }
 
 #[cfg(test)]

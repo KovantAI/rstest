@@ -969,6 +969,11 @@ trend across the recorded runs:
 
 - tiles: tests tracked, flaky tests, tests the next run
   [auto-quarantines](cli.md#-auto-quarantinen), and the last green run;
+- **Wall time**, **Parallel efficiency** and **Long pole per run**, the
+  [doctor's](../guides/doctor.md) run metrics over time: efficiency is busy
+  time over workers x wall (one-worker runs left out; the tooltip adds the
+  worker imbalance), the long pole the slowest single test (setup and call).
+  Runs recorded before rstest 0.16 show as gaps, counted under the chart;
 - **Failing and flaky tests per run** and **Test call time per run**, one
   column per run, oldest first, with a tooltip on hover or keyboard focus;
 - the flaky ranking (the same as [`rstest flaky`](#flaky), top 20);
@@ -991,8 +996,12 @@ It writes to `.rstest_cache/report.html` unless `--out PATH` says otherwise,
 and opens from disk: no server, no external assets, readable with
 JavaScript off (dates then read "3h ago"). It reads only
 `.rstest_cache/history.msgpack` (plus `green_env.json` for the last green
-run), needs no interpreter, and exits `0`; with no history yet it says so and
-writes nothing. On CI, run it after `--cache-pull` (or on a restored
+run), needs no interpreter, and exits `0`. With no local history, in a checkout
+of a github.com repo (or a GitHub Actions job) and with `gh` on `PATH`, it
+reads the repo's `rstest-seg-*` artifacts instead, as
+[`--fleet gh:OWNER/REPO`](#many-suites-at-once-fleet) does, and names on
+stderr which suite it drew (the one with the newest run); otherwise it says
+there is no history yet and writes nothing. On CI, run it after `--cache-pull` (or on a restored
 `.rstest_cache`) and upload the file as an artifact to see every shard's and
 runner's runs. Each test keeps only its newest `RSTEST_HISTORY_RUNS` runs, so
 runs older than a test's oldest kept entry would undercount; the page leaves
@@ -1093,16 +1102,19 @@ predating cost data. CPU time is only measured under
 report, for a platform team that wants to know which suite to fix first.
 Each SPEC is `[name=]REMOTE`: any [`--cache-remote`](cli.md#-cache-remote-urldir-cache-pull-cache-push)
 value (a directory, `file://`, `s3://`, `gs://`, `http(s)://`) or a local
-`.rstest_cache` directory. The name defaults to the remote's last path
-segment; two suites with the same name are refused, so name them
+`.rstest_cache` directory, or `gh:OWNER` / `gh:OWNER/REPO` (see
+[A GitHub org as the source](#a-github-org-as-the-source)). The name
+defaults to the remote's last path segment; two suites with the same name
+are refused, so name them
 (`--fleet core=s3://a/rstest/py3.13 cli=s3://b/rstest/py3.13`).
 
 ```console
 $ rstest report --fleet s3://ci-cache/rstest/libs-core s3://ci-cache/rstest/libs-cli old=./old-cache
 3 suite(s), slowest median wall first:
-  libs-core  20 runs, last 3h ago, wall 4m12s, 3 flaky
-  libs-cli   12 runs, last 1d ago, wall 52.0s, 0 flaky
+  libs-core  20 runs, last 3h ago, wall 4m12s, 3 flaky; newest wall 4m58s ▲18%, efficiency 61% ▼9pt, long pole 2m01s ▲2%
+  libs-cli   12 runs, last 1d ago, wall 52.0s, 0 flaky; newest wall 51.0s ▼2%, efficiency 83% =pt, long pole 4.1s =%
   old        unreachable: no such directory
+  (newest: the newest run against the median of the 10 before it)
 
 Flakiest tests across the fleet:
     4 flips  worse    libs-core: tests/test_db.py::test_pool_reuse
@@ -1119,6 +1131,10 @@ Fixture hotspots (median seconds per run, setup and teardown):
   it, and flaky test count. A suite whose runs all predate rstest 0.16 has
   no wall; it shows `test time`, the median of summed test call seconds per
   run, instead.
+- `newest`: the newest run's wall, parallel efficiency (multi-worker runs)
+  and long pole, each against the median of the 10 runs before it (`▲` up,
+  `▼` down, `=` within half a unit). `--sort regress` orders the suites by
+  that wall change, largest rise first, instead of by median wall.
 - Flakiest tests: the top 20 across every suite by flips, each prefixed with
   its suite, ranked as in [`flaky`](#flaky).
 - Fixture hotspots: each suite's 5 costliest fixtures per run, as in the
@@ -1132,10 +1148,38 @@ rstest) gets one `unreachable` row and the rest still report; the command
 exits `1` only when no remote could be read. `--json` writes the same data
 (`{meta, suites, flaky, fixtures}`) to stdout; field reference:
 [Fleet JSON](output-schemas.md#fleet). `--out FILE` writes it as a
-self-contained HTML page instead. The GitHub artifact backend has no remote
-to list: download each suite's artifacts into a directory and pass those.
-See [Fleet view](../guides/ci-shared-cache.md#fleet-view) for one prefix per
+self-contained HTML page instead. See
+[Fleet view](../guides/ci-shared-cache.md#fleet-view) for one prefix per
 suite.
+
+##### A GitHub org as the source
+
+`gh:OWNER` reads every unarchived repo of a GitHub org (or user);
+`gh:OWNER/REPO` reads one repo. Plain `--fleet`, with no SPEC, means
+`gh:OWNER` for this job's owner (`GITHUB_REPOSITORY_OWNER`) or, outside
+Actions, the owner of the checkout's github.com `origin`; it names the
+source on stderr.
+
+```console
+$ rstest report --fleet gh:acme --sort regress
+rstest: report: 12 repo(s) without rstest-seg-* artifacts from default-branch push runs
+```
+
+Each repo's `rstest-seg-<scope>--*` artifacts (what the bundled action
+uploads with `cache-backend: artifact`, or the
+[artifact recipe](../guides/ci-shared-cache.md#github-native-no-external-cloud-no-secrets))
+become one suite per scope, named `repo/scope`, pulled from the newest 20
+runs that uploaded them. Only artifacts of `push` runs on the repo's
+default branch are read, so a pull request's or a fork's never are.
+Artifacts expire (90 days by default), which caps how far back the history
+reaches.
+
+rstest drives the [`gh` CLI](https://cli.github.com/), which owns auth
+and pagination: without `gh` on `PATH` the command exits `2` naming
+`gh auth login`. The token needs `actions:read` on each repo; `GITHUB_TOKEN`
+covers only its own repo, so an org's private repos need a GitHub App token
+or a PAT (`GH_TOKEN`). A repo the token can't read gets an `unreachable`
+row and the rest still report.
 
 ### `since-green`
 

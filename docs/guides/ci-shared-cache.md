@@ -455,9 +455,15 @@ It prints the suites by median wall, the flakiest tests across all of them
 (each prefixed with its suite) and each suite's costliest fixtures; `--json`
 and `--out report.html` give the same data as JSON or a page. The
 credential needs only list and read. A remote that can't be read gets an
-`unreachable` row and the rest still report. With the GitHub artifact
-backend, download each suite's segment artifacts into its own directory
-first and pass the directories. See
+`unreachable` row and the rest still report. Each suite also shows its
+newest run against the median of the 10 before it (wall, parallel
+efficiency, long pole); `--sort regress` puts the largest wall rise first.
+
+With the GitHub artifact backend, name the org instead of remotes:
+`rstest report --fleet gh:acme` reads every repo's `rstest-seg-*`
+artifacts from default-branch push runs, one suite per repo and scope,
+through the `gh` CLI. Plain `rstest report --fleet` uses this job's or
+checkout's GitHub owner. See
 [`report --fleet`](../reference/cli-commands.md#many-suites-at-once-fleet).
 
 ## Permissions

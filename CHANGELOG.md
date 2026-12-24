@@ -30,6 +30,21 @@ between 0.x releases and are listed here.
   and the rest still report. See
   [many suites at once](docs/reference/cli-commands.md#many-suites-at-once-fleet).
 
+- **`rstest report` charts run metrics over time.** The dashboard now draws
+  wall time, parallel efficiency (with worker imbalance) and the long pole
+  per run, so a slow drop in efficiency or a growing slowest test shows up
+  without passing `--doctor` on every run. Derived from what every run
+  since 0.16 already records; older runs show as gaps. With no local
+  history in a GitHub checkout, it reads the repo's `rstest-seg-*`
+  artifacts through `gh`. See [`report`](docs/reference/cli-commands.md#report).
+- **`rstest report --fleet gh:ORG` reads a whole GitHub org.** Each repo's
+  `rstest-seg-*` artifacts from default-branch push runs become one suite
+  per scope, through the `gh` CLI; `--fleet` with no SPEC uses this job's
+  or checkout's owner. Each suite now shows its newest run's wall,
+  efficiency and long pole against the median of the 10 runs before it,
+  and `--sort regress` ranks suites by wall rise. See
+  [a GitHub org as the source](docs/reference/cli-commands.md#a-github-org-as-the-source).
+
 ### Behavior changes
 
 - **Every JSON cache file carries a schema version.** `flakes.json`,

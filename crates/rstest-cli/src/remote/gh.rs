@@ -8,6 +8,8 @@ use std::path::Path;
 
 use anyhow::{bail, Result};
 
+#[cfg(test)]
+pub(crate) use super::cli::CliOutput;
 pub(crate) use super::cli::{CommandRunner, RealRunner};
 
 /// One workflow run: its id and, when given as a URL, the `OWNER/REPO` it
@@ -113,6 +115,134 @@ pub(crate) fn download_artifact(
         );
     }
     Ok(())
+}
+
+/// Run `gh api ARGS...` and return stdout's non-empty lines.
+fn api_lines(runner: &dyn CommandRunner, args: &[&str], what: &str) -> Result<Vec<String>> {
+    need_gh(runner)?;
+    let mut all = vec!["api".to_string()];
+    all.extend(args.iter().map(|a| a.to_string()));
+    let out = runner.run("gh", &all, None)?;
+    if !out.success {
+        bail!("{what}: {}", out.stderr.trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect())
+}
+
+/// `(OWNER/REPO, default branch)` of every unarchived repo of `owner`, an
+/// org or, failing that, a user.
+pub(crate) fn list_repos(runner: &dyn CommandRunner, owner: &str) -> Result<Vec<(String, String)>> {
+    const JQ: &str = r#".[] | select(.archived | not) | "\(.full_name)\t\(.default_branch)""#;
+    let what = format!("listing the repos of {owner}");
+    let lines = api_lines(
+        runner,
+        &[
+            "--paginate",
+            &format!("orgs/{owner}/repos?per_page=100"),
+            "--jq",
+            JQ,
+        ],
+        &what,
+    )
+    .or_else(|_| {
+        api_lines(
+            runner,
+            &[
+                "--paginate",
+                &format!("users/{owner}/repos?per_page=100"),
+                "--jq",
+                JQ,
+            ],
+            &what,
+        )
+    })?;
+    Ok(lines
+        .iter()
+        .filter_map(|l| l.split_once('\t'))
+        .map(|(r, b)| (r.to_string(), b.to_string()))
+        .collect())
+}
+
+/// `repo`'s default branch.
+pub(crate) fn default_branch(runner: &dyn CommandRunner, repo: &str) -> Result<String> {
+    api_lines(
+        runner,
+        &[&format!("repos/{repo}"), "--jq", ".default_branch"],
+        &format!("reading {repo}"),
+    )?
+    .into_iter()
+    .next()
+    .ok_or_else(|| anyhow::anyhow!("reading {repo}: no default branch"))
+}
+
+/// Ids of `repo`'s newest 100 `push` runs on `branch`: the trust filter, so a
+/// pull request's (or a fork's) artifacts are never read.
+pub(crate) fn push_runs(
+    runner: &dyn CommandRunner,
+    repo: &str,
+    branch: &str,
+) -> Result<std::collections::HashSet<String>> {
+    Ok(api_lines(
+        runner,
+        &[
+            "-X",
+            "GET",
+            &format!("repos/{repo}/actions/runs"),
+            "-f",
+            "event=push",
+            "-f",
+            &format!("branch={branch}"),
+            "-f",
+            "per_page=100",
+            "--jq",
+            ".workflow_runs[].id",
+        ],
+        &format!("listing the runs of {repo}"),
+    )?
+    .into_iter()
+    .collect())
+}
+
+/// One unexpired artifact of a repo, named `prefix*`.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Artifact {
+    pub name: String,
+    pub run: String,
+}
+
+/// `repo`'s unexpired artifacts named `prefix*`, newest first.
+/// ponytail: pages through every artifact of the repo; filter by run if a
+/// busy repo makes it slow.
+pub(crate) fn repo_artifacts(
+    runner: &dyn CommandRunner,
+    repo: &str,
+    prefix: &str,
+) -> Result<Vec<Artifact>> {
+    let jq = format!(
+        r#".artifacts[] | select(.expired | not) | select(.name | startswith("{prefix}")) | "\(.name)\t\(.workflow_run.id)""#
+    );
+    Ok(api_lines(
+        runner,
+        &[
+            "--paginate",
+            &format!("repos/{repo}/actions/artifacts?per_page=100"),
+            "--jq",
+            &jq,
+        ],
+        &format!("listing the artifacts of {repo}"),
+    )?
+    .iter()
+    .filter_map(|l| l.split_once('\t'))
+    .map(|(n, r)| Artifact {
+        name: n.into(),
+        run: r.into(),
+    })
+    .collect())
 }
 
 fn need_gh(runner: &dyn CommandRunner) -> Result<()> {

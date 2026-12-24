@@ -1148,10 +1148,22 @@ fn report_fleet_takes_many_specs_and_out() {
     let cli = Cli::parse_from(&own);
     assert!(matches!(
         cli.command,
-        Some(Command::Report { ref fleet, json: true, out: Some(_), .. }) if fleet == &v(&["a=./x", "s3://b/core"])
+        Some(Command::Report { fleet: Some(ref fleet), json: true, out: Some(_), .. }) if fleet == &v(&["a=./x", "s3://b/core"])
+    ));
+    // Bare `--fleet`: the GitHub owner default, distinct from no `--fleet`.
+    let bare = Cli::parse_from(["rstest", "report", "--fleet", "--sort", "regress"]);
+    assert!(matches!(
+        bare.command,
+        Some(Command::Report { fleet: Some(ref f), sort: Some(ref s), .. }) if f.is_empty() && s == "regress"
+    ));
+    let plain = Cli::parse_from(["rstest", "report"]);
+    assert!(matches!(
+        plain.command,
+        Some(Command::Report { fleet: None, .. })
     ));
     for bad in [
-        &["rstest", "report", "--fleet"][..],
+        &["rstest", "report", "--sort", "regress"][..],
+        &["rstest", "report", "--fleet", "--sort", "fastest"],
         &["rstest", "report", "--fleet", "a", "--cost"],
         &["rstest", "report", "--fleet", "a", "--timeline"],
         &["rstest", "report", "--cost", "--out", "r.html"],

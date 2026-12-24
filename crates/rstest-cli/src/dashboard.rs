@@ -39,6 +39,56 @@ pub(crate) struct RunStat {
     flaky: usize,
     /// Summed call-phase seconds of the tests that recorded one.
     pub(crate) call_seconds: f64,
+    /// Doctor-style metrics; `None` for a run recorded before schema 4.
+    pub(crate) metrics: Option<RunMetrics>,
+}
+
+/// One run's doctor-style metrics, derived at read time from its
+/// [`RunCost`](crate::reporting::history::RunCost) and entries: nothing
+/// extra is recorded.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct RunMetrics {
+    /// Run wall seconds.
+    pub(crate) wall: f64,
+    /// Busy time over workers x wall, 0 to 1; `None` for a one-worker run
+    /// (as in the doctor).
+    pub(crate) efficiency: Option<f64>,
+    /// `(max - min) / max` of per-worker busy time, 0 to 1, idle workers
+    /// counted as 0 (the doctor's formula); `None` for a one-worker run.
+    pub(crate) imbalance: Option<f64>,
+    /// The longest single test (setup and call) among the run's entries.
+    /// ponytail: no teardown in `Entry`, so a slow-teardown test reads short.
+    pub(crate) long_pole: f64,
+}
+
+/// [`RunMetrics`] per run `seq`, for the runs that recorded a cost.
+pub(crate) fn run_metrics(h: &History) -> std::collections::HashMap<u64, RunMetrics> {
+    let mut pole: std::collections::HashMap<u64, f64> = std::collections::HashMap::new();
+    for e in h.tests.values().flatten() {
+        let p = pole.entry(e.run).or_default();
+        *p = p.max(f64::from(e.call.unwrap_or(0.0) + e.setup));
+    }
+    h.runs
+        .iter()
+        .filter_map(|r| {
+            let c = r.cost.as_ref()?;
+            let wall = f64::from(c.wall);
+            let busy: Vec<f64> = c.busy.iter().copied().map(f64::from).collect();
+            let max = busy.iter().copied().fold(0.0, f64::max);
+            let min = busy.iter().copied().fold(f64::INFINITY, f64::min);
+            let multi = c.workers > 1 && !busy.is_empty();
+            let room = wall * f64::from(c.workers);
+            Some((
+                r.seq,
+                RunMetrics {
+                    wall,
+                    efficiency: (multi && room > 0.0).then(|| busy.iter().sum::<f64>() / room),
+                    imbalance: multi.then(|| if max > 0.0 { (max - min) / max } else { 0.0 }),
+                    long_pole: pole.get(&r.seq).copied().unwrap_or(0.0),
+                },
+            ))
+        })
+        .collect()
 }
 
 /// The oldest run no test was trimmed past. A test with a full series (`cap`
@@ -58,6 +108,7 @@ fn complete_from(h: &History, cap: usize) -> u64 {
 /// older run's counts would be low, a drop that never happened.
 pub(crate) fn run_stats(h: &History, cap: usize) -> Vec<RunStat> {
     let from = complete_from(h, cap);
+    let metrics = run_metrics(h);
     let mut stats: Vec<RunStat> = h
         .runs
         .iter()
@@ -69,6 +120,7 @@ pub(crate) fn run_stats(h: &History, cap: usize) -> Vec<RunStat> {
             failed: 0,
             flaky: 0,
             call_seconds: 0.0,
+            metrics: metrics.get(&r.seq).copied(),
         })
         .collect();
     let index: std::collections::HashMap<u64, usize> =
@@ -219,6 +271,9 @@ fn fmt_tick(v: f64) -> String {
     let s = format!("{v:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
+
+/// A chart value and its tooltip lines.
+type Tipped = (f64, Vec<String>);
 
 /// One column: stacked `(value, class)` segments bottom-up, and the tooltip
 /// lines (first one is the heading).
@@ -413,6 +468,73 @@ fn render(
             epoch: r.epoch,
         })
         .collect();
+    let metric_cols = |f: &dyn Fn(&RunMetrics) -> Option<Tipped>| -> Vec<Column> {
+        runs.iter()
+            .map(|r| {
+                let got = r.metrics.as_ref().and_then(f);
+                let (v, mut tip) = got.unwrap_or((0.0, vec!["no run metrics".into()]));
+                tip.insert(0, short(&r.commit));
+                Column {
+                    segments: vec![(v, "s-time")],
+                    tip,
+                    epoch: r.epoch,
+                }
+            })
+            .collect()
+    };
+    let wall_cols =
+        metric_cols(&|m| Some((m.wall, vec![format!("{} wall", crate::cost::secs(m.wall))])));
+    let eff_cols = metric_cols(&|m| {
+        let e = m.efficiency?;
+        let mut tip = vec![format!("{:.0}% efficiency", 100.0 * e)];
+        tip.extend(m.imbalance.map(|i| format!("{:.0}% imbalance", 100.0 * i)));
+        Some((100.0 * e, tip))
+    });
+    let pole_cols = metric_cols(&|m| {
+        Some((
+            m.long_pole,
+            vec![format!("{:.2}s longest test", m.long_pole)],
+        ))
+    });
+    let before = runs.iter().filter(|r| r.metrics.is_none()).count();
+    if before < runs.len() {
+        let note = if before > 0 {
+            format!(
+                "<p class=\"muted\">{before} run{} predate run metrics (recorded before \
+                 rstest 0.16): gaps.</p>\n",
+                if before == 1 { "" } else { "s" }
+            )
+        } else {
+            String::new()
+        };
+        let _ = write!(
+            html,
+            "<section>\n<h2>Wall time per run</h2>\n{note}{}\n</section>\n\
+             <section>\n<h2>Parallel efficiency per run</h2>\n<p class=\"muted\">Busy time over \
+             workers x wall, as <code>--doctor</code> reports it; one-worker runs left out. \
+             The tooltip adds the worker imbalance.</p>\n{}\n</section>\n\
+             <section>\n<h2>Long pole per run</h2>\n<p class=\"muted\">The longest single test \
+             (setup and call): no <code>-n</code> makes the run shorter.</p>\n{}\n</section>\n",
+            columns_svg(
+                "Wall time per run in seconds, oldest first",
+                &wall_cols,
+                "s",
+                false
+            ),
+            columns_svg(
+                "Parallel efficiency per run in percent, oldest first",
+                &eff_cols,
+                "%",
+                false
+            ),
+            columns_svg(
+                "Longest test per run in seconds, oldest first",
+                &pole_cols,
+                "s",
+                false
+            ),
+        );
+    }
     let _ = write!(
         html,
         "<section>\n<h2>Failing and flaky tests per run</h2>\n\
@@ -574,20 +696,28 @@ fn render(
     html.push_str(
         "<section>\n<h2>Runs</h2>\n<table><thead><tr><th>when</th><th>commit</th>\
          <th class=\"num\">tests</th><th class=\"num\">failed</th>\
-         <th class=\"num\">flaky</th><th class=\"num\">call time</th></tr></thead><tbody>\n",
+         <th class=\"num\">flaky</th><th class=\"num\">call time</th>\
+         <th class=\"num\">wall</th><th class=\"num\">efficiency</th>\
+         <th class=\"num\">long pole</th></tr></thead><tbody>\n",
     );
     for r in runs.iter().rev() {
+        let m = r.metrics.as_ref();
         let _ = write!(
             html,
             "<tr><td>{}</td><td><code>{}</code></td>\
              <td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td>\
-             <td class=\"num\">{:.2}s</td></tr>\n",
+             <td class=\"num\">{:.2}s</td><td class=\"num\">{}</td><td class=\"num\">{}</td>\
+             <td class=\"num\">{}</td></tr>\n",
             when(r.epoch, now),
             esc(&short(&r.commit)),
             r.tests,
             r.failed,
             r.flaky,
             r.call_seconds,
+            m.map_or("-".into(), |m| crate::cost::secs(m.wall)),
+            m.and_then(|m| m.efficiency)
+                .map_or("-".into(), |e| format!("{:.0}%", 100.0 * e)),
+            m.map_or("-".into(), |m| format!("{:.2}s", m.long_pole)),
         );
     }
     html.push_str("</tbody></table>\n");
@@ -609,7 +739,10 @@ fn render(
 
 /// `rstest report [--out PATH]`.
 pub fn run_report(sink: &mut Sink, out: Option<&Path>) -> Result<i32> {
-    let h = crate::reporting::history::load();
+    let mut h = crate::reporting::history::load();
+    if h.runs.is_empty() {
+        h = crate::fleet::repo_history(sink).unwrap_or_default();
+    }
     if h.runs.is_empty() {
         sink.out_line(
             "rstest: report: no run history yet (.rstest_cache/history.msgpack is written by every run)",
