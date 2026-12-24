@@ -1,7 +1,7 @@
 {
  "sweep": {
   "environment": {
-   "date": "2026-12-21",
+   "date": "2026-12-24",
    "platform": "macOS-26.6.1-arm64-arm-64bit-Mach-O",
    "machine": "arm64",
    "cpu": "Apple M4 Max (10 performance + 4 efficiency cores)",
@@ -9,57 +9,57 @@
    "python": "3.13.13",
    "pytest": "9.2.0",
    "pytest_xdist": "3.8.0",
-   "rstest": "rstest 0.14.0",
-   "rstest_commit": "605f31cf",
-   "load_1m_at_start": 1.25
+   "rstest": "rstest 0.16.0",
+   "rstest_commit": "7896b971",
+   "load_1m_at_start": 3.03
   },
   "repeat": 5,
   "marker": null,
   "baseline": {
-   "median": 14.8,
-   "min": 14.63,
-   "max": 14.91,
+   "median": 15.18,
+   "min": 15.12,
+   "max": 15.3,
    "walls": [
-    14.635,
-    14.721,
-    14.799,
-    14.849,
-    14.909
+    15.25,
+    15.12,
+    15.165,
+    15.297,
+    15.18
    ]
   },
   "points": [
    {
     "workers": 1,
     "rstest": {
-     "median": 15.0,
-     "min": 14.83,
-     "max": 15.03,
+     "median": 15.22,
+     "min": 15.12,
+     "max": 15.29,
      "walls": [
-      14.83,
-      15.02,
-      14.962,
-      15.001,
-      15.027
+      15.119,
+      15.291,
+      15.185,
+      15.22,
+      15.249
      ],
-     "speedup": 0.99,
-     "efficiency": 0.99,
+     "speedup": 1.0,
+     "efficiency": 1.0,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
     },
     "xdist": {
-     "median": 15.13,
-     "min": 15.03,
-     "max": 15.39,
+     "median": 15.27,
+     "min": 15.14,
+     "max": 15.68,
      "walls": [
-      15.031,
-      15.392,
-      15.125,
-      15.126,
-      15.254
+      15.475,
+      15.683,
+      15.266,
+      15.253,
+      15.144
      ],
-     "speedup": 0.98,
-     "efficiency": 0.98,
+     "speedup": 0.99,
+     "efficiency": 0.99,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
@@ -68,35 +68,35 @@
    {
     "workers": 2,
     "rstest": {
-     "median": 7.79,
-     "min": 7.76,
-     "max": 7.82,
+     "median": 7.83,
+     "min": 7.82,
+     "max": 8.43,
      "walls": [
-      7.784,
-      7.764,
-      7.825,
-      7.805,
-      7.791
+      8.434,
+      7.82,
+      7.833,
+      7.867,
+      7.831
      ],
-     "speedup": 1.9,
-     "efficiency": 0.95,
+     "speedup": 1.94,
+     "efficiency": 0.97,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
     },
     "xdist": {
-     "median": 7.94,
-     "min": 7.91,
-     "max": 7.96,
+     "median": 7.98,
+     "min": 7.89,
+     "max": 8.0,
      "walls": [
-      7.938,
-      7.914,
-      7.938,
-      7.953,
-      7.96
+      7.972,
+      7.887,
+      7.997,
+      8.0,
+      7.979
      ],
-     "speedup": 1.86,
-     "efficiency": 0.93,
+     "speedup": 1.9,
+     "efficiency": 0.95,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
@@ -106,34 +106,34 @@
     "workers": 4,
     "rstest": {
      "median": 4.05,
-     "min": 4.04,
-     "max": 4.06,
+     "min": 4.03,
+     "max": 4.34,
      "walls": [
+      4.026,
       4.057,
-      4.051,
-      4.056,
-      4.041,
-      4.043
+      4.05,
+      4.036,
+      4.336
      ],
-     "speedup": 3.65,
-     "efficiency": 0.91,
+     "speedup": 3.75,
+     "efficiency": 0.94,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
     },
     "xdist": {
-     "median": 4.19,
-     "min": 4.18,
+     "median": 4.18,
+     "min": 4.16,
      "max": 4.2,
      "walls": [
-      4.185,
-      4.183,
-      4.196,
-      4.191,
-      4.196
+      4.188,
+      4.178,
+      4.163,
+      4.202,
+      4.18
      ],
-     "speedup": 3.53,
-     "efficiency": 0.88,
+     "speedup": 3.63,
+     "efficiency": 0.91,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
@@ -142,35 +142,35 @@
    {
     "workers": 8,
     "rstest": {
-     "median": 2.14,
-     "min": 2.13,
-     "max": 2.16,
+     "median": 2.19,
+     "min": 2.16,
+     "max": 2.19,
      "walls": [
-      2.135,
-      2.139,
-      2.144,
-      2.157,
-      2.156
+      2.156,
+      2.159,
+      2.189,
+      2.186,
+      2.187
      ],
-     "speedup": 6.92,
-     "efficiency": 0.86,
+     "speedup": 6.93,
+     "efficiency": 0.87,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
     },
     "xdist": {
-     "median": 2.37,
-     "min": 2.36,
-     "max": 2.4,
+     "median": 2.4,
+     "min": 2.39,
+     "max": 2.41,
      "walls": [
-      2.369,
-      2.398,
-      2.364,
-      2.383,
-      2.369
+      2.409,
+      2.401,
+      2.4,
+      2.403,
+      2.386
      ],
-     "speedup": 6.24,
-     "efficiency": 0.78,
+     "speedup": 6.33,
+     "efficiency": 0.79,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
@@ -179,35 +179,35 @@
    {
     "workers": 10,
     "rstest": {
-     "median": 1.94,
-     "min": 1.93,
-     "max": 1.94,
+     "median": 1.96,
+     "min": 1.95,
+     "max": 1.97,
      "walls": [
-      1.942,
-      1.942,
-      1.927,
-      1.942,
-      1.94
+      1.949,
+      1.967,
+      1.96,
+      1.96,
+      1.95
      ],
-     "speedup": 7.63,
-     "efficiency": 0.76,
+     "speedup": 7.74,
+     "efficiency": 0.77,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
     },
     "xdist": {
-     "median": 2.16,
-     "min": 2.16,
-     "max": 2.18,
+     "median": 2.18,
+     "min": 2.17,
+     "max": 2.2,
      "walls": [
-      2.179,
-      2.16,
-      2.171,
-      2.162,
-      2.165
+      2.196,
+      2.175,
+      2.18,
+      2.176,
+      2.167
      ],
-     "speedup": 6.85,
-     "efficiency": 0.69,
+     "speedup": 6.96,
+     "efficiency": 0.7,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
@@ -216,35 +216,35 @@
    {
     "workers": 14,
     "rstest": {
-     "median": 1.69,
-     "min": 1.67,
-     "max": 1.72,
+     "median": 1.73,
+     "min": 1.69,
+     "max": 1.75,
      "walls": [
-      1.717,
-      1.675,
-      1.698,
-      1.691,
-      1.678
+      1.734,
+      1.694,
+      1.748,
+      1.693,
+      1.744
      ],
-     "speedup": 8.76,
+     "speedup": 8.77,
      "efficiency": 0.63,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0
     },
     "xdist": {
-     "median": 1.98,
-     "min": 1.97,
-     "max": 1.99,
+     "median": 2.02,
+     "min": 2.01,
+     "max": 2.09,
      "walls": [
-      1.986,
-      1.984,
-      1.991,
-      1.979,
-      1.974
+      2.024,
+      2.086,
+      2.017,
+      2.034,
+      2.014
      ],
-     "speedup": 7.47,
-     "efficiency": 0.53,
+     "speedup": 7.51,
+     "efficiency": 0.54,
      "parity": 100.0,
      "tests": 64,
      "mismatch": 0

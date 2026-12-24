@@ -12,6 +12,7 @@ use super::lazy::{
 };
 use super::workers::{
     cap_workers_by_files, cap_workers_by_time, names_existing_path, parse_numprocesses,
+    size_by_cache, Timed,
 };
 use super::{
     attach_stream_json, check_require_baseline, custom_exit_status, dispatch_command, emit_rundone,
@@ -1358,6 +1359,29 @@ fn names_existing_path_counts_paths_and_nodeids_not_flags() {
         "nope.py::test_x",
         "missing_dir"
     ])));
+}
+
+#[test]
+fn foreign_cache_does_not_size_workers() {
+    // A rootdir walk that climbs out of the project (a monorepo root with no
+    // pytest config) lands on another repo's cache: 8 tiny tests, none in the
+    // selection. It must not shrink -n auto (langgraph ran every project -n1).
+    let cache: std::collections::HashMap<String, f64> = (0..8)
+        .map(|i| (format!("other/tests/test_x.py::t{i}"), 0.02))
+        .collect();
+    let none_timed = Timed {
+        tests: 0,
+        secs: 0.0,
+        cold: 168,
+    };
+    assert_eq!(size_by_cache(14, &none_timed, false, &cache), 14);
+    // A partly timed whole suite still trusts the cache it matched.
+    let partly = Timed {
+        tests: 8,
+        secs: 0.16,
+        cold: 3,
+    };
+    assert_eq!(size_by_cache(14, &partly, false, &cache), 1);
 }
 
 #[test]
