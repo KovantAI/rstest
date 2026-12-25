@@ -1,11 +1,11 @@
 {
  "environment": {
-  "date": "2026-12-23",
+  "date": "2026-12-25",
   "platform": "macOS-26.6.1-arm64-arm-64bit-Mach-O",
   "logical_cpus": 14,
-  "load_1m_at_start": 1.14,
+  "load_1m_at_start": 37.5,
   "rstest": "rstest 0.16.0",
-  "rstest_commit": "6e166c20",
+  "rstest_commit": "d839e9de",
   "suite_commits": {
    "aiohttp": "12ea5a580ac02f5062b927ac3fa278000d7abb04",
    "anyio": "b7ea84c275fde6420ea242844bc7fb0fee6132f7",
@@ -43,12 +43,12 @@
   },
   "repeat": 5,
   "warmup": 1,
-  "rstest_cache": "cold",
+  "rstest_cache": "warm",
   "xdist_dist": "load (xdist default)",
   "bench_python": "3.13.13",
   "suite_runtimes": {
-   "aiohttp": {
-    "python": "3.13.13",
+   "pretix": {
+    "python": "3.14.6",
     "python_implementation": "CPython",
     "pytest": "9.2.0",
     "pytest_xdist": "3.8.0",
@@ -58,42 +58,92 @@
  },
  "spectrum": [
   {
-   "suite": "aiohttp",
-   "pytest_wall": 194.0,
-   "pytest_band": "194.0 (192.9-194.1)",
-   "rstest_wall": 59.0,
-   "rstest_band": "59.0 (59.0-70.0)",
-   "speedup": 3.29,
+   "suite": "pretix",
+   "pytest_wall": 443.5,
+   "pytest_band": "443.5 (430.7-459.6)",
+   "pytest_walls": [
+    435.68,
+    446.33,
+    443.55,
+    459.64,
+    430.72
+   ],
+   "rstest_wall": 82.4,
+   "rstest_band": "82.4 (81.7-84.8)",
+   "speedup": 5.38,
+   "walls": [
+    82.03,
+    82.94,
+    82.37,
+    84.84,
+    81.66
+   ],
+   "outliers": 0,
+   "unsettled": false,
    "parity": 100.0,
    "parity_missing": 0,
    "parity_mismatch": 0,
    "parity_unexplained": 0,
    "baseline_collect_errors": 0,
-   "baseline_tests": 4469,
+   "baseline_tests": 6129,
    "candidate_collect_errors": 0
   }
  ],
  "sweeps": [
   {
-   "suite": "aiohttp",
-   "pytest_wall": 194.0,
-   "pytest_band": "194.0 (192.9-194.1)",
+   "suite": "pretix",
+   "pytest_wall": 443.5,
+   "pytest_band": "443.5 (430.7-459.6)",
+   "pytest_unsettled": false,
    "points": [
     {
      "workers": 8,
-     "rstest_wall": 60.0,
-     "rstest_band": "60.0 (60.0-71.0)",
-     "min": 60.01,
-     "max": 70.97,
-     "speedup": 3.23,
-     "efficiency": 0.4,
+     "rstest_wall": 99.0,
+     "rstest_band": "99.0 (95.0-104.0)",
+     "min": 95.01,
+     "max": 104.04,
+     "speedup": 4.48,
+     "efficiency": 0.56,
+     "walls": [
+      104.04,
+      99.01,
+      102.04,
+      98.52,
+      95.01
+     ],
+     "outliers": 0,
+     "unsettled": false,
      "parity": 100.0,
      "parity_missing": 0,
      "parity_mismatch": 0,
      "parity_unexplained": 0,
      "baseline_collect_errors": 0,
-     "baseline_tests": 4469,
-     "candidate_collect_errors": 0
+     "baseline_tests": 6129,
+     "candidate_collect_errors": 0,
+     "xdist": {
+      "wall": 110.3,
+      "band": "110.3 (94.1-111.5)",
+      "min": 94.11,
+      "max": 111.49,
+      "speedup": 4.02,
+      "efficiency": 0.5,
+      "walls": [
+       102.61,
+       94.11,
+       110.33,
+       110.44,
+       111.49
+      ],
+      "outliers": 0,
+      "unsettled": false,
+      "parity": 100.0,
+      "parity_missing": 0,
+      "parity_mismatch": 0,
+      "parity_unexplained": 0,
+      "baseline_collect_errors": 0,
+      "baseline_tests": 6129,
+      "candidate_collect_errors": 0
+     }
     }
    ]
   }

@@ -136,9 +136,20 @@ runs published in the docs are archived in `bench-results/`.
 
 Runs weekly (+ manual) on a standard GitHub runner via
 `.github/workflows/corpus-bench.yml`: a fresh measured datapoint on public
-hardware, never a projection. Soft gate: the sweep suite's best speedup must
-clear `--floor` (default 2x). Wall time is otherwise advisory; never gate
-ordinary CI on it.
+hardware, never a projection. Soft gate: the first sweep suite's best speedup
+must clear `--floor` (default 2x warm, 1.2x with `--cold`: a cold run
+dispatches in collection order, so aiohttp's one long file holds it near
+1.27x). Within `--floor-tolerance` under the floor (default 10%) the job warns
+instead of failing. Wall time is otherwise advisory; never gate ordinary CI on
+it.
+
+Slow outliers: a run slower than the median plus `max(3 x 1.4826 x MAD, 5%)`
+counts as one. On the gated points (the first sweep suite's pytest baseline
+and its rstest points) each one is dropped and re-measured once, at most
+`2 x --repeat` timed runs per point; if the runs are still noisy after that,
+the gate warns instead of failing. Other points only get a `⚠ n outlier`
+mark in the report. Every raw wall is kept in `bench.json` (`walls`,
+`pytest_walls`), with `outliers` and `unsettled` per point.
 
 ## Results (2026-06-13, M-series macOS, wheel 0.0.5)
 

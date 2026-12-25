@@ -329,7 +329,12 @@ Every table on this page is measured the same way:
    comparison's. Otherwise the row says parity.
 6. **Sleep detection.** The tooling compares each run's wall-clock and
    monotonic spans and re-runs any run the machine slept through.
-7. **Recorded:** see [Environment](#environment) for what the result files
+7. **Slow outliers.** A run slower than the median plus
+   `max(3 x 1.4826 x MAD, 5%)` is an outlier. In the weekly CI bench, the
+   gated points drop and re-measure theirs (at most twice the repeat count);
+   other points keep every run and mark the outlier. Raw walls are in the
+   result files.
+8. **Recorded:** see [Environment](#environment) for what the result files
    hold and what they don't.
 
 The tooling: [`examples/cpu-bench/measure.py`](https://github.com/KovantAI/rstest/tree/main/examples/cpu-bench)

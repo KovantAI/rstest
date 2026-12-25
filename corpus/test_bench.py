@@ -25,7 +25,17 @@ import json
 import subprocess
 
 import pytest
-from bench import _baseline_unusable, _parity_row, _render_sweep, _row_status, render
+from bench import (
+    _baseline_unusable,
+    _outliers,
+    _parity_row,
+    _render_sweep,
+    _repeat,
+    _resolve_floor,
+    _row_status,
+    _speed_gate,
+    render,
+)
 from procmem import linear_fit, suspended
 from run import Suite, _status, diff
 
@@ -469,6 +479,90 @@ def test_render_accepts_single_sweep_dict_and_list():
     assert render([], sweep, 2.0, FLOOR) == render([], [sweep], 2.0, FLOOR)
 
 
+# ---- bench gates: slow outliers, three-way speed gate, cold floor ------------
+
+
+def test_outliers_flags_one_slow_run():
+    # 2026-11-18 sympy sweep: 12.6 (12.3-22.2), one run the median absorbed.
+    assert _outliers([12.3, 12.5, 12.6, 12.7, 22.2]) == [22.2]
+
+
+def test_outliers_flat_walls_flag_nothing():
+    # aiohttp cold: MAD 0; the 5% term stops every run from being an outlier.
+    assert _outliers([150.0] * 5) == []
+
+
+def test_outliers_need_three_runs():
+    assert _outliers([1.0, 2.0]) == []
+
+
+def test_outliers_ignore_fast_runs():
+    assert _outliers([10.0, 10.1, 10.0, 2.0]) == []
+
+
+def _fake_run(walls):
+    it = iter(walls)
+    calls = []
+
+    def run():
+        calls.append(1)
+        return "snap", next(it)
+
+    return run, calls
+
+
+def test_repeat_remeasures_a_slow_outlier(monkeypatch):
+    import bench
+
+    monkeypatch.setattr(bench, "suspended", lambda clock, wall: False)
+    run, calls = _fake_run([5, 5, 9, 5])
+    kept, _, raw = _repeat(run, 3, 0, remeasure=True)
+    assert sorted(kept) == [5, 5, 5]
+    assert raw == [5, 5, 9, 5]
+    assert len(calls) <= 6
+
+
+def test_repeat_remeasure_is_capped_at_twice_repeat(monkeypatch):
+    import bench
+
+    monkeypatch.setattr(bench, "suspended", lambda clock, wall: False)
+    # Every re-run is slower still: stops at 2 * repeat timed runs, still noisy.
+    run, calls = _fake_run([5, 5, 9, 20, 40, 80, 160])
+    kept, _, raw = _repeat(run, 3, 0, remeasure=True)
+    assert len(calls) == len(raw) == 6
+    assert _outliers(kept)
+
+
+def test_repeat_without_remeasure_keeps_every_run(monkeypatch):
+    import bench
+
+    monkeypatch.setattr(bench, "suspended", lambda clock, wall: False)
+    run, calls = _fake_run([5, 5, 9])
+    kept, _, raw = _repeat(run, 3, 0)
+    assert kept == raw == [5, 5, 9]
+    assert len(calls) == 3
+
+
+def test_speed_gate_three_way():
+    assert _speed_gate(2.0, 2.0, 0.10, False) == "pass"
+    assert _speed_gate(1.85, 2.0, 0.10, False) == "warn"
+    assert _speed_gate(1.5, 2.0, 0.10, False) == "fail"
+    assert _speed_gate(1.5, 2.0, 0.10, True) == "warn"
+    assert _speed_gate(2.1, 2.0, 0.10, True) == "pass"
+
+
+def test_floor_defaults_per_cache_mode():
+    assert _resolve_floor(None, cold=True) == 1.2
+    assert _resolve_floor(None, cold=False) == 2.0
+    assert _resolve_floor(2.0, cold=True) == 2.0
+
+
+def test_sweep_outlier_is_marked_in_the_report():
+    p = _point(2, (5.0, 5.0, 5.0))
+    p["outliers"] = 1
+    assert "⚠ 1 outlier" in _sweep_table([p])
+
+
 # ---- memory model fit ----------------------------------------------------------
 
 
@@ -899,6 +993,50 @@ def test_spectrum_points_get_the_warmup_run(tmp_path, monkeypatch):
     )
     assert [c[0] for c in calls].count("pytest") == 3
     assert [c[0] for c in calls].count("rstest") == 3
+
+
+def test_sweep_points_record_raw_walls(tmp_path, monkeypatch):
+    doc, _ = _run_main(
+        tmp_path,
+        monkeypatch,
+        ["--only", "fastapi", "--sweep", "fastapi", "--sweep-workers", "2", "--repeat", "3"],
+    )
+    point = doc["sweeps"][0]["points"][0]
+    assert point["walls"] == [0.5, 0.5, 0.5]
+    assert point["outliers"] == 0
+    assert doc["spectrum"][0]["pytest_walls"] == [1.0, 1.0, 1.0]
+
+
+def test_speed_below_floor_within_tolerance_warns_not_fails(tmp_path, monkeypatch, capsys):
+    # Fake suite: pytest 1.0s, rstest 0.5s -> 2.0x. Floor 2.1 is under 10% away.
+    _run_main(
+        tmp_path,
+        monkeypatch,
+        [*("--only", "fastapi", "--sweep", "fastapi", "--sweep-workers", "2"), "--floor", "2.1"],
+    )
+    assert "::warning title=speed below floor::" in capsys.readouterr().out
+
+
+def test_speed_far_below_floor_fails(tmp_path, monkeypatch):
+    with pytest.raises(SystemExit) as e:
+        _run_main(
+            tmp_path,
+            monkeypatch,
+            [*("--only", "fastapi", "--sweep", "fastapi", "--sweep-workers", "2"), "--floor", "3"],
+        )
+    assert e.value.code == 1
+
+
+def test_cold_run_gates_on_the_cold_floor(tmp_path, monkeypatch, capsys):
+    # 2.0x passes the 1.2x cold floor with no warning; warm it sits at the floor.
+    _run_main(
+        tmp_path,
+        monkeypatch,
+        ["--only", "fastapi", "--sweep", "fastapi", "--sweep-workers", "2", "--cold"],
+    )
+    out = capsys.readouterr().out
+    assert "(floor 1.2x)" in out
+    assert "speed below floor" not in out
 
 
 if __name__ == "__main__":  # allow `python corpus/test_bench.py` without pytest

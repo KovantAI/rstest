@@ -47,6 +47,12 @@ between 0.x releases and are listed here.
 
 ### Behavior changes
 
+- **The corpus bench gate warns on noise instead of failing.**
+  `corpus/bench.py` re-measures slow outlier runs on the gated points, keeps
+  every raw wall in `bench.json`, and warns (job green) when the best speedup
+  is within `--floor-tolerance` (default 10%) under `--floor` or the runs stay
+  noisy. `--floor` now defaults to 1.2x with `--cold` (2.0x warm), since a
+  cold run can't spread one long file across workers.
 - **Every JSON cache file carries a schema version.** `flakes.json`,
   `durations.json`, `memory.json`, `wall.json`, `collect.json`,
   `mode_wall.json`, `scope_costs.json` and the warm template's

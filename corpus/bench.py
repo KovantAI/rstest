@@ -126,20 +126,57 @@ def _measured_awake(cmd, cwd, env, **kw):
     sys.exit("machine keeps sleeping mid-run: keep it awake (macOS: caffeinate -ims)")
 
 
-def _repeat(run, repeat, warmup):
+def _outliers(walls):
+    """Slow outliers: x > med + max(3 * 1.4826 * MAD, 5% of med). Only slow runs
+    count (noise only adds time); the 5% term keeps a zero MAD (flat walls) from
+    flagging everything. Two or fewer runs: nothing to compare against."""
+    if len(walls) <= 2:
+        return []
+    med = statistics.median(walls)
+    mad = statistics.median(abs(w - med) for w in walls)
+    cut = med + max(3 * 1.4826 * mad, 0.05 * med)
+    return [w for w in walls if w > cut]
+
+
+def _repeat(run, repeat, warmup, remeasure=False):
     """`warmup` untimed runs (fill OS file caches, __pycache__, and rstest's
-    duration cache), then `repeat` timed ones. `run()` -> (snap, wall)."""
+    duration cache), then `repeat` timed ones. `run()` -> (snap, wall).
+
+    -> (kept, snap, raw). `raw` is every timed wall in run order. With
+    `remeasure`, each slow outlier is dropped from `kept` and replaced by one
+    fresh run, at most `2 * repeat` timed runs in all; otherwise kept == raw."""
     for _ in range(warmup):
         run()
-    walls, snap = [], None
+    raw, snap = [], None
     for _ in range(repeat):
         snap, wall = _awake_run(run)
-        walls.append(wall)
-    return walls, snap
+        raw.append(wall)
+    kept = list(raw)
+    while remeasure and len(raw) < 2 * repeat:
+        bad = _outliers(kept)
+        if not bad:
+            break
+        kept.remove(max(bad))
+        log(f"  slow outlier {max(bad):.1f}s: dropping it and re-measuring")
+        _, wall = _awake_run(run)  # keep the first snap: parity is judged on it
+        raw.append(wall)
+        kept.append(wall)
+    return kept, snap, raw
 
 
-def _repeat_pytest(suite, repeat, warmup=0):
-    return _repeat(suite.run_pytest, repeat, warmup)
+def _wall_stats(kept, raw):
+    """The point fields that let a reader (and the gate) see the noise: every raw
+    wall, how many runs were outliers (dropped, or just flagged when the point was
+    not re-measured), and whether the kept runs still have one."""
+    return {
+        "walls": [round(w, 2) for w in raw],
+        "outliers": (len(raw) - len(kept)) or len(_outliers(kept)),
+        "unsettled": bool(_outliers(kept)),
+    }
+
+
+def _repeat_pytest(suite, repeat, warmup=0, remeasure=False):
+    return _repeat(suite.run_pytest, repeat, warmup, remeasure)
 
 
 # --xdist-dist: extra pytest-xdist args for every xdist run (e.g. `--dist
@@ -159,13 +196,13 @@ def _repeat_xdist(suite, repeat, workers, warmup=0):
 COLD = False
 
 
-def _repeat_rstest(suite, repeat, workers=None, warmup=0):
+def _repeat_rstest(suite, repeat, workers=None, warmup=0, remeasure=False):
     def run():
         if COLD:
             shutil.rmtree(suite.cwd() / ".rstest_cache", ignore_errors=True)
         return suite.run_rstest(workers=workers, fresh_cache=False)
 
-    return _repeat(run, repeat, warmup)
+    return _repeat(run, repeat, warmup, remeasure)
 
 
 def _parity_row(base_snap, cand_snap, cfg=None):
@@ -202,10 +239,13 @@ def _parity_row(base_snap, cand_snap, cfg=None):
     }
 
 
-def bench_suite(suite, repeat, warmup=0):
-    """Spectrum row: pytest baseline vs rstest under the suite's own policy."""
-    py_walls, py_snap = _repeat_pytest(suite, repeat, warmup)
-    rs_walls, rs_snap = _repeat_rstest(suite, repeat, warmup=warmup)  # None -> suite policy
+def bench_suite(suite, repeat, warmup=0, gated=False):
+    """Spectrum row: pytest baseline vs rstest under the suite's own policy.
+
+    `gated`: this suite's pytest baseline divides the gated sweep speedups, so
+    its slow outliers are re-measured."""
+    py_walls, py_snap, py_raw = _repeat_pytest(suite, repeat, warmup, remeasure=gated)
+    rs_walls, rs_snap, rs_raw = _repeat_rstest(suite, repeat, warmup=warmup)  # suite policy
     py_med, py_band = _spread(py_walls)
     rs_med, rs_band = _spread(rs_walls)
     health = _parity_row(py_snap, rs_snap, suite.cfg)
@@ -224,9 +264,11 @@ def bench_suite(suite, repeat, warmup=0):
             "suite": suite.name,
             "pytest_wall": round(py_med, 1),
             "pytest_band": py_band,
+            "pytest_walls": [round(w, 2) for w in py_raw],
             "rstest_wall": round(rs_med, 1),
             "rstest_band": rs_band,
             "speedup": round(speedup, 2),
+            **_wall_stats(rs_walls, rs_raw),
             **health,
         },
         py_walls,
@@ -239,11 +281,11 @@ def _overlaps(a, b):
     return a[0] <= b[1] and b[0] <= a[1]
 
 
-def _sweep_point(suite, n, kind, repeat, warmup, py_med, py_snap):
+def _sweep_point(suite, n, kind, repeat, warmup, py_med, py_snap, gated=False):
     if kind == "xdist":
-        walls, snap = _repeat_xdist(suite, repeat, n, warmup)
+        walls, snap, raw = _repeat_xdist(suite, repeat, n, warmup)
     else:
-        walls, snap = _repeat_rstest(suite, repeat, workers=n, warmup=warmup)
+        walls, snap, raw = _repeat_rstest(suite, repeat, workers=n, warmup=warmup, remeasure=gated)
     med, band = _spread(walls)
     health = _parity_row(py_snap, snap, suite.cfg)  # shared baseline, re-diffed per point
     speedup = py_med / med if med else 0.0
@@ -263,22 +305,24 @@ def _sweep_point(suite, n, kind, repeat, warmup, py_med, py_snap):
         "max": round(max(walls), 2),
         "speedup": round(speedup, 2),
         "efficiency": round(speedup / n, 2) if n else None,
+        **_wall_stats(walls, raw),
         **health,
     }
 
 
-def bench_sweep(suite, repeat, py_walls, py_snap, workers=None, xdist=False, warmup=0):
+def bench_sweep(suite, repeat, py_walls, py_snap, workers=None, xdist=False, warmup=0, gated=False):
     """Worker-scaling rows on one suite, reusing its spectrum pytest baseline.
 
     rstest fields stay at the top level of each point (the gate reads them);
-    the matched-n xdist result, when measured, sits under "xdist"."""
+    the matched-n xdist result, when measured, sits under "xdist". `gated`:
+    the rstest points' slow outliers are re-measured (xdist is never gated)."""
     py_med = statistics.median(py_walls)
     if xdist and not _has_xdist(suite):
         log(f"  {suite.name}: pytest-xdist not installed in its venv, skipping the xdist series")
         xdist = False
     rows = []
     for n in workers or SWEEP_WORKERS:
-        rs = _sweep_point(suite, n, "rstest", repeat, warmup, py_med, py_snap)
+        rs = _sweep_point(suite, n, "rstest", repeat, warmup, py_med, py_snap, gated)
         row = {
             "workers": n,
             "rstest_wall": rs.pop("wall"),
@@ -292,6 +336,7 @@ def bench_sweep(suite, repeat, py_walls, py_snap, workers=None, xdist=False, war
         "suite": suite.name,
         "pytest_wall": round(py_med, 1),
         "pytest_band": _spread(py_walls)[1],
+        "pytest_unsettled": bool(_outliers(py_walls)),
         "points": rows,
     }
 
@@ -439,6 +484,11 @@ def _row_status(r, parity_floor):
 _STATUS_MARK = {"ok": "✅", "investigate": "🔍 investigate", "regression": "❌"}
 
 
+def _outlier_mark(p):
+    n = p.get("outliers", 0)
+    return f" ⚠ {n} outlier{'s' if n > 1 else ''}" if n else ""
+
+
 def _render_sweep(sweep, floor, parity_floor, gated):
     out = []
     xd = any("xdist" in p for p in sweep["points"])
@@ -455,7 +505,7 @@ def _render_sweep(sweep, floor, parity_floor, gated):
         st = _STATUS_MARK[_row_status(p, parity_floor)]
         sp = "—" if _baseline_unusable(p) else f"{p['speedup']:.2f}x"
         eff = f"{p['efficiency']:.0%}" if p.get("efficiency") is not None else "—"
-        line = f"| -n {p['workers']} | {p['rstest_band']} | {sp} | {eff} |"
+        line = f"| -n {p['workers']} | {p['rstest_band']}{_outlier_mark(p)} | {sp} | {eff} |"
         parity = p["parity"]
         if xd:
             x = p["xdist"]
@@ -473,6 +523,28 @@ def _render_sweep(sweep, floor, parity_floor, gated):
         note = f" (floor {floor:.1f}x)" if gated else " (not gated)"
         out.append(f"\nBest sweep speedup: {best:.2f}x{note}")
     return out
+
+
+COLD_FLOOR, WARM_FLOOR = 1.2, 2.0
+
+
+def _resolve_floor(floor, cold):
+    """An explicit --floor wins. Otherwise 2.0x warm, 1.2x cold: a cold run
+    dispatches in collection order, so a suite with one long file (aiohttp,
+    1.26-1.29x cold) can never reach 2.0x; 1.2x still catches a fall to serial."""
+    if floor is not None:
+        return floor
+    return COLD_FLOOR if cold else WARM_FLOOR
+
+
+def _speed_gate(best, floor, tol, noisy):
+    """'pass' at or above the floor; 'warn' (job green) within `tol` below it, or
+    when the gated runs are still noisy after re-measuring; 'fail' otherwise."""
+    if best >= floor:
+        return "pass"
+    if noisy or best >= floor * (1 - tol):
+        return "warn"
+    return "fail"
 
 
 def _render_memory(mem):
@@ -544,7 +616,7 @@ def render(spectrum, sweeps, floor, parity_floor, memory=(), grid=None):
         # is noise, not a measurement. Blank it so the number isn't read as real.
         sp = "—" if _baseline_unusable(r) else f"{r['speedup']:.2f}x"
         out.append(
-            f"| {r['suite']} | {r['pytest_band']} | {r['rstest_band']} | "
+            f"| {r['suite']} | {r['pytest_band']} | {r['rstest_band']}{_outlier_mark(r)} | "
             f"{sp} | {r['parity']}% | {st} |"
         )
 
@@ -710,8 +782,15 @@ def main():
     ap.add_argument(
         "--floor",
         type=float,
-        default=2.0,
-        help="soft gate: fail if the sweep's best speedup is below this",
+        default=None,
+        help=f"soft gate: fail if the sweep's best speedup is below this "
+        f"(default {WARM_FLOOR}, or {COLD_FLOOR} with --cold)",
+    )
+    ap.add_argument(
+        "--floor-tolerance",
+        type=float,
+        default=0.10,
+        help="warn instead of failing when the best speedup is within this fraction under --floor",
     )
     ap.add_argument(
         "--parity-floor",
@@ -720,6 +799,7 @@ def main():
         help="hard gate: fail if any measured suite's parity is below this",
     )
     args = ap.parse_args()
+    args.floor = _resolve_floor(args.floor, args.cold)
     if args.memory:
         require_psutil()  # before the spectrum: the memory phase runs last
     global COLD
@@ -752,21 +832,24 @@ def main():
         if problem:
             sys.exit(f"{name}: {problem} — re-run `corpus/run.py --prepare-only --only {name}`")
 
-    spectrum, py_cache = [], {}
-    for name, suite in suites.items():
-        log(f"spectrum: {name}")
-        row, py_walls, py_snap = bench_suite(suite, args.repeat, args.warmup)
-        spectrum.append(row)
-        py_cache[name] = (py_walls, py_snap)
-
     def _in_only(flag, names):
         bad = [n for n in names if n not in suites]
         if bad:
             sys.exit(f"--{flag} {','.join(bad)} must be in --only ({args.only})")
         return names
 
+    sweep_names = _in_only("sweep", [n for n in args.sweep.split(",") if n])
+    gated = sweep_names[0] if sweep_names else None  # the --floor gate's suite
+
+    spectrum, py_cache = [], {}
+    for name, suite in suites.items():
+        log(f"spectrum: {name}")
+        row, py_walls, py_snap = bench_suite(suite, args.repeat, args.warmup, name == gated)
+        spectrum.append(row)
+        py_cache[name] = (py_walls, py_snap)
+
     sweeps = []
-    for name in _in_only("sweep", [n for n in args.sweep.split(",") if n]):
+    for name in sweep_names:
         log(f"sweep: {name}")
         py_walls, py_snap = py_cache[name]
         sweeps.append(
@@ -778,6 +861,7 @@ def main():
                 workers=args.sweep_workers,
                 xdist=args.xdist,
                 warmup=args.warmup,
+                gated=name == gated,
             )
         )
 
@@ -827,7 +911,7 @@ def main():
     # while pytest could. `investigate` is keyed by suite: the worker sweep
     # reuses one baseline, so a collapsed sweep baseline is ONE finding, not one
     # per -n point.
-    fails, investigate = [], {}
+    fails, warns, investigate = [], [], {}
 
     def _classify(row, suite, label):
         status = _row_status(row, args.parity_floor)
@@ -867,14 +951,24 @@ def main():
         # floor gate (the investigate mark already flags it). Only the first
         # sweep suite is gated: the others are measurements, not regression
         # checks.
-        if not any(_baseline_unusable(p) for p in sweep["points"]):
-            best = max((p["speedup"] for p in sweep["points"]), default=0.0)
-            if best < args.floor:
-                fails.append(f"{sweep['suite']} best speedup {best:.2f}x < floor {args.floor:.1f}x")
+        if sweep["points"] and not any(_baseline_unusable(p) for p in sweep["points"]):
+            top = max(sweep["points"], key=lambda p: p["speedup"])
+            best = top["speedup"]
+            noisy = top.get("unsettled") or sweep.get("pytest_unsettled")
+            verdict = _speed_gate(best, args.floor, args.floor_tolerance, noisy)
+            msg = f"{sweep['suite']} best speedup {best:.2f}x < floor {args.floor:.1f}x"
+            if verdict == "fail":
+                fails.append(msg)
+            elif verdict == "warn":
+                why = "runs still noisy after re-measuring" if noisy else "within tolerance"
+                warns.append(f"{msg} ({why})")
 
     for msg in investigate.values():
         log(f"INVESTIGATE: {msg}")
         print(f"::warning title=corpus drift::{msg}")
+    for msg in warns:
+        log(f"SPEED WARN: {msg}")
+        print(f"::warning title=speed below floor::{msg}")
     if fails:
         for f in fails:
             log(f"GATE FAIL: {f}")
