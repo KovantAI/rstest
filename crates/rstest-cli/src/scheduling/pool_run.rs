@@ -1,5 +1,5 @@
-//! What the eager (`pool::run_pool`) and lazy (`lazy::run_lazy_pool`) event
-//! loops share: spawning the pool, the event handling that does not depend on
+//! What the eager (`pool::run_pool`) and lazy (`pool::lazy::run_lazy_pool`)
+//! event loops share: spawning the pool, the event handling that does not depend on
 //! how items are named (an index there, a nodeid here), worker death, and the
 //! wind-down into a [`PoolOutcome`]. Per-worker state is a shared
 //! [`InFlight`](crate::scheduling::inflight::InFlight) with each loop's own
@@ -15,6 +15,7 @@ use crate::proto::{self, Event};
 use crate::reporting::progress::{Mode, Progress};
 use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
+use crate::scheduling::inflight::Finish;
 use crate::scheduling::orchestrator::{self, PoolCtl, Slot};
 use crate::scheduling::pool::{PoolConfig, PoolOutcome};
 use crate::scheduling::worker::{EventReader, Worker};
@@ -236,6 +237,36 @@ impl PoolRun {
         sink.emit_report(Some(idx), &r);
         self.run.record(Some(idx), r);
         ctl.trip_maxfail(&mut self.run, states);
+    }
+
+    /// Settle a done item's attempt ([`InFlight::finish`]): record a final one
+    /// (its failure counts toward `-x`/`--maxfail`, which may stop the run).
+    /// Returns the item when it must run again, for the caller to requeue.
+    ///
+    /// [`InFlight::finish`]: crate::scheduling::inflight::InFlight::finish
+    pub(crate) fn settle<K>(
+        &mut self,
+        ctl: &mut PoolCtl,
+        states: &mut [impl Slot],
+        idx: usize,
+        finish: Option<Finish<K>>,
+        sink: &mut Sink,
+    ) -> Option<K> {
+        match finish? {
+            Finish::Requeue(key) => Some(key),
+            Finish::Finalize(attempt) => {
+                orchestrator::finalize_attempt(
+                    sink,
+                    &mut self.run,
+                    &mut self.prog,
+                    &mut ctl.fail_count,
+                    idx,
+                    attempt,
+                );
+                ctl.trip_maxfail(&mut self.run, states);
+                None
+            }
+        }
     }
 
     /// A collection error. Every worker that collects the file reports it;

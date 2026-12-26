@@ -10,7 +10,7 @@ use super::preflight::names_a_selection;
 use super::workers::PER_TEST_OVERHEAD_SECS;
 use crate::cli::Cli;
 use crate::reporting::sink::Sink;
-use crate::scheduling::lazy::Steal;
+use crate::scheduling::pool::lazy::Steal;
 use crate::scheduling::{durations, pool, selection, walls};
 use crate::{collect, config};
 

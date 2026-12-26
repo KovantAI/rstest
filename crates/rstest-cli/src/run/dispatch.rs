@@ -7,7 +7,8 @@ use super::lazy::{lazy_roots, lazy_steal, DurationCache};
 use super::RunConfig;
 use crate::cli::{parse_maxfail, Cli};
 use crate::reporting::sink::Sink;
-use crate::scheduling::{lazy, pool, session, shard, worker};
+use crate::scheduling::pool::{self, lazy};
+use crate::scheduling::{session, shard, worker};
 use crate::{collect, config, incremental, select};
 
 /// Dispatch-time selection modifiers, bundled so [`dispatch_run`] stays within

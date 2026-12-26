@@ -218,22 +218,7 @@ impl<'a> EagerLoop<'a> {
                 }
                 Ok(Event::ItemStart { index, timeout }) => self.on_item_start(idx, index, timeout, sink),
                 Ok(Event::Stopped { unrun }) => self.on_stopped(idx, unrun),
-                Ok(Event::ItemDone { index }) => {
-                    self.recorder.done(idx);
-                    on_item_done(
-                        idx,
-                        index,
-                        &mut self.states,
-                        &mut self.dispatch,
-                        &mut self.ctl,
-                        &mut self.retry,
-                        &self.ids_store,
-                        &mut self.pr.run,
-                        &mut self.pr.prog,
-                        sink,
-                    )?;
-                    Step::Next
-                }
+                Ok(Event::ItemDone { index }) => self.on_item_done(idx, index, sink)?,
                 Ok(Event::SessionExit { reason, returncode }) => {
                     self.on_session_exit(idx, reason, returncode)
                 }
@@ -553,6 +538,53 @@ impl<'a> EagerLoop<'a> {
         let nodeid = resolved.unwrap_or_else(|| format!("<item #{index}>"));
         self.pr.prog.item_started(sink, idx, nodeid);
         Step::Next
+    }
+
+    /// A worker finished item `index`: requeue it for a rerun, or record it;
+    /// then refill the worker once it is half-drained.
+    fn on_item_done(&mut self, idx: usize, index: u64, sink: &mut Sink) -> Result<Step> {
+        self.recorder.done(idx);
+        self.pr.prog.item_finished(sink, idx);
+        let chunk = self.dispatch.as_ref().map_or_else(
+            || chunk_size(self.ctl.total_items, self.states.len()),
+            |d| d.chunk,
+        );
+        let s = &mut self.states[idx];
+        s.done(&index);
+        // --dist each / replay: top up from the unsent backlog. Before the
+        // attempt settles: a maxfail trip there must not change this feed.
+        feed(s, self.ctl.stopping);
+        // Match the known-flaky gate on the CLEAN nodeid from ids_store, not the
+        // report's: under Dist::Each that carries a ` [gwN]` suffix and would
+        // never match the history set. The crash path uses the same lookup.
+        let nodeid = nodeid_at(&self.ids_store, index);
+        let finish = s.finish(index, nodeid, &mut self.retry);
+        let counted = self.ctl.fail_count.n;
+        let rerun = self
+            .pr
+            .settle(&mut self.ctl, &mut self.states, idx, finish, sink);
+        if self.ctl.fail_count.n > counted {
+            promote_partners(&mut self.dispatch, Some(index));
+        }
+        let Some(d) = self.dispatch.as_mut() else {
+            return Ok(Step::Next);
+        };
+        d.requeued.extend(rerun);
+        let s = &mut self.states[idx];
+        // Refill when half-drained. Threshold must never be 0: the
+        // worker HOLDS its last pending item (nextitem lookahead), so
+        // outstanding floors at 1 until refilled; a 0 threshold deadlocks.
+        if !self.ctl.stopping && s.outstanding.len() <= (chunk / 2).max(1) {
+            // An idle worker holds a lone new item (a rerun, the
+            // serial phase) for its successor: dispatch again, as
+            // when seeding, to send one or release it.
+            let idle = s.outstanding.is_empty();
+            dispatch_to(s, d, chunk, idx == self.ctl.designate)?;
+            if idle {
+                dispatch_to(s, d, chunk, idx == self.ctl.designate)?;
+            }
+        }
+        Ok(Step::Next)
     }
 
     fn on_stopped(&mut self, idx: usize, unrun: Vec<u64>) -> Step {

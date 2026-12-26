@@ -23,8 +23,8 @@ use crate::proto;
 use crate::remote;
 use crate::reporting::sink::Sink;
 use crate::reporting::{progress, report};
-use crate::scheduling::lazy::Steal;
 use crate::scheduling::pool;
+use crate::scheduling::pool::lazy::Steal;
 use crate::scheduling::session::{fold_run_event, mark_session_flaky};
 use clap::Parser;
 

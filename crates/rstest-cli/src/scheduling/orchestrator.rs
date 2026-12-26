@@ -1,5 +1,5 @@
 //! Concerns shared by the eager (`pool::run_pool`) and lazy
-//! (`lazy::run_lazy_pool`) orchestrator loops. Both loops keep their own
+//! (`pool::lazy::run_lazy_pool`) orchestrator loops. Both loops keep their own
 //! (divergent) dispatch model, but the crash/rerun/watchdog/wind-down/exit
 //! paths are identical modulo the item-id type, so they live here as pure,
 //! unit-testable helpers instead of two hand-kept copies.
