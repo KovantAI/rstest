@@ -1,0 +1,1347 @@
+[    1.3s] spectrum: rich
+[    1.3s]   rich: pytest starting
+[    5.1s]   rich: pytest done in 3.8s (rc=1)
+[    5.1s]   rich: pytest starting
+[    8.8s]   rich: pytest done in 3.7s (rc=1)
+[    8.8s]   rich: pytest starting
+[   12.5s]   rich: pytest done in 3.7s (rc=1)
+[   12.5s]   rich: pytest starting
+[   16.2s]   rich: pytest done in 3.7s (rc=1)
+[   16.2s]   rich: pytest starting
+[   19.8s]   rich: pytest done in 3.6s (rc=1)
+[   19.8s]   rich: pytest starting
+[   23.4s]   rich: pytest done in 3.7s (rc=1)
+[   23.4s]   rich: rstest starting (-n auto, --worker-timeout 120)
+[   26.0s]   rich: rstest done in 2.6s (rc=1)
+[   26.0s]   rich: rstest starting (-n auto, --worker-timeout 120)
+[   28.5s]   rich: rstest done in 2.5s (rc=1)
+[   28.5s]   rich: rstest starting (-n auto, --worker-timeout 120)
+[   31.1s]   rich: rstest done in 2.5s (rc=1)
+[   31.1s]   rich: rstest starting (-n auto, --worker-timeout 120)
+[   33.6s]   rich: rstest done in 2.5s (rc=1)
+[   33.6s]   rich: rstest starting (-n auto, --worker-timeout 120)
+[   36.0s]   rich: rstest done in 2.5s (rc=1)
+[   36.0s]   rich: rstest starting (-n auto, --worker-timeout 120)
+[   38.5s]   rich: rstest done in 2.5s (rc=1)
+[   38.5s]   rich: 1.47x (pytest 3.7s -> rstest 2.5s), parity 100.0%
+[   38.5s] spectrum: django-allauth
+[   38.5s]   django-allauth: pytest starting
+[   64.9s]   django-allauth: pytest done in 26.4s (rc=0)
+[   64.9s]   django-allauth: pytest starting
+[   90.9s]   django-allauth: pytest done in 26.0s (rc=0)
+[   90.9s]   django-allauth: pytest starting
+[  116.9s]   django-allauth: pytest done in 26.0s (rc=0)
+[  116.9s]   django-allauth: pytest starting
+[  142.8s]   django-allauth: pytest done in 25.9s (rc=0)
+[  142.8s]   django-allauth: pytest starting
+[  168.9s]   django-allauth: pytest done in 26.1s (rc=0)
+[  168.9s]   django-allauth: pytest starting
+[  194.7s]   django-allauth: pytest done in 25.9s (rc=0)
+[  194.8s]   django-allauth: rstest starting (-n auto, --worker-timeout 120)
+[  202.9s]   django-allauth: rstest done in 8.2s (rc=0)
+[  202.9s]   django-allauth: rstest starting (-n auto, --worker-timeout 120)
+[  211.1s]   django-allauth: rstest done in 8.2s (rc=0)
+[  211.1s]   django-allauth: rstest starting (-n auto, --worker-timeout 120)
+[  219.4s]   django-allauth: rstest done in 8.2s (rc=0)
+[  219.4s]   django-allauth: rstest starting (-n auto, --worker-timeout 120)
+[  227.6s]   django-allauth: rstest done in 8.2s (rc=0)
+[  227.6s]   django-allauth: rstest starting (-n auto, --worker-timeout 120)
+[  235.8s]   django-allauth: rstest done in 8.2s (rc=0)
+[  235.8s]   django-allauth: rstest starting (-n auto, --worker-timeout 120)
+[  244.0s]   django-allauth: rstest done in 8.2s (rc=0)
+[  244.0s]   django-allauth: 3.17x (pytest 26.0s -> rstest 8.2s), parity 100.0%
+[  244.0s] spectrum: aiohttp
+[  244.0s]   aiohttp: pytest starting
+[  438.6s]   aiohttp: pytest done in 194.6s (rc=0)
+[  438.6s]   aiohttp: pytest starting
+[  632.5s]   aiohttp: pytest done in 194.0s (rc=0)
+[  632.5s]   aiohttp: pytest starting
+[  825.5s]   aiohttp: pytest done in 193.0s (rc=0)
+[  825.5s]   aiohttp: pytest starting
+[ 1018.6s]   aiohttp: pytest done in 193.1s (rc=0)
+[ 1018.6s]   aiohttp: pytest starting
+[ 1211.6s]   aiohttp: pytest done in 193.0s (rc=0)
+[ 1211.6s]   aiohttp: pytest starting
+[ 1404.5s]   aiohttp: pytest done in 193.0s (rc=0)
+[ 1404.5s]   aiohttp: rstest starting (-n auto, --worker-timeout 120)
+[ 1461.3s]   aiohttp: rstest done in 56.7s (rc=1)
+[ 1461.3s]   aiohttp: rstest starting (-n auto, --worker-timeout 120)
+[ 1518.3s]   aiohttp: rstest done in 57.0s (rc=0)
+[ 1518.3s]   aiohttp: rstest starting (-n auto, --worker-timeout 120)
+[ 1575.3s]   aiohttp: rstest done in 57.0s (rc=1)
+[ 1575.3s]   aiohttp: rstest starting (-n auto, --worker-timeout 120)
+[ 1632.3s]   aiohttp: rstest done in 57.0s (rc=1)
+[ 1632.3s]   aiohttp: rstest starting (-n auto, --worker-timeout 120)
+[ 1689.3s]   aiohttp: rstest done in 57.0s (rc=1)
+[ 1689.3s]   aiohttp: rstest starting (-n auto, --worker-timeout 120)
+[ 1746.3s]   aiohttp: rstest done in 57.0s (rc=0)
+[ 1746.3s]   aiohttp: 3.39x (pytest 193.0s -> rstest 57.0s), parity 100.0%
+[ 1746.3s] spectrum: pandas
+[ 1746.3s]   pandas: pytest starting
+[ 1935.5s]   pandas: pytest done in 189.2s (rc=1)
+[ 1935.5s]   pandas: pytest starting
+[ 2129.3s]   pandas: pytest done in 193.8s (rc=1)
+[ 2129.3s]   pandas: pytest starting
+[ 2321.7s]   pandas: pytest done in 192.4s (rc=1)
+[ 2321.7s]   pandas: pytest starting
+[ 2515.4s]   pandas: pytest done in 193.7s (rc=1)
+[ 2515.4s]   pandas: pytest starting
+[ 2709.7s]   pandas: pytest done in 194.3s (rc=1)
+[ 2709.7s]   pandas: pytest starting
+[ 2904.5s]   pandas: pytest done in 194.8s (rc=1)
+[ 2904.5s]   pandas: rstest starting (-n auto, --worker-timeout 120)
+[ 2934.8s]   pandas: rstest done in 30.3s (rc=1)
+[ 2934.8s]   pandas: rstest starting (-n auto, --worker-timeout 120)
+[ 2964.4s]   pandas: rstest done in 29.5s (rc=1)
+[ 2964.4s]   pandas: rstest starting (-n auto, --worker-timeout 120)
+[ 2993.7s]   pandas: rstest done in 29.4s (rc=1)
+[ 2993.7s]   pandas: rstest starting (-n auto, --worker-timeout 120)
+[ 3023.4s]   pandas: rstest done in 29.7s (rc=1)
+[ 3023.4s]   pandas: rstest starting (-n auto, --worker-timeout 120)
+[ 3052.6s]   pandas: rstest done in 29.1s (rc=1)
+[ 3052.6s]   pandas: rstest starting (-n auto, --worker-timeout 120)
+[ 3081.9s]   pandas: rstest done in 29.4s (rc=1)
+[ 3082.7s]   pandas: 6.60x (pytest 193.8s -> rstest 29.4s), parity 100.0%
+[ 3082.7s] spectrum: flask
+[ 3082.7s]   flask: pytest starting
+[ 3083.4s]   flask: pytest done in 0.7s (rc=0)
+[ 3083.4s]   flask: pytest starting
+[ 3084.0s]   flask: pytest done in 0.6s (rc=0)
+[ 3084.0s]   flask: pytest starting
+[ 3084.6s]   flask: pytest done in 0.6s (rc=0)
+[ 3084.6s]   flask: pytest starting
+[ 3085.2s]   flask: pytest done in 0.6s (rc=0)
+[ 3085.2s]   flask: pytest starting
+[ 3085.8s]   flask: pytest done in 0.6s (rc=0)
+[ 3085.8s]   flask: pytest starting
+[ 3086.4s]   flask: pytest done in 0.6s (rc=0)
+[ 3086.4s]   flask: rstest starting (-n auto, --worker-timeout 120)
+[ 3086.9s]   flask: rstest done in 0.5s (rc=0)
+[ 3086.9s]   flask: rstest starting (-n auto, --worker-timeout 120)
+[ 3087.3s]   flask: rstest done in 0.4s (rc=0)
+[ 3087.3s]   flask: rstest starting (-n auto, --worker-timeout 120)
+[ 3087.8s]   flask: rstest done in 0.5s (rc=0)
+[ 3087.8s]   flask: rstest starting (-n auto, --worker-timeout 120)
+[ 3088.3s]   flask: rstest done in 0.5s (rc=0)
+[ 3088.3s]   flask: rstest starting (-n auto, --worker-timeout 120)
+[ 3088.8s]   flask: rstest done in 0.5s (rc=0)
+[ 3088.8s]   flask: rstest starting (-n auto, --worker-timeout 120)
+[ 3089.3s]   flask: rstest done in 0.5s (rc=0)
+[ 3089.3s]   flask: 1.25x (pytest 0.6s -> rstest 0.5s), parity 100.0%
+[ 3089.3s] spectrum: click
+[ 3089.3s]   click: pytest starting
+[ 3091.5s]   click: pytest done in 2.2s (rc=0)
+[ 3091.5s]   click: pytest starting
+[ 3093.6s]   click: pytest done in 2.1s (rc=0)
+[ 3093.6s]   click: pytest starting
+[ 3095.7s]   click: pytest done in 2.1s (rc=0)
+[ 3095.7s]   click: pytest starting
+[ 3097.7s]   click: pytest done in 2.1s (rc=0)
+[ 3097.7s]   click: pytest starting
+[ 3099.8s]   click: pytest done in 2.0s (rc=0)
+[ 3099.8s]   click: pytest starting
+[ 3101.8s]   click: pytest done in 2.1s (rc=0)
+[ 3101.9s]   click: rstest starting (-n auto, --worker-timeout 120)
+[ 3103.3s]   click: rstest done in 1.5s (rc=0)
+[ 3103.3s]   click: rstest starting (-n auto, --worker-timeout 120)
+[ 3104.6s]   click: rstest done in 1.3s (rc=0)
+[ 3104.6s]   click: rstest starting (-n auto, --worker-timeout 120)
+[ 3105.9s]   click: rstest done in 1.3s (rc=0)
+[ 3105.9s]   click: rstest starting (-n auto, --worker-timeout 120)
+[ 3107.2s]   click: rstest done in 1.3s (rc=0)
+[ 3107.2s]   click: rstest starting (-n auto, --worker-timeout 120)
+[ 3108.5s]   click: rstest done in 1.3s (rc=0)
+[ 3108.5s]   click: rstest starting (-n auto, --worker-timeout 120)
+[ 3109.8s]   click: rstest done in 1.3s (rc=0)
+[ 3109.8s]   click: 1.58x (pytest 2.1s -> rstest 1.3s), parity 100.0%
+[ 3109.8s] spectrum: jinja2
+[ 3109.8s]   jinja2: pytest starting
+[ 3110.7s]   jinja2: pytest done in 0.9s (rc=0)
+[ 3110.7s]   jinja2: pytest starting
+[ 3111.5s]   jinja2: pytest done in 0.8s (rc=0)
+[ 3111.5s]   jinja2: pytest starting
+[ 3112.4s]   jinja2: pytest done in 0.8s (rc=0)
+[ 3112.4s]   jinja2: pytest starting
+[ 3113.2s]   jinja2: pytest done in 0.8s (rc=0)
+[ 3113.2s]   jinja2: pytest starting
+[ 3114.0s]   jinja2: pytest done in 0.8s (rc=0)
+[ 3114.0s]   jinja2: pytest starting
+[ 3114.8s]   jinja2: pytest done in 0.8s (rc=0)
+[ 3114.8s]   jinja2: rstest starting (-n auto, --worker-timeout 120)
+[ 3115.3s]   jinja2: rstest done in 0.5s (rc=0)
+[ 3115.3s]   jinja2: rstest starting (-n auto, --worker-timeout 120)
+[ 3115.8s]   jinja2: rstest done in 0.5s (rc=0)
+[ 3115.8s]   jinja2: rstest starting (-n auto, --worker-timeout 120)
+[ 3116.3s]   jinja2: rstest done in 0.5s (rc=0)
+[ 3116.3s]   jinja2: rstest starting (-n auto, --worker-timeout 120)
+[ 3116.8s]   jinja2: rstest done in 0.5s (rc=0)
+[ 3116.8s]   jinja2: rstest starting (-n auto, --worker-timeout 120)
+[ 3117.4s]   jinja2: rstest done in 0.5s (rc=0)
+[ 3117.4s]   jinja2: rstest starting (-n auto, --worker-timeout 120)
+[ 3117.9s]   jinja2: rstest done in 0.5s (rc=0)
+[ 3117.9s]   jinja2: 1.58x (pytest 0.8s -> rstest 0.5s), parity 100.0%
+[ 3117.9s] spectrum: werkzeug
+[ 3117.9s]   werkzeug: pytest starting
+[ 3123.7s]   werkzeug: pytest done in 5.8s (rc=0)
+[ 3123.7s]   werkzeug: pytest starting
+[ 3129.3s]   werkzeug: pytest done in 5.6s (rc=0)
+[ 3129.3s]   werkzeug: pytest starting
+[ 3134.7s]   werkzeug: pytest done in 5.5s (rc=0)
+[ 3134.7s]   werkzeug: pytest starting
+[ 3140.3s]   werkzeug: pytest done in 5.6s (rc=0)
+[ 3140.3s]   werkzeug: pytest starting
+[ 3145.9s]   werkzeug: pytest done in 5.5s (rc=0)
+[ 3145.9s]   werkzeug: pytest starting
+[ 3151.4s]   werkzeug: pytest done in 5.6s (rc=0)
+[ 3151.4s]   werkzeug: rstest starting (-n auto, --worker-timeout 120)
+[ 3153.1s]   werkzeug: rstest done in 1.7s (rc=0)
+[ 3153.1s]   werkzeug: rstest starting (-n auto, --worker-timeout 120)
+[ 3155.3s]   werkzeug: rstest done in 2.2s (rc=0)
+[ 3155.3s]   werkzeug: rstest starting (-n auto, --worker-timeout 120)
+[ 3157.8s]   werkzeug: rstest done in 2.4s (rc=0)
+[ 3157.8s]   werkzeug: rstest starting (-n auto, --worker-timeout 120)
+[ 3160.0s]   werkzeug: rstest done in 2.2s (rc=0)
+[ 3160.0s]   werkzeug: rstest starting (-n auto, --worker-timeout 120)
+[ 3162.3s]   werkzeug: rstest done in 2.3s (rc=0)
+[ 3162.3s]   werkzeug: rstest starting (-n auto, --worker-timeout 120)
+[ 3164.5s]   werkzeug: rstest done in 2.3s (rc=0)
+[ 3164.5s]   werkzeug: 2.44x (pytest 5.6s -> rstest 2.3s), parity 100.0%
+[ 3164.5s] spectrum: itsdangerous
+[ 3164.6s]   itsdangerous: pytest starting
+[ 3165.0s]   itsdangerous: pytest done in 0.4s (rc=0)
+[ 3165.0s]   itsdangerous: pytest starting
+[ 3165.3s]   itsdangerous: pytest done in 0.3s (rc=0)
+[ 3165.3s]   itsdangerous: pytest starting
+[ 3165.6s]   itsdangerous: pytest done in 0.3s (rc=0)
+[ 3165.6s]   itsdangerous: pytest starting
+[ 3166.0s]   itsdangerous: pytest done in 0.3s (rc=0)
+[ 3166.0s]   itsdangerous: pytest starting
+[ 3166.3s]   itsdangerous: pytest done in 0.4s (rc=0)
+[ 3166.3s]   itsdangerous: pytest starting
+[ 3166.7s]   itsdangerous: pytest done in 0.3s (rc=0)
+[ 3166.7s]   itsdangerous: rstest starting (-n auto, --worker-timeout 120)
+[ 3167.0s]   itsdangerous: rstest done in 0.3s (rc=0)
+[ 3167.0s]   itsdangerous: rstest starting (-n auto, --worker-timeout 120)
+[ 3167.3s]   itsdangerous: rstest done in 0.3s (rc=0)
+[ 3167.3s]   itsdangerous: rstest starting (-n auto, --worker-timeout 120)
+[ 3167.6s]   itsdangerous: rstest done in 0.3s (rc=0)
+[ 3167.6s]   itsdangerous: rstest starting (-n auto, --worker-timeout 120)
+[ 3167.9s]   itsdangerous: rstest done in 0.3s (rc=0)
+[ 3167.9s]   itsdangerous: rstest starting (-n auto, --worker-timeout 120)
+[ 3168.2s]   itsdangerous: rstest done in 0.3s (rc=0)
+[ 3168.2s]   itsdangerous: rstest starting (-n auto, --worker-timeout 120)
+[ 3168.5s]   itsdangerous: rstest done in 0.3s (rc=0)
+[ 3168.5s]   itsdangerous: 1.15x (pytest 0.3s -> rstest 0.3s), parity 100.0%
+[ 3168.5s] spectrum: markupsafe
+[ 3168.5s]   markupsafe: pytest starting
+[ 3168.7s]   markupsafe: pytest done in 0.2s (rc=0)
+[ 3168.7s]   markupsafe: pytest starting
+[ 3168.9s]   markupsafe: pytest done in 0.2s (rc=0)
+[ 3168.9s]   markupsafe: pytest starting
+[ 3169.0s]   markupsafe: pytest done in 0.2s (rc=0)
+[ 3169.0s]   markupsafe: pytest starting
+[ 3169.2s]   markupsafe: pytest done in 0.2s (rc=0)
+[ 3169.2s]   markupsafe: pytest starting
+[ 3169.4s]   markupsafe: pytest done in 0.2s (rc=0)
+[ 3169.4s]   markupsafe: pytest starting
+[ 3169.5s]   markupsafe: pytest done in 0.2s (rc=0)
+[ 3169.5s]   markupsafe: rstest starting (-n auto, --worker-timeout 120)
+[ 3169.7s]   markupsafe: rstest done in 0.2s (rc=0)
+[ 3169.7s]   markupsafe: rstest starting (-n auto, --worker-timeout 120)
+[ 3169.9s]   markupsafe: rstest done in 0.2s (rc=0)
+[ 3169.9s]   markupsafe: rstest starting (-n auto, --worker-timeout 120)
+[ 3170.2s]   markupsafe: rstest done in 0.2s (rc=0)
+[ 3170.2s]   markupsafe: rstest starting (-n auto, --worker-timeout 120)
+[ 3170.4s]   markupsafe: rstest done in 0.2s (rc=0)
+[ 3170.4s]   markupsafe: rstest starting (-n auto, --worker-timeout 120)
+[ 3170.6s]   markupsafe: rstest done in 0.2s (rc=0)
+[ 3170.6s]   markupsafe: rstest starting (-n auto, --worker-timeout 120)
+[ 3170.8s]   markupsafe: rstest done in 0.2s (rc=0)
+[ 3170.8s]   markupsafe: 0.76x (pytest 0.2s -> rstest 0.2s), parity 100.0%
+[ 3170.8s] spectrum: fastapi
+[ 3170.8s]   fastapi: pytest starting
+[ 3195.6s]   fastapi: pytest done in 24.8s (rc=0)
+[ 3195.6s]   fastapi: pytest starting
+[ 3219.8s]   fastapi: pytest done in 24.2s (rc=0)
+[ 3219.8s]   fastapi: pytest starting
+[ 3244.0s]   fastapi: pytest done in 24.2s (rc=0)
+[ 3244.0s]   fastapi: pytest starting
+[ 3267.9s]   fastapi: pytest done in 23.9s (rc=0)
+[ 3267.9s]   fastapi: pytest starting
+[ 3292.1s]   fastapi: pytest done in 24.2s (rc=0)
+[ 3292.1s]   fastapi: pytest starting
+[ 3316.3s]   fastapi: pytest done in 24.2s (rc=0)
+[ 3316.3s]   fastapi: rstest starting (-n auto, --worker-timeout 120)
+[ 3322.6s]   fastapi: rstest done in 6.2s (rc=0)
+[ 3322.6s]   fastapi: rstest starting (-n auto, --worker-timeout 120)
+[ 3328.5s]   fastapi: rstest done in 5.9s (rc=0)
+[ 3328.5s]   fastapi: rstest starting (-n auto, --worker-timeout 120)
+[ 3334.4s]   fastapi: rstest done in 5.9s (rc=0)
+[ 3334.4s]   fastapi: rstest starting (-n auto, --worker-timeout 120)
+[ 3340.3s]   fastapi: rstest done in 5.9s (rc=0)
+[ 3340.3s]   fastapi: rstest starting (-n auto, --worker-timeout 120)
+[ 3346.2s]   fastapi: rstest done in 5.9s (rc=0)
+[ 3346.2s]   fastapi: rstest starting (-n auto, --worker-timeout 120)
+[ 3355.2s]   fastapi: rstest done in 9.0s (rc=0)
+[ 3355.2s]   fastapi: 4.09x (pytest 24.2s -> rstest 5.9s), parity 100.0%
+[ 3355.2s] spectrum: starlette
+[ 3355.2s]   starlette: pytest starting
+[ 3358.2s]   starlette: pytest done in 3.0s (rc=1)
+[ 3358.2s]   starlette: pytest starting
+[ 3361.1s]   starlette: pytest done in 2.9s (rc=1)
+[ 3361.1s]   starlette: pytest starting
+[ 3364.0s]   starlette: pytest done in 2.9s (rc=1)
+[ 3364.0s]   starlette: pytest starting
+[ 3366.9s]   starlette: pytest done in 2.9s (rc=1)
+[ 3366.9s]   starlette: pytest starting
+[ 3369.7s]   starlette: pytest done in 2.9s (rc=1)
+[ 3369.7s]   starlette: pytest starting
+[ 3372.6s]   starlette: pytest done in 2.9s (rc=1)
+[ 3372.6s]   starlette: rstest starting (-n auto, --worker-timeout 120)
+[ 3373.4s]   starlette: rstest done in 0.8s (rc=1)
+[ 3373.4s]   starlette: rstest starting (-n auto, --worker-timeout 120)
+[ 3374.2s]   starlette: rstest done in 0.9s (rc=1)
+[ 3374.2s]   starlette: rstest starting (-n auto, --worker-timeout 120)
+[ 3375.1s]   starlette: rstest done in 0.9s (rc=1)
+[ 3375.1s]   starlette: rstest starting (-n auto, --worker-timeout 120)
+[ 3375.9s]   starlette: rstest done in 0.8s (rc=1)
+[ 3375.9s]   starlette: rstest starting (-n auto, --worker-timeout 120)
+[ 3376.8s]   starlette: rstest done in 0.9s (rc=1)
+[ 3376.8s]   starlette: rstest starting (-n auto, --worker-timeout 120)
+[ 3377.6s]   starlette: rstest done in 0.8s (rc=1)
+[ 3377.6s]   starlette: 3.36x (pytest 2.9s -> rstest 0.9s), parity 100.0%
+[ 3377.6s] spectrum: httpx
+[ 3377.6s]   httpx: pytest starting
+[ 3381.1s]   httpx: pytest done in 3.5s (rc=1)
+[ 3381.1s]   httpx: pytest starting
+[ 3384.5s]   httpx: pytest done in 3.4s (rc=1)
+[ 3384.5s]   httpx: pytest starting
+[ 3387.8s]   httpx: pytest done in 3.3s (rc=1)
+[ 3387.8s]   httpx: pytest starting
+[ 3391.4s]   httpx: pytest done in 3.5s (rc=1)
+[ 3391.4s]   httpx: pytest starting
+[ 3394.7s]   httpx: pytest done in 3.3s (rc=1)
+[ 3394.7s]   httpx: pytest starting
+[ 3397.9s]   httpx: pytest done in 3.3s (rc=1)
+[ 3397.9s]   httpx: rstest starting (-n auto, --worker-timeout 120)
+[ 3401.3s]   httpx: rstest done in 3.4s (rc=1)
+[ 3401.3s]   httpx: rstest starting (-n auto, --worker-timeout 120)
+[ 3404.7s]   httpx: rstest done in 3.4s (rc=1)
+[ 3404.7s]   httpx: rstest starting (-n auto, --worker-timeout 120)
+[ 3408.1s]   httpx: rstest done in 3.4s (rc=1)
+[ 3408.1s]   httpx: rstest starting (-n auto, --worker-timeout 120)
+[ 3411.4s]   httpx: rstest done in 3.3s (rc=1)
+[ 3411.4s]   httpx: rstest starting (-n auto, --worker-timeout 120)
+[ 3414.6s]   httpx: rstest done in 3.3s (rc=1)
+[ 3414.6s]   httpx: rstest starting (-n auto, --worker-timeout 120)
+[ 3417.9s]   httpx: rstest done in 3.3s (rc=1)
+[ 3417.9s]   httpx: 1.01x (pytest 3.3s -> rstest 3.3s), parity 100.0%
+[ 3417.9s] spectrum: urllib3
+[ 3417.9s]   urllib3: pytest starting
+[ 3544.6s]   urllib3: pytest done in 126.6s (rc=1)
+[ 3544.6s]   urllib3: pytest starting
+[ 3666.5s]   urllib3: pytest done in 121.9s (rc=1)
+[ 3666.5s]   urllib3: pytest starting
+[ 3794.4s]   urllib3: pytest done in 128.0s (rc=1)
+[ 3794.4s]   urllib3: pytest starting
+[ 3919.6s]   urllib3: pytest done in 125.1s (rc=1)
+[ 3919.6s]   urllib3: pytest starting
+[ 4041.6s]   urllib3: pytest done in 122.1s (rc=1)
+[ 4041.6s]   urllib3: pytest starting
+[ 4160.9s]   urllib3: pytest done in 119.2s (rc=1)
+[ 4160.9s]   urllib3: rstest starting (-n auto, --worker-timeout 120)
+[ 4183.6s]   urllib3: rstest done in 22.7s (rc=1)
+[ 4183.6s]   urllib3: rstest starting (-n auto, --worker-timeout 120)
+[ 4221.6s]   urllib3: rstest done in 38.0s (rc=1)
+[ 4221.6s]   urllib3: rstest starting (-n auto, --worker-timeout 120)
+[ 4259.4s]   urllib3: rstest done in 37.8s (rc=1)
+[ 4259.4s]   urllib3: rstest starting (-n auto, --worker-timeout 120)
+[ 4297.2s]   urllib3: rstest done in 37.8s (rc=1)
+[ 4297.2s]   urllib3: rstest starting (-n auto, --worker-timeout 120)
+[ 4335.0s]   urllib3: rstest done in 37.8s (rc=1)
+[ 4335.0s]   urllib3: rstest starting (-n auto, --worker-timeout 120)
+[ 4372.7s]   urllib3: rstest done in 37.8s (rc=1)
+[ 4372.7s]   urllib3: 3.23x (pytest 122.1s -> rstest 37.8s), parity 100.0%
+[ 4372.7s] spectrum: requests
+[ 4372.7s]   requests: pytest starting
+[ 4445.7s]   requests: pytest done in 73.0s (rc=0)
+[ 4445.7s]   requests: pytest starting
+[ 4518.4s]   requests: pytest done in 72.7s (rc=0)
+[ 4518.4s]   requests: pytest starting
+[ 4591.2s]   requests: pytest done in 72.8s (rc=0)
+[ 4591.2s]   requests: pytest starting
+[ 4663.9s]   requests: pytest done in 72.7s (rc=0)
+[ 4663.9s]   requests: pytest starting
+[ 4736.8s]   requests: pytest done in 72.9s (rc=0)
+[ 4736.8s]   requests: pytest starting
+[ 4809.5s]   requests: pytest done in 72.7s (rc=0)
+[ 4809.5s]   requests: rstest starting (-n auto, --worker-timeout 120)
+[ 4823.1s]   requests: rstest done in 13.6s (rc=0)
+[ 4823.1s]   requests: rstest starting (-n auto, --worker-timeout 120)
+[ 4835.1s]   requests: rstest done in 12.0s (rc=0)
+[ 4835.1s]   requests: rstest starting (-n auto, --worker-timeout 120)
+[ 4847.1s]   requests: rstest done in 12.0s (rc=0)
+[ 4847.1s]   requests: rstest starting (-n auto, --worker-timeout 120)
+[ 4859.1s]   requests: rstest done in 12.0s (rc=0)
+[ 4859.1s]   requests: rstest starting (-n auto, --worker-timeout 120)
+[ 4871.1s]   requests: rstest done in 12.0s (rc=0)
+[ 4871.1s]   requests: rstest starting (-n auto, --worker-timeout 120)
+[ 4883.1s]   requests: rstest done in 12.0s (rc=0)
+[ 4883.1s]   requests: 6.06x (pytest 72.7s -> rstest 12.0s), parity 99.69%
+[ 4883.1s] spectrum: attrs
+[ 4883.1s]   attrs: pytest starting
+[ 4886.8s]   attrs: pytest done in 3.8s (rc=1)
+[ 4886.8s]   attrs: pytest starting
+[ 4890.5s]   attrs: pytest done in 3.7s (rc=1)
+[ 4890.5s]   attrs: pytest starting
+[ 4894.1s]   attrs: pytest done in 3.6s (rc=1)
+[ 4894.1s]   attrs: pytest starting
+[ 4897.8s]   attrs: pytest done in 3.7s (rc=1)
+[ 4897.8s]   attrs: pytest starting
+[ 4901.6s]   attrs: pytest done in 3.7s (rc=1)
+[ 4901.6s]   attrs: pytest starting
+[ 4905.3s]   attrs: pytest done in 3.7s (rc=1)
+[ 4905.3s]   attrs: rstest starting (-n auto, --worker-timeout 120)
+[ 4907.0s]   attrs: rstest done in 1.7s (rc=1)
+[ 4907.0s]   attrs: rstest starting (-n auto, --worker-timeout 120)
+[ 4908.7s]   attrs: rstest done in 1.7s (rc=1)
+[ 4908.7s]   attrs: rstest starting (-n auto, --worker-timeout 120)
+[ 4910.4s]   attrs: rstest done in 1.7s (rc=1)
+[ 4910.4s]   attrs: rstest starting (-n auto, --worker-timeout 120)
+[ 4912.1s]   attrs: rstest done in 1.7s (rc=1)
+[ 4912.1s]   attrs: rstest starting (-n auto, --worker-timeout 120)
+[ 4913.8s]   attrs: rstest done in 1.7s (rc=1)
+[ 4913.8s]   attrs: rstest starting (-n auto, --worker-timeout 120)
+[ 4915.6s]   attrs: rstest done in 1.7s (rc=1)
+[ 4915.6s]   attrs: 2.15x (pytest 3.7s -> rstest 1.7s), parity 100.0%
+[ 4915.6s] spectrum: pluggy
+[ 4915.6s]   pluggy: pytest starting
+[ 4915.8s]   pluggy: pytest done in 0.2s (rc=0)
+[ 4915.8s]   pluggy: pytest starting
+[ 4915.9s]   pluggy: pytest done in 0.1s (rc=0)
+[ 4915.9s]   pluggy: pytest starting
+[ 4916.0s]   pluggy: pytest done in 0.1s (rc=0)
+[ 4916.0s]   pluggy: pytest starting
+[ 4916.2s]   pluggy: pytest done in 0.1s (rc=0)
+[ 4916.2s]   pluggy: pytest starting
+[ 4916.3s]   pluggy: pytest done in 0.1s (rc=0)
+[ 4916.3s]   pluggy: pytest starting
+[ 4916.4s]   pluggy: pytest done in 0.1s (rc=0)
+[ 4916.4s]   pluggy: rstest starting (-n auto, --worker-timeout 120)
+[ 4916.6s]   pluggy: rstest done in 0.2s (rc=0)
+[ 4916.6s]   pluggy: rstest starting (-n auto, --worker-timeout 120)
+[ 4916.8s]   pluggy: rstest done in 0.2s (rc=0)
+[ 4916.8s]   pluggy: rstest starting (-n auto, --worker-timeout 120)
+[ 4917.0s]   pluggy: rstest done in 0.2s (rc=0)
+[ 4917.0s]   pluggy: rstest starting (-n auto, --worker-timeout 120)
+[ 4917.2s]   pluggy: rstest done in 0.2s (rc=0)
+[ 4917.2s]   pluggy: rstest starting (-n auto, --worker-timeout 120)
+[ 4917.3s]   pluggy: rstest done in 0.2s (rc=0)
+[ 4917.3s]   pluggy: rstest starting (-n auto, --worker-timeout 120)
+[ 4917.5s]   pluggy: rstest done in 0.2s (rc=0)
+[ 4917.5s]   pluggy: 0.74x (pytest 0.1s -> rstest 0.2s), parity 100.0%
+[ 4917.5s] spectrum: packaging
+[ 4917.5s]   packaging: pytest starting
+[ 4935.9s]   packaging: pytest done in 18.4s (rc=0)
+[ 4935.9s]   packaging: pytest starting
+[ 4954.1s]   packaging: pytest done in 18.2s (rc=0)
+[ 4954.1s]   packaging: pytest starting
+[ 4972.3s]   packaging: pytest done in 18.2s (rc=0)
+[ 4972.3s]   packaging: pytest starting
+[ 4990.5s]   packaging: pytest done in 18.2s (rc=0)
+[ 4990.5s]   packaging: pytest starting
+[ 5008.6s]   packaging: pytest done in 18.1s (rc=0)
+[ 5008.6s]   packaging: pytest starting
+[ 5026.8s]   packaging: pytest done in 18.2s (rc=0)
+[ 5026.8s]   packaging: rstest starting (-n auto, --worker-timeout 120)
+[ 5032.5s]   packaging: rstest done in 5.7s (rc=0)
+[ 5032.5s]   packaging: rstest starting (-n auto, --worker-timeout 120)
+[ 5038.1s]   packaging: rstest done in 5.6s (rc=0)
+[ 5038.1s]   packaging: rstest starting (-n auto, --worker-timeout 120)
+[ 5043.7s]   packaging: rstest done in 5.6s (rc=0)
+[ 5043.7s]   packaging: rstest starting (-n auto, --worker-timeout 120)
+[ 5049.4s]   packaging: rstest done in 5.7s (rc=0)
+[ 5049.4s]   packaging: rstest starting (-n auto, --worker-timeout 120)
+[ 5055.0s]   packaging: rstest done in 5.6s (rc=0)
+[ 5055.0s]   packaging: rstest starting (-n auto, --worker-timeout 120)
+[ 5060.7s]   packaging: rstest done in 5.7s (rc=0)
+[ 5060.8s]   packaging: 3.23x (pytest 18.2s -> rstest 5.6s), parity 100.0%
+[ 5060.8s] spectrum: more-itertools
+[ 5060.8s]   more-itertools: pytest starting
+[ 5067.3s]   more-itertools: pytest done in 6.5s (rc=0)
+[ 5067.3s]   more-itertools: pytest starting
+[ 5073.7s]   more-itertools: pytest done in 6.4s (rc=0)
+[ 5073.7s]   more-itertools: pytest starting
+[ 5080.0s]   more-itertools: pytest done in 6.3s (rc=0)
+[ 5080.0s]   more-itertools: pytest starting
+[ 5086.5s]   more-itertools: pytest done in 6.4s (rc=0)
+[ 5086.5s]   more-itertools: pytest starting
+[ 5092.8s]   more-itertools: pytest done in 6.3s (rc=0)
+[ 5092.8s]   more-itertools: pytest starting
+[ 5099.1s]   more-itertools: pytest done in 6.4s (rc=0)
+[ 5099.1s]   more-itertools: rstest starting (-n auto, --worker-timeout 120)
+[ 5103.9s]   more-itertools: rstest done in 4.8s (rc=0)
+[ 5103.9s]   more-itertools: rstest starting (-n auto, --worker-timeout 120)
+[ 5107.6s]   more-itertools: rstest done in 3.7s (rc=0)
+[ 5107.6s]   more-itertools: rstest starting (-n auto, --worker-timeout 120)
+[ 5111.3s]   more-itertools: rstest done in 3.7s (rc=0)
+[ 5111.3s]   more-itertools: rstest starting (-n auto, --worker-timeout 120)
+[ 5115.1s]   more-itertools: rstest done in 3.8s (rc=0)
+[ 5115.1s]   more-itertools: rstest starting (-n auto, --worker-timeout 120)
+[ 5118.9s]   more-itertools: rstest done in 3.8s (rc=0)
+[ 5118.9s]   more-itertools: rstest starting (-n auto, --worker-timeout 120)
+[ 5122.6s]   more-itertools: rstest done in 3.7s (rc=0)
+[ 5122.6s]   more-itertools: 1.71x (pytest 6.4s -> rstest 3.7s), parity 100.0%
+[ 5122.6s] spectrum: python-dateutil
+[ 5122.6s]   python-dateutil: pytest starting
+[ 5124.1s]   python-dateutil: pytest done in 1.6s (rc=0)
+[ 5124.1s]   python-dateutil: pytest starting
+[ 5125.6s]   python-dateutil: pytest done in 1.5s (rc=0)
+[ 5125.6s]   python-dateutil: pytest starting
+[ 5127.1s]   python-dateutil: pytest done in 1.5s (rc=0)
+[ 5127.1s]   python-dateutil: pytest starting
+[ 5128.5s]   python-dateutil: pytest done in 1.5s (rc=0)
+[ 5128.5s]   python-dateutil: pytest starting
+[ 5130.0s]   python-dateutil: pytest done in 1.5s (rc=0)
+[ 5130.0s]   python-dateutil: pytest starting
+[ 5131.4s]   python-dateutil: pytest done in 1.4s (rc=0)
+[ 5131.4s]   python-dateutil: rstest starting (-n auto, --worker-timeout 120)
+[ 5132.3s]   python-dateutil: rstest done in 0.9s (rc=0)
+[ 5132.3s]   python-dateutil: rstest starting (-n auto, --worker-timeout 120)
+[ 5133.2s]   python-dateutil: rstest done in 0.8s (rc=0)
+[ 5133.2s]   python-dateutil: rstest starting (-n auto, --worker-timeout 120)
+[ 5134.1s]   python-dateutil: rstest done in 0.9s (rc=0)
+[ 5134.1s]   python-dateutil: rstest starting (-n auto, --worker-timeout 120)
+[ 5135.0s]   python-dateutil: rstest done in 0.9s (rc=0)
+[ 5135.0s]   python-dateutil: rstest starting (-n auto, --worker-timeout 120)
+[ 5135.9s]   python-dateutil: rstest done in 0.9s (rc=0)
+[ 5135.9s]   python-dateutil: rstest starting (-n auto, --worker-timeout 120)
+[ 5136.9s]   python-dateutil: rstest done in 0.9s (rc=0)
+[ 5136.9s]   python-dateutil: 1.58x (pytest 1.5s -> rstest 0.9s), parity 100.0%
+[ 5136.9s] spectrum: jsonschema
+[ 5136.9s]   jsonschema: pytest starting
+[ 5140.9s]   jsonschema: pytest done in 4.0s (rc=0)
+[ 5140.9s]   jsonschema: pytest starting
+[ 5144.8s]   jsonschema: pytest done in 3.9s (rc=0)
+[ 5144.8s]   jsonschema: pytest starting
+[ 5148.7s]   jsonschema: pytest done in 3.9s (rc=0)
+[ 5148.7s]   jsonschema: pytest starting
+[ 5152.6s]   jsonschema: pytest done in 3.9s (rc=0)
+[ 5152.6s]   jsonschema: pytest starting
+[ 5156.5s]   jsonschema: pytest done in 3.9s (rc=0)
+[ 5156.5s]   jsonschema: pytest starting
+[ 5160.4s]   jsonschema: pytest done in 3.9s (rc=0)
+[ 5160.4s]   jsonschema: rstest starting (-n auto, --worker-timeout 120)
+[ 5161.7s]   jsonschema: rstest done in 1.3s (rc=0)
+[ 5161.7s]   jsonschema: rstest starting (-n auto, --worker-timeout 120)
+[ 5163.1s]   jsonschema: rstest done in 1.4s (rc=0)
+[ 5163.1s]   jsonschema: rstest starting (-n auto, --worker-timeout 120)
+[ 5164.5s]   jsonschema: rstest done in 1.4s (rc=0)
+[ 5164.5s]   jsonschema: rstest starting (-n auto, --worker-timeout 120)
+[ 5165.9s]   jsonschema: rstest done in 1.4s (rc=0)
+[ 5165.9s]   jsonschema: rstest starting (-n auto, --worker-timeout 120)
+[ 5167.3s]   jsonschema: rstest done in 1.4s (rc=0)
+[ 5167.3s]   jsonschema: rstest starting (-n auto, --worker-timeout 120)
+[ 5168.7s]   jsonschema: rstest done in 1.4s (rc=0)
+[ 5168.7s]   jsonschema: 2.77x (pytest 3.9s -> rstest 1.4s), parity 100.0%
+[ 5168.7s] spectrum: marshmallow
+[ 5168.7s]   marshmallow: pytest starting
+[ 5169.3s]   marshmallow: pytest done in 0.6s (rc=0)
+[ 5169.3s]   marshmallow: pytest starting
+[ 5169.8s]   marshmallow: pytest done in 0.5s (rc=0)
+[ 5169.8s]   marshmallow: pytest starting
+[ 5170.3s]   marshmallow: pytest done in 0.5s (rc=0)
+[ 5170.3s]   marshmallow: pytest starting
+[ 5170.8s]   marshmallow: pytest done in 0.5s (rc=0)
+[ 5170.8s]   marshmallow: pytest starting
+[ 5171.3s]   marshmallow: pytest done in 0.5s (rc=0)
+[ 5171.3s]   marshmallow: pytest starting
+[ 5171.8s]   marshmallow: pytest done in 0.5s (rc=0)
+[ 5171.8s]   marshmallow: rstest starting (-n auto, --worker-timeout 120)
+[ 5172.2s]   marshmallow: rstest done in 0.4s (rc=0)
+[ 5172.2s]   marshmallow: rstest starting (-n auto, --worker-timeout 120)
+[ 5172.7s]   marshmallow: rstest done in 0.4s (rc=0)
+[ 5172.7s]   marshmallow: rstest starting (-n auto, --worker-timeout 120)
+[ 5173.1s]   marshmallow: rstest done in 0.4s (rc=0)
+[ 5173.1s]   marshmallow: rstest starting (-n auto, --worker-timeout 120)
+[ 5173.6s]   marshmallow: rstest done in 0.4s (rc=0)
+[ 5173.6s]   marshmallow: rstest starting (-n auto, --worker-timeout 120)
+[ 5174.0s]   marshmallow: rstest done in 0.4s (rc=0)
+[ 5174.0s]   marshmallow: rstest starting (-n auto, --worker-timeout 120)
+[ 5174.4s]   marshmallow: rstest done in 0.4s (rc=0)
+[ 5174.4s]   marshmallow: 1.14x (pytest 0.5s -> rstest 0.4s), parity 100.0%
+[ 5174.4s] spectrum: structlog
+[ 5174.4s]   structlog: pytest starting
+[ 5175.2s]   structlog: pytest done in 0.7s (rc=0)
+[ 5175.2s]   structlog: pytest starting
+[ 5175.8s]   structlog: pytest done in 0.7s (rc=0)
+[ 5175.8s]   structlog: pytest starting
+[ 5176.5s]   structlog: pytest done in 0.7s (rc=0)
+[ 5176.5s]   structlog: pytest starting
+[ 5177.2s]   structlog: pytest done in 0.7s (rc=0)
+[ 5177.2s]   structlog: pytest starting
+[ 5177.8s]   structlog: pytest done in 0.7s (rc=0)
+[ 5177.8s]   structlog: pytest starting
+[ 5178.5s]   structlog: pytest done in 0.7s (rc=0)
+[ 5178.5s]   structlog: rstest starting (-n auto, --worker-timeout 120)
+[ 5179.0s]   structlog: rstest done in 0.5s (rc=0)
+[ 5179.0s]   structlog: rstest starting (-n auto, --worker-timeout 120)
+[ 5179.4s]   structlog: rstest done in 0.4s (rc=0)
+[ 5179.4s]   structlog: rstest starting (-n auto, --worker-timeout 120)
+[ 5179.9s]   structlog: rstest done in 0.5s (rc=0)
+[ 5179.9s]   structlog: rstest starting (-n auto, --worker-timeout 120)
+[ 5180.4s]   structlog: rstest done in 0.5s (rc=0)
+[ 5180.4s]   structlog: rstest starting (-n auto, --worker-timeout 120)
+[ 5181.0s]   structlog: rstest done in 0.5s (rc=0)
+[ 5181.0s]   structlog: rstest starting (-n auto, --worker-timeout 120)
+[ 5181.5s]   structlog: rstest done in 0.5s (rc=0)
+[ 5181.5s]   structlog: 1.25x (pytest 0.7s -> rstest 0.5s), parity 100.0%
+[ 5181.5s] spectrum: tenacity
+[ 5181.5s]   tenacity: pytest starting
+[ 5183.7s]   tenacity: pytest done in 2.2s (rc=0)
+[ 5183.7s]   tenacity: pytest starting
+[ 5185.7s]   tenacity: pytest done in 2.1s (rc=0)
+[ 5185.7s]   tenacity: pytest starting
+[ 5187.8s]   tenacity: pytest done in 2.1s (rc=0)
+[ 5187.8s]   tenacity: pytest starting
+[ 5189.9s]   tenacity: pytest done in 2.1s (rc=0)
+[ 5189.9s]   tenacity: pytest starting
+[ 5192.0s]   tenacity: pytest done in 2.1s (rc=0)
+[ 5192.0s]   tenacity: pytest starting
+[ 5194.0s]   tenacity: pytest done in 2.1s (rc=0)
+[ 5194.0s]   tenacity: rstest starting (-n auto, --worker-timeout 120)
+[ 5194.8s]   tenacity: rstest done in 0.8s (rc=0)
+[ 5194.8s]   tenacity: rstest starting (-n auto, --worker-timeout 120)
+[ 5195.6s]   tenacity: rstest done in 0.8s (rc=0)
+[ 5195.6s]   tenacity: rstest starting (-n auto, --worker-timeout 120)
+[ 5196.4s]   tenacity: rstest done in 0.8s (rc=0)
+[ 5196.4s]   tenacity: rstest starting (-n auto, --worker-timeout 120)
+[ 5197.3s]   tenacity: rstest done in 0.8s (rc=0)
+[ 5197.3s]   tenacity: rstest starting (-n auto, --worker-timeout 120)
+[ 5198.2s]   tenacity: rstest done in 0.9s (rc=0)
+[ 5198.2s]   tenacity: rstest starting (-n auto, --worker-timeout 120)
+[ 5199.0s]   tenacity: rstest done in 0.8s (rc=0)
+[ 5199.0s]   tenacity: 2.55x (pytest 2.1s -> rstest 0.8s), parity 100.0%
+[ 5199.0s] spectrum: freezegun
+[ 5199.0s]   freezegun: pytest starting
+[ 5199.8s]   freezegun: pytest done in 0.7s (rc=0)
+[ 5199.8s]   freezegun: pytest starting
+[ 5200.4s]   freezegun: pytest done in 0.7s (rc=0)
+[ 5200.4s]   freezegun: pytest starting
+[ 5201.1s]   freezegun: pytest done in 0.7s (rc=0)
+[ 5201.1s]   freezegun: pytest starting
+[ 5201.8s]   freezegun: pytest done in 0.7s (rc=0)
+[ 5201.8s]   freezegun: pytest starting
+[ 5202.5s]   freezegun: pytest done in 0.7s (rc=0)
+[ 5202.5s]   freezegun: pytest starting
+[ 5203.2s]   freezegun: pytest done in 0.7s (rc=0)
+[ 5203.2s]   freezegun: rstest starting (-n auto, --worker-timeout 120)
+[ 5203.6s]   freezegun: rstest done in 0.4s (rc=0)
+[ 5203.6s]   freezegun: rstest starting (-n auto, --worker-timeout 120)
+[ 5204.2s]   freezegun: rstest done in 0.5s (rc=0)
+[ 5204.2s]   freezegun: rstest starting (-n auto, --worker-timeout 120)
+[ 5204.7s]   freezegun: rstest done in 0.5s (rc=0)
+[ 5204.7s]   freezegun: rstest starting (-n auto, --worker-timeout 120)
+[ 5205.2s]   freezegun: rstest done in 0.5s (rc=0)
+[ 5205.2s]   freezegun: rstest starting (-n auto, --worker-timeout 120)
+[ 5205.8s]   freezegun: rstest done in 0.5s (rc=0)
+[ 5205.8s]   freezegun: rstest starting (-n auto, --worker-timeout 120)
+[ 5206.3s]   freezegun: rstest done in 0.5s (rc=0)
+[ 5206.3s]   freezegun: 1.27x (pytest 0.7s -> rstest 0.5s), parity 100.0%
+[ 5206.3s] spectrum: typer
+[ 5206.3s]   typer: pytest starting
+[ 5212.6s]   typer: pytest done in 6.3s (rc=1)
+[ 5212.6s]   typer: pytest starting
+[ 5219.0s]   typer: pytest done in 6.3s (rc=1)
+[ 5219.0s]   typer: pytest starting
+[ 5225.3s]   typer: pytest done in 6.3s (rc=1)
+[ 5225.3s]   typer: pytest starting
+[ 5231.6s]   typer: pytest done in 6.3s (rc=1)
+[ 5231.6s]   typer: pytest starting
+[ 5238.0s]   typer: pytest done in 6.4s (rc=1)
+[ 5238.0s]   typer: pytest starting
+[ 5244.3s]   typer: pytest done in 6.3s (rc=1)
+[ 5244.3s]   typer: rstest starting (-n auto, --worker-timeout 120)
+[ 5246.7s]   typer: rstest done in 2.5s (rc=1)
+[ 5246.7s]   typer: rstest starting (-n auto, --worker-timeout 120)
+[ 5249.1s]   typer: rstest done in 2.4s (rc=1)
+[ 5249.1s]   typer: rstest starting (-n auto, --worker-timeout 120)
+[ 5251.5s]   typer: rstest done in 2.4s (rc=1)
+[ 5251.5s]   typer: rstest starting (-n auto, --worker-timeout 120)
+[ 5253.9s]   typer: rstest done in 2.4s (rc=1)
+[ 5253.9s]   typer: rstest starting (-n auto, --worker-timeout 120)
+[ 5256.3s]   typer: rstest done in 2.4s (rc=1)
+[ 5256.3s]   typer: rstest starting (-n auto, --worker-timeout 120)
+[ 5258.7s]   typer: rstest done in 2.4s (rc=1)
+[ 5258.7s]   typer: 2.64x (pytest 6.3s -> rstest 2.4s), parity 100.0%
+[ 5258.7s] spectrum: sqlalchemy
+[ 5258.7s]   sqlalchemy: pytest starting
+[ 5736.5s]   sqlalchemy: pytest done in 477.8s (rc=1)
+[ 5736.5s]   sqlalchemy: pytest starting
+[ 6212.2s]   sqlalchemy: pytest done in 475.7s (rc=1)
+[ 6212.2s]   sqlalchemy: pytest starting
+[ 6687.4s]   sqlalchemy: pytest done in 475.3s (rc=1)
+[ 6687.5s]   sqlalchemy: pytest starting
+[ 7162.2s]   sqlalchemy: pytest done in 474.7s (rc=1)
+[ 7162.2s]   sqlalchemy: pytest starting
+[ 7636.7s]   sqlalchemy: pytest done in 474.5s (rc=1)
+[ 7636.7s]   sqlalchemy: pytest starting
+[ 8112.2s]   sqlalchemy: pytest done in 475.5s (rc=1)
+[ 8112.2s]   sqlalchemy: rstest starting (-n auto, --worker-timeout 120)
+[ 8186.5s]   sqlalchemy: rstest done in 74.3s (rc=1)
+[ 8186.5s]   sqlalchemy: rstest starting (-n auto, --worker-timeout 120)
+[ 8318.2s]   sqlalchemy: rstest done in 131.7s (rc=1)
+[ 8318.2s]   sqlalchemy: rstest starting (-n auto, --worker-timeout 120)
+[ 8388.8s]   sqlalchemy: rstest done in 70.6s (rc=1)
+[ 8388.8s]   sqlalchemy: rstest starting (-n auto, --worker-timeout 120)
+[ 8461.7s]   sqlalchemy: rstest done in 72.9s (rc=1)
+[ 8461.7s]   sqlalchemy: rstest starting (-n auto, --worker-timeout 120)
+[ 8545.2s]   sqlalchemy: rstest done in 83.4s (rc=1)
+[ 8545.2s]   sqlalchemy: rstest starting (-n auto, --worker-timeout 120)
+[ 8631.0s]   sqlalchemy: rstest done in 85.8s (rc=1)
+[ 8631.1s]   sqlalchemy: 5.70x (pytest 475.3s -> rstest 83.4s), parity 100.0%
+[ 8631.1s] spectrum: pydantic
+[ 8631.1s]   pydantic: pytest starting
+[ 8645.1s]   pydantic: pytest done in 14.1s (rc=1)
+[ 8645.1s]   pydantic: pytest starting
+[ 8658.5s]   pydantic: pytest done in 13.4s (rc=1)
+[ 8658.5s]   pydantic: pytest starting
+[ 8671.9s]   pydantic: pytest done in 13.4s (rc=1)
+[ 8671.9s]   pydantic: pytest starting
+[ 8685.2s]   pydantic: pytest done in 13.3s (rc=1)
+[ 8685.2s]   pydantic: pytest starting
+[ 8698.5s]   pydantic: pytest done in 13.3s (rc=1)
+[ 8698.5s]   pydantic: pytest starting
+[ 8711.8s]   pydantic: pytest done in 13.3s (rc=1)
+[ 8711.8s]   pydantic: rstest starting (-n auto, --worker-timeout 120)
+[ 8726.2s]   pydantic: rstest done in 14.4s (rc=1)
+[ 8726.2s]   pydantic: rstest starting (-n auto, --worker-timeout 120)
+[ 8740.7s]   pydantic: rstest done in 14.4s (rc=1)
+[ 8740.7s]   pydantic: rstest starting (-n auto, --worker-timeout 120)
+[ 8755.1s]   pydantic: rstest done in 14.4s (rc=1)
+[ 8755.1s]   pydantic: rstest starting (-n auto, --worker-timeout 120)
+[ 8769.4s]   pydantic: rstest done in 14.3s (rc=1)
+[ 8769.4s]   pydantic: rstest starting (-n auto, --worker-timeout 120)
+[ 8783.7s]   pydantic: rstest done in 14.3s (rc=1)
+[ 8783.7s]   pydantic: rstest starting (-n auto, --worker-timeout 120)
+[ 8798.0s]   pydantic: rstest done in 14.3s (rc=1)
+[ 8798.0s]   pydantic: 0.93x (pytest 13.3s -> rstest 14.3s), parity 99.98%
+[ 8798.0s] spectrum: arrow
+[ 8798.0s]   arrow: pytest starting
+[ 8801.0s]   arrow: pytest done in 3.0s (rc=0)
+[ 8801.0s]   arrow: pytest starting
+[ 8803.9s]   arrow: pytest done in 2.9s (rc=0)
+[ 8803.9s]   arrow: pytest starting
+[ 8806.8s]   arrow: pytest done in 2.9s (rc=0)
+[ 8806.8s]   arrow: pytest starting
+[ 8809.7s]   arrow: pytest done in 2.9s (rc=0)
+[ 8809.7s]   arrow: pytest starting
+[ 8812.6s]   arrow: pytest done in 2.9s (rc=0)
+[ 8812.6s]   arrow: pytest starting
+[ 8815.4s]   arrow: pytest done in 2.9s (rc=0)
+[ 8815.4s]   arrow: rstest starting (-n auto, --worker-timeout 120)
+[ 8816.9s]   arrow: rstest done in 1.4s (rc=0)
+[ 8816.9s]   arrow: rstest starting (-n auto, --worker-timeout 120)
+[ 8818.3s]   arrow: rstest done in 1.4s (rc=0)
+[ 8818.3s]   arrow: rstest starting (-n auto, --worker-timeout 120)
+[ 8819.7s]   arrow: rstest done in 1.4s (rc=0)
+[ 8819.7s]   arrow: rstest starting (-n auto, --worker-timeout 120)
+[ 8821.1s]   arrow: rstest done in 1.4s (rc=0)
+[ 8821.1s]   arrow: rstest starting (-n auto, --worker-timeout 120)
+[ 8822.5s]   arrow: rstest done in 1.4s (rc=0)
+[ 8822.5s]   arrow: rstest starting (-n auto, --worker-timeout 120)
+[ 8823.9s]   arrow: rstest done in 1.4s (rc=0)
+[ 8823.9s]   arrow: 2.03x (pytest 2.9s -> rstest 1.4s), parity 100.0%
+[ 8823.9s] spectrum: trio
+[ 8823.9s]   trio: pytest starting
+[ 8829.0s]   trio: pytest done in 5.1s (rc=0)
+[ 8829.0s]   trio: pytest starting
+[ 8833.7s]   trio: pytest done in 4.7s (rc=0)
+[ 8833.7s]   trio: pytest starting
+[ 8838.5s]   trio: pytest done in 4.8s (rc=0)
+[ 8838.5s]   trio: pytest starting
+[ 8843.4s]   trio: pytest done in 4.8s (rc=0)
+[ 8843.4s]   trio: pytest starting
+[ 8848.2s]   trio: pytest done in 4.8s (rc=0)
+[ 8848.2s]   trio: pytest starting
+[ 8852.9s]   trio: pytest done in 4.8s (rc=0)
+[ 8852.9s]   trio: rstest starting (-n auto, --worker-timeout 120)
+[ 8854.3s]   trio: rstest done in 1.3s (rc=1)
+[ 8854.3s]   trio: rstest starting (-n auto, --worker-timeout 120)
+[ 8855.7s]   trio: rstest done in 1.4s (rc=0)
+[ 8855.7s]   trio: rstest starting (-n auto, --worker-timeout 120)
+[ 8857.1s]   trio: rstest done in 1.4s (rc=0)
+[ 8857.1s]   trio: rstest starting (-n auto, --worker-timeout 120)
+[ 8858.4s]   trio: rstest done in 1.4s (rc=0)
+[ 8858.4s]   trio: rstest starting (-n auto, --worker-timeout 120)
+[ 8859.8s]   trio: rstest done in 1.4s (rc=0)
+[ 8859.8s]   trio: rstest starting (-n auto, --worker-timeout 120)
+[ 8861.2s]   trio: rstest done in 1.4s (rc=0)
+[ 8861.2s]   trio: 3.43x (pytest 4.8s -> rstest 1.4s), parity 100.0%
+[ 8861.2s] spectrum: anyio
+[ 8861.2s]   anyio: pytest starting
+[ 8919.1s]   anyio: pytest done in 57.9s (rc=1)
+[ 8919.1s]   anyio: pytest starting
+[ 8976.4s]   anyio: pytest done in 57.3s (rc=1)
+[ 8976.4s]   anyio: pytest starting
+[ 9033.5s]   anyio: pytest done in 57.1s (rc=1)
+[ 9033.5s]   anyio: pytest starting
+[ 9090.6s]   anyio: pytest done in 57.1s (rc=1)
+[ 9090.6s]   anyio: pytest starting
+[ 9147.7s]   anyio: pytest done in 57.1s (rc=1)
+[ 9147.7s]   anyio: pytest starting
+[ 9204.8s]   anyio: pytest done in 57.1s (rc=1)
+[ 9204.8s]   anyio: rstest starting (-n auto, --worker-timeout 120)
+[ 9220.0s]   anyio: rstest done in 15.2s (rc=1)
+[ 9220.0s]   anyio: rstest starting (-n auto, --worker-timeout 120)
+[ 9237.4s]   anyio: rstest done in 17.4s (rc=1)
+[ 9237.4s]   anyio: rstest starting (-n auto, --worker-timeout 120)
+[ 9254.7s]   anyio: rstest done in 17.2s (rc=1)
+[ 9254.7s]   anyio: rstest starting (-n auto, --worker-timeout 120)
+[ 9272.2s]   anyio: rstest done in 17.6s (rc=1)
+[ 9272.3s]   anyio: rstest starting (-n auto, --worker-timeout 120)
+[ 9289.9s]   anyio: rstest done in 17.6s (rc=1)
+[ 9289.9s]   anyio: rstest starting (-n auto, --worker-timeout 120)
+[ 9307.4s]   anyio: rstest done in 17.5s (rc=1)
+[ 9307.4s]   anyio: 3.25x (pytest 57.1s -> rstest 17.5s), parity 100.0%
+[ 9307.4s] spectrum: langgraph
+[ 9307.4s]   langgraph: pytest baseline starting (libs/checkpoint)
+[ 9436.4s]   langgraph: pytest libs/checkpoint done in 128.9s (rc=1)
+[ 9436.4s]   langgraph: pytest baseline starting (libs/sdk-py)
+[ 9437.0s]   langgraph: pytest libs/sdk-py done in 0.6s (rc=2)
+[ 9437.0s]   langgraph: pytest baseline starting (libs/checkpoint-sqlite)
+[ 9479.4s]   langgraph: pytest libs/checkpoint-sqlite done in 42.5s (rc=0)
+[ 9479.4s]   langgraph: pytest baseline starting (libs/prebuilt)
+[ 9480.5s]   langgraph: pytest libs/prebuilt done in 1.1s (rc=0)
+[ 9480.5s]   langgraph: pytest baseline starting (libs/cli)
+[ 9497.4s]   langgraph: pytest libs/cli done in 16.9s (rc=0)
+[ 9497.4s]   langgraph: pytest baseline starting (libs/checkpoint)
+[ 9623.5s]   langgraph: pytest libs/checkpoint done in 126.1s (rc=1)
+[ 9623.5s]   langgraph: pytest baseline starting (libs/sdk-py)
+[ 9624.0s]   langgraph: pytest libs/sdk-py done in 0.5s (rc=2)
+[ 9624.0s]   langgraph: pytest baseline starting (libs/checkpoint-sqlite)
+[ 9666.4s]   langgraph: pytest libs/checkpoint-sqlite done in 42.4s (rc=0)
+[ 9666.4s]   langgraph: pytest baseline starting (libs/prebuilt)
+[ 9667.4s]   langgraph: pytest libs/prebuilt done in 1.0s (rc=0)
+[ 9667.4s]   langgraph: pytest baseline starting (libs/cli)
+[ 9682.3s]   langgraph: pytest libs/cli done in 15.0s (rc=0)
+[ 9682.4s]   langgraph: pytest baseline starting (libs/checkpoint)
+[ 9810.4s]   langgraph: pytest libs/checkpoint done in 128.0s (rc=1)
+[ 9810.4s]   langgraph: pytest baseline starting (libs/sdk-py)
+[ 9810.9s]   langgraph: pytest libs/sdk-py done in 0.5s (rc=2)
+[ 9810.9s]   langgraph: pytest baseline starting (libs/checkpoint-sqlite)
+[ 9860.9s]   langgraph: pytest libs/checkpoint-sqlite done in 50.0s (rc=0)
+[ 9860.9s]   langgraph: pytest baseline starting (libs/prebuilt)
+[ 9861.9s]   langgraph: pytest libs/prebuilt done in 1.0s (rc=0)
+[ 9861.9s]   langgraph: pytest baseline starting (libs/cli)
+[ 9873.2s]   langgraph: pytest libs/cli done in 11.3s (rc=0)
+[ 9873.2s]   langgraph: pytest baseline starting (libs/checkpoint)
+[10002.8s]   langgraph: pytest libs/checkpoint done in 129.6s (rc=1)
+[10002.8s]   langgraph: pytest baseline starting (libs/sdk-py)
+[10003.3s]   langgraph: pytest libs/sdk-py done in 0.5s (rc=2)
+[10003.3s]   langgraph: pytest baseline starting (libs/checkpoint-sqlite)
+[10045.7s]   langgraph: pytest libs/checkpoint-sqlite done in 42.4s (rc=0)
+[10045.7s]   langgraph: pytest baseline starting (libs/prebuilt)
+[10046.7s]   langgraph: pytest libs/prebuilt done in 1.0s (rc=0)
+[10046.7s]   langgraph: pytest baseline starting (libs/cli)
+[10056.4s]   langgraph: pytest libs/cli done in 9.7s (rc=0)
+[10056.4s]   langgraph: pytest baseline starting (libs/checkpoint)
+[10183.4s]   langgraph: pytest libs/checkpoint done in 127.0s (rc=1)
+[10183.4s]   langgraph: pytest baseline starting (libs/sdk-py)
+[10183.9s]   langgraph: pytest libs/sdk-py done in 0.5s (rc=2)
+[10183.9s]   langgraph: pytest baseline starting (libs/checkpoint-sqlite)
+[10233.9s]   langgraph: pytest libs/checkpoint-sqlite done in 50.0s (rc=0)
+[10233.9s]   langgraph: pytest baseline starting (libs/prebuilt)
+[10235.0s]   langgraph: pytest libs/prebuilt done in 1.1s (rc=0)
+[10235.0s]   langgraph: pytest baseline starting (libs/cli)
+[10249.7s]   langgraph: pytest libs/cli done in 14.7s (rc=0)
+[10249.7s]   langgraph: pytest baseline starting (libs/checkpoint)
+[10383.9s]   langgraph: pytest libs/checkpoint done in 134.2s (rc=1)
+[10383.9s]   langgraph: pytest baseline starting (libs/sdk-py)
+[10384.4s]   langgraph: pytest libs/sdk-py done in 0.5s (rc=2)
+[10384.4s]   langgraph: pytest baseline starting (libs/checkpoint-sqlite)
+[10426.8s]   langgraph: pytest libs/checkpoint-sqlite done in 42.4s (rc=0)
+[10426.8s]   langgraph: pytest baseline starting (libs/prebuilt)
+[10427.9s]   langgraph: pytest libs/prebuilt done in 1.1s (rc=0)
+[10427.9s]   langgraph: pytest baseline starting (libs/cli)
+[10441.6s]   langgraph: pytest libs/cli done in 13.7s (rc=0)
+[10441.6s]   langgraph: rstest starting (-n auto, --worker-timeout 120)
+[10572.0s]   langgraph: rstest done in 130.4s (rc=2)
+[10572.0s]   langgraph: rstest starting (-n auto, --worker-timeout 120)
+[10700.9s]   langgraph: rstest done in 128.8s (rc=2)
+[10700.9s]   langgraph: rstest starting (-n auto, --worker-timeout 120)
+[10828.4s]   langgraph: rstest done in 127.5s (rc=2)
+[10828.4s]   langgraph: rstest starting (-n auto, --worker-timeout 120)
+[10959.1s]   langgraph: rstest done in 130.7s (rc=2)
+[10959.1s]   langgraph: rstest starting (-n auto, --worker-timeout 120)
+[11088.5s]   langgraph: rstest done in 129.5s (rc=2)
+[11088.5s]   langgraph: rstest starting (-n auto, --worker-timeout 120)
+[11222.4s]   langgraph: rstest done in 133.9s (rc=2)
+[11222.4s]   langgraph: 1.47x (pytest 190.8s -> rstest 129.5s), parity 100.0%
+[11222.4s] spectrum: langchain
+[11222.4s]   langchain: pytest baseline starting (libs/core)
+[11238.6s]   langchain: pytest libs/core done in 16.1s (rc=1)
+[11238.6s]   langchain: pytest baseline starting (libs/model-profiles)
+[11239.7s]   langchain: pytest libs/model-profiles done in 1.1s (rc=0)
+[11239.7s]   langchain: pytest baseline starting (libs/langchain_v1)
+[11263.9s]   langchain: pytest libs/langchain_v1 done in 24.2s (rc=1)
+[11263.9s]   langchain: pytest baseline starting (libs/core)
+[11280.0s]   langchain: pytest libs/core done in 16.0s (rc=1)
+[11280.0s]   langchain: pytest baseline starting (libs/model-profiles)
+[11281.2s]   langchain: pytest libs/model-profiles done in 1.3s (rc=0)
+[11281.2s]   langchain: pytest baseline starting (libs/langchain_v1)
+[11305.0s]   langchain: pytest libs/langchain_v1 done in 23.8s (rc=1)
+[11305.0s]   langchain: pytest baseline starting (libs/core)
+[11321.2s]   langchain: pytest libs/core done in 16.2s (rc=1)
+[11321.2s]   langchain: pytest baseline starting (libs/model-profiles)
+[11322.4s]   langchain: pytest libs/model-profiles done in 1.2s (rc=0)
+[11322.4s]   langchain: pytest baseline starting (libs/langchain_v1)
+[11346.3s]   langchain: pytest libs/langchain_v1 done in 23.9s (rc=1)
+[11346.3s]   langchain: pytest baseline starting (libs/core)
+[11362.6s]   langchain: pytest libs/core done in 16.3s (rc=1)
+[11362.6s]   langchain: pytest baseline starting (libs/model-profiles)
+[11363.9s]   langchain: pytest libs/model-profiles done in 1.4s (rc=0)
+[11363.9s]   langchain: pytest baseline starting (libs/langchain_v1)
+[11388.3s]   langchain: pytest libs/langchain_v1 done in 24.3s (rc=1)
+[11388.3s]   langchain: pytest baseline starting (libs/core)
+[11403.9s]   langchain: pytest libs/core done in 15.7s (rc=1)
+[11403.9s]   langchain: pytest baseline starting (libs/model-profiles)
+[11405.1s]   langchain: pytest libs/model-profiles done in 1.1s (rc=0)
+[11405.1s]   langchain: pytest baseline starting (libs/langchain_v1)
+[11429.4s]   langchain: pytest libs/langchain_v1 done in 24.3s (rc=1)
+[11429.4s]   langchain: pytest baseline starting (libs/core)
+[11445.2s]   langchain: pytest libs/core done in 15.9s (rc=1)
+[11445.2s]   langchain: pytest baseline starting (libs/model-profiles)
+[11446.5s]   langchain: pytest libs/model-profiles done in 1.2s (rc=0)
+[11446.5s]   langchain: pytest baseline starting (libs/langchain_v1)
+[11471.1s]   langchain: pytest libs/langchain_v1 done in 24.6s (rc=1)
+[11471.1s]   langchain: rstest starting (-n auto, --worker-timeout 120)
+[11495.5s]   langchain: rstest done in 24.4s (rc=1)
+[11495.5s]   langchain: rstest starting (-n auto, --worker-timeout 120)
+[11520.0s]   langchain: rstest done in 24.5s (rc=1)
+[11520.0s]   langchain: rstest starting (-n auto, --worker-timeout 120)
+[11544.2s]   langchain: rstest done in 24.2s (rc=1)
+[11544.2s]   langchain: rstest starting (-n auto, --worker-timeout 120)
+[11568.5s]   langchain: rstest done in 24.3s (rc=1)
+[11568.5s]   langchain: rstest starting (-n auto, --worker-timeout 120)
+[11592.7s]   langchain: rstest done in 24.2s (rc=1)
+[11592.7s]   langchain: rstest starting (-n auto, --worker-timeout 120)
+[11616.7s]   langchain: rstest done in 24.0s (rc=1)
+[11616.7s]   langchain: 1.71x (pytest 41.3s -> rstest 24.2s), parity 100.0%
+[11616.7s] spectrum: sympy
+[11616.7s]   sympy: pytest starting
+[11698.9s]   sympy: pytest done in 82.1s (rc=0)
+[11698.9s]   sympy: pytest starting
+[11781.1s]   sympy: pytest done in 82.2s (rc=0)
+[11781.1s]   sympy: pytest starting
+[11863.3s]   sympy: pytest done in 82.2s (rc=0)
+[11863.3s]   sympy: pytest starting
+[11945.3s]   sympy: pytest done in 82.0s (rc=0)
+[11945.3s]   sympy: pytest starting
+[12028.4s]   sympy: pytest done in 83.0s (rc=0)
+[12028.4s]   sympy: pytest starting
+[12111.5s]   sympy: pytest done in 83.1s (rc=0)
+[12111.5s]   sympy: rstest starting (-n auto, --worker-timeout 120)
+[12125.3s]   sympy: rstest done in 13.8s (rc=0)
+[12125.3s]   sympy: rstest starting (-n auto, --worker-timeout 120)
+[12138.6s]   sympy: rstest done in 13.3s (rc=0)
+[12138.6s]   sympy: rstest starting (-n auto, --worker-timeout 120)
+[12152.0s]   sympy: rstest done in 13.4s (rc=0)
+[12152.0s]   sympy: rstest starting (-n auto, --worker-timeout 120)
+[12165.1s]   sympy: rstest done in 13.1s (rc=0)
+[12165.1s]   sympy: rstest starting (-n auto, --worker-timeout 120)
+[12178.0s]   sympy: rstest done in 12.9s (rc=0)
+[12178.0s]   sympy: rstest starting (-n auto, --worker-timeout 120)
+[12190.9s]   sympy: rstest done in 12.9s (rc=0)
+[12190.9s]   sympy: 6.29x (pytest 82.2s -> rstest 13.1s), parity 100.0%
+[12190.9s] spectrum: scikit-learn
+[12190.9s]   scikit-learn: pytest starting
+[12223.4s]   scikit-learn: pytest done in 32.5s (rc=0)
+[12223.4s]   scikit-learn: pytest starting
+[12254.7s]   scikit-learn: pytest done in 31.3s (rc=0)
+[12254.7s]   scikit-learn: pytest starting
+[12286.2s]   scikit-learn: pytest done in 31.5s (rc=0)
+[12286.2s]   scikit-learn: pytest starting
+[12317.8s]   scikit-learn: pytest done in 31.6s (rc=0)
+[12317.8s]   scikit-learn: pytest starting
+[12349.3s]   scikit-learn: pytest done in 31.5s (rc=0)
+[12349.3s]   scikit-learn: pytest starting
+[12380.9s]   scikit-learn: pytest done in 31.6s (rc=0)
+[12380.9s]   scikit-learn: rstest starting (-n auto, --worker-timeout 120)
+[12387.5s]   scikit-learn: rstest done in 6.6s (rc=0)
+[12387.5s]   scikit-learn: rstest starting (-n auto, --worker-timeout 120)
+[12394.1s]   scikit-learn: rstest done in 6.6s (rc=0)
+[12394.1s]   scikit-learn: rstest starting (-n auto, --worker-timeout 120)
+[12400.2s]   scikit-learn: rstest done in 6.1s (rc=0)
+[12400.2s]   scikit-learn: rstest starting (-n auto, --worker-timeout 120)
+[12406.9s]   scikit-learn: rstest done in 6.6s (rc=0)
+[12406.9s]   scikit-learn: rstest starting (-n auto, --worker-timeout 120)
+[12413.5s]   scikit-learn: rstest done in 6.6s (rc=0)
+[12413.5s]   scikit-learn: rstest starting (-n auto, --worker-timeout 120)
+[12420.0s]   scikit-learn: rstest done in 6.5s (rc=0)
+[12420.0s]   scikit-learn: 4.77x (pytest 31.5s -> rstest 6.6s), parity 100.0%
+[12420.0s] spectrum: pretix
+[12420.0s]   pretix: pytest starting
+[12731.9s]   pretix: pytest done in 311.9s (rc=1)
+[12731.9s]   pretix: pytest starting
+[13038.5s]   pretix: pytest done in 306.6s (rc=1)
+[13038.5s]   pretix: pytest starting
+[13342.5s]   pretix: pytest done in 304.0s (rc=1)
+[13342.5s]   pretix: pytest starting
+[13648.3s]   pretix: pytest done in 305.8s (rc=1)
+[13648.3s]   pretix: pytest starting
+[13955.1s]   pretix: pytest done in 306.8s (rc=1)
+[13955.1s]   pretix: pytest starting
+[14261.3s]   pretix: pytest done in 306.2s (rc=1)
+[14261.3s]   pretix: rstest starting (-n auto, --worker-timeout 120)
+[14301.1s]   pretix: rstest done in 39.8s (rc=1)
+[14301.1s]   pretix: rstest starting (-n auto, --worker-timeout 120)
+[14341.2s]   pretix: rstest done in 40.1s (rc=1)
+[14341.2s]   pretix: rstest starting (-n auto, --worker-timeout 120)
+[14381.2s]   pretix: rstest done in 40.0s (rc=1)
+[14381.2s]   pretix: rstest starting (-n auto, --worker-timeout 120)
+[14420.9s]   pretix: rstest done in 39.8s (rc=1)
+[14420.9s]   pretix: rstest starting (-n auto, --worker-timeout 120)
+[14458.7s]   pretix: rstest done in 37.8s (rc=1)
+[14458.7s]   pretix: rstest starting (-n auto, --worker-timeout 120)
+[14498.2s]   pretix: rstest done in 39.4s (rc=1)
+[14498.2s]   pretix: 7.70x (pytest 306.2s -> rstest 39.8s), parity 100.0%
+[14498.2s] sweep: rich
+[14498.3s]   rich: rstest starting (-n 8, --worker-timeout 120)
+[14500.9s]   rich: rstest done in 2.6s (rc=1)
+[14500.9s]   rich: rstest starting (-n 8, --worker-timeout 120)
+[14503.4s]   rich: rstest done in 2.4s (rc=1)
+[14503.4s]   rich: rstest starting (-n 8, --worker-timeout 120)
+[14505.8s]   rich: rstest done in 2.4s (rc=1)
+[14505.8s]   rich: rstest starting (-n 8, --worker-timeout 120)
+[14508.3s]   rich: rstest done in 2.4s (rc=1)
+[14508.3s]   rich: rstest starting (-n 8, --worker-timeout 120)
+[14510.7s]   rich: rstest done in 2.4s (rc=1)
+[14510.7s]   rich: rstest starting (-n 8, --worker-timeout 120)
+[14513.1s]   rich: rstest done in 2.4s (rc=1)
+[14513.1s]   rich rstest -n 8: 1.51x (2.4s), parity 100.0%
+[14513.1s]   rich: xdist -n 8 starting
+[14515.9s]   rich: xdist -n 8 done in 2.7s (rc=1)
+[14515.9s]   rich: xdist -n 8 starting
+[14518.9s]   rich: xdist -n 8 done in 3.0s (rc=1)
+[14518.9s]   rich: xdist -n 8 starting
+[14521.6s]   rich: xdist -n 8 done in 2.7s (rc=1)
+[14521.6s]   rich: xdist -n 8 starting
+[14524.3s]   rich: xdist -n 8 done in 2.7s (rc=1)
+[14524.3s]   rich: xdist -n 8 starting
+[14527.0s]   rich: xdist -n 8 done in 2.7s (rc=1)
+[14527.0s]   rich: xdist -n 8 starting
+[14529.7s]   rich: xdist -n 8 done in 2.7s (rc=1)
+[14529.7s]   rich xdist -n 8: 1.36x (2.7s), parity 100.0%
+[14529.7s] sweep: django-allauth
+[14529.8s]   django-allauth: rstest starting (-n 8, --worker-timeout 120)
+[14535.5s]   django-allauth: rstest done in 5.8s (rc=0)
+[14535.5s]   django-allauth: rstest starting (-n 8, --worker-timeout 120)
+[14540.6s]   django-allauth: rstest done in 5.1s (rc=0)
+[14540.6s]   django-allauth: rstest starting (-n 8, --worker-timeout 120)
+[14545.7s]   django-allauth: rstest done in 5.0s (rc=0)
+[14545.7s]   django-allauth: rstest starting (-n 8, --worker-timeout 120)
+[14550.7s]   django-allauth: rstest done in 5.1s (rc=0)
+[14550.7s]   django-allauth: rstest starting (-n 8, --worker-timeout 120)
+[14555.8s]   django-allauth: rstest done in 5.1s (rc=0)
+[14555.8s]   django-allauth: rstest starting (-n 8, --worker-timeout 120)
+[14560.9s]   django-allauth: rstest done in 5.1s (rc=0)
+[14561.0s]   django-allauth rstest -n 8: 5.11x (5.1s), parity 100.0%
+[14561.0s]   django-allauth: xdist -n 8 starting
+[14569.6s]   django-allauth: xdist -n 8 done in 8.7s (rc=0)
+[14569.6s]   django-allauth: xdist -n 8 starting
+[14578.3s]   django-allauth: xdist -n 8 done in 8.7s (rc=0)
+[14578.3s]   django-allauth: xdist -n 8 starting
+[14587.0s]   django-allauth: xdist -n 8 done in 8.7s (rc=0)
+[14587.0s]   django-allauth: xdist -n 8 starting
+[14595.7s]   django-allauth: xdist -n 8 done in 8.7s (rc=0)
+[14595.7s]   django-allauth: xdist -n 8 starting
+[14604.4s]   django-allauth: xdist -n 8 done in 8.7s (rc=0)
+[14604.4s]   django-allauth: xdist -n 8 starting
+[14613.0s]   django-allauth: xdist -n 8 done in 8.7s (rc=0)
+[14613.0s]   django-allauth xdist -n 8: 3.00x (8.7s), parity 100.0%
+[14613.0s] sweep: aiohttp
+[14613.1s]   aiohttp: rstest starting (-n 8, --worker-timeout 120)
+[14680.3s]   aiohttp: rstest done in 67.2s (rc=0)
+[14680.3s]   aiohttp: rstest starting (-n 8, --worker-timeout 120)
+[14747.3s]   aiohttp: rstest done in 67.0s (rc=0)
+[14747.3s]   aiohttp: rstest starting (-n 8, --worker-timeout 120)
+[14814.3s]   aiohttp: rstest done in 67.0s (rc=0)
+[14814.3s]   aiohttp: rstest starting (-n 8, --worker-timeout 120)
+[14881.3s]   aiohttp: rstest done in 67.0s (rc=0)
+[14881.3s]   aiohttp: rstest starting (-n 8, --worker-timeout 120)
+[14948.3s]   aiohttp: rstest done in 67.0s (rc=0)
+[14948.3s]   aiohttp: rstest starting (-n 8, --worker-timeout 120)
+[15015.3s]   aiohttp: rstest done in 67.0s (rc=1)
+[15015.3s]   aiohttp rstest -n 8: 2.88x (67.0s), parity 99.98%
+[15015.3s]   aiohttp: xdist -n 8 starting
+[15175.7s]   aiohttp: xdist -n 8 done in 160.3s (rc=1)
+[15175.7s]   aiohttp: xdist -n 8 starting
+[15335.7s]   aiohttp: xdist -n 8 done in 160.0s (rc=1)
+[15335.7s]   aiohttp: xdist -n 8 starting
+[15495.6s]   aiohttp: xdist -n 8 done in 160.0s (rc=1)
+[15495.6s]   aiohttp: xdist -n 8 starting
+[15655.7s]   aiohttp: xdist -n 8 done in 160.1s (rc=1)
+[15655.7s]   aiohttp: xdist -n 8 starting
+[15815.7s]   aiohttp: xdist -n 8 done in 160.0s (rc=1)
+[15815.7s]   aiohttp: xdist -n 8 starting
+[15975.7s]   aiohttp: xdist -n 8 done in 160.0s (rc=1)
+[15975.7s]   aiohttp xdist -n 8: 1.21x (160.0s), parity 100.0%
+[15975.7s] sweep: pandas
+[15975.8s]   pandas: rstest starting (-n 8, --worker-timeout 120)
+[16013.4s]   pandas: rstest done in 37.7s (rc=1)
+[16013.4s]   pandas: rstest starting (-n 8, --worker-timeout 120)
+[16048.5s]   pandas: rstest done in 35.1s (rc=1)
+[16048.6s]   pandas: rstest starting (-n 8, --worker-timeout 120)
+[16083.8s]   pandas: rstest done in 35.2s (rc=1)
+[16083.8s]   pandas: rstest starting (-n 8, --worker-timeout 120)
+[16118.7s]   pandas: rstest done in 34.9s (rc=1)
+[16118.7s]   pandas: rstest starting (-n 8, --worker-timeout 120)
+[16153.7s]   pandas: rstest done in 35.0s (rc=1)
+[16153.7s]   pandas: rstest starting (-n 8, --worker-timeout 120)
+[16188.9s]   pandas: rstest done in 35.2s (rc=1)
+[16189.7s]   pandas rstest -n 8: 5.52x (35.1s), parity 100.0%
+[16189.7s]   pandas: xdist -n 8 starting
+[16301.6s]   pandas: xdist -n 8 done in 111.9s (rc=1)
+[16301.6s]   pandas: xdist -n 8 starting
+[16417.1s]   pandas: xdist -n 8 done in 115.6s (rc=1)
+[16417.1s]   pandas: xdist -n 8 starting
+[16532.4s]   pandas: xdist -n 8 done in 115.3s (rc=1)
+[16532.4s]   pandas: xdist -n 8 starting
+[16646.5s]   pandas: xdist -n 8 done in 114.1s (rc=1)
+[16646.5s]   pandas: xdist -n 8 starting
+[16757.9s]   pandas: xdist -n 8 done in 111.3s (rc=1)
+[16757.9s]   pandas: xdist -n 8 starting
+[16870.1s]   pandas: xdist -n 8 done in 112.3s (rc=1)
+[16870.8s]   pandas xdist -n 8: 1.70x (114.1s), parity 100.0%
+[16870.8s] sweep: flask
+[16870.9s]   flask: rstest starting (-n 8, --worker-timeout 120)
+[16871.3s]   flask: rstest done in 0.5s (rc=0)
+[16871.3s]   flask: rstest starting (-n 8, --worker-timeout 120)
+[16871.7s]   flask: rstest done in 0.4s (rc=0)
+[16871.7s]   flask: rstest starting (-n 8, --worker-timeout 120)
+[16872.1s]   flask: rstest done in 0.4s (rc=0)
+[16872.1s]   flask: rstest starting (-n 8, --worker-timeout 120)
+[16872.4s]   flask: rstest done in 0.4s (rc=0)
+[16872.4s]   flask: rstest starting (-n 8, --worker-timeout 120)
+[16872.8s]   flask: rstest done in 0.4s (rc=0)
+[16872.8s]   flask: rstest starting (-n 8, --worker-timeout 120)
+[16873.1s]   flask: rstest done in 0.4s (rc=0)
+[16873.1s]   flask rstest -n 8: 1.74x (0.4s), parity 100.0%
+[16873.1s]   flask: xdist -n 8 starting
+[16873.8s]   flask: xdist -n 8 done in 0.7s (rc=0)
+[16873.8s]   flask: xdist -n 8 starting
+[16874.5s]   flask: xdist -n 8 done in 0.7s (rc=0)
+[16874.5s]   flask: xdist -n 8 starting
+[16875.1s]   flask: xdist -n 8 done in 0.7s (rc=0)
+[16875.1s]   flask: xdist -n 8 starting
+[16875.8s]   flask: xdist -n 8 done in 0.6s (rc=0)
+[16875.8s]   flask: xdist -n 8 starting
+[16876.4s]   flask: xdist -n 8 done in 0.7s (rc=0)
+[16876.4s]   flask: xdist -n 8 starting
+[16877.1s]   flask: xdist -n 8 done in 0.7s (rc=0)
+[16877.1s]   flask xdist -n 8: 0.94x (0.7s), parity 100.0%
+[16877.1s] sweep: click
+[16877.2s]   click: rstest starting (-n 8, --worker-timeout 120)
+[16878.5s]   click: rstest done in 1.3s (rc=0)
+[16878.5s]   click: rstest starting (-n 8, --worker-timeout 120)
+[16879.8s]   click: rstest done in 1.3s (rc=0)
+[16879.8s]   click: rstest starting (-n 8, --worker-timeout 120)
+[16881.0s]   click: rstest done in 1.3s (rc=0)
+[16881.0s]   click: rstest starting (-n 8, --worker-timeout 120)
+[16882.3s]   click: rstest done in 1.3s (rc=0)
+[16882.3s]   click: rstest starting (-n 8, --worker-timeout 120)
+[16883.6s]   click: rstest done in 1.3s (rc=0)
+[16883.6s]   click: rstest starting (-n 8, --worker-timeout 120)
+[16884.9s]   click: rstest done in 1.3s (rc=0)
+[16884.9s]   click rstest -n 8: 1.59x (1.3s), parity 100.0%
+[16884.9s]   click: xdist -n 8 starting
+[16886.9s]   click: xdist -n 8 done in 2.0s (rc=0)
+[16886.9s]   click: xdist -n 8 starting
+[16888.9s]   click: xdist -n 8 done in 2.0s (rc=0)
+[16888.9s]   click: xdist -n 8 starting
+[16890.9s]   click: xdist -n 8 done in 2.0s (rc=0)
+[16890.9s]   click: xdist -n 8 starting
+[16893.0s]   click: xdist -n 8 done in 2.0s (rc=0)
+[16893.0s]   click: xdist -n 8 starting
+[16895.0s]   click: xdist -n 8 done in 2.1s (rc=0)
+[16895.0s]   click: xdist -n 8 starting
+[16897.0s]   click: xdist -n 8 done in 2.0s (rc=0)
+[16897.0s]   click xdist -n 8: 1.03x (2.0s), parity 100.0%
+[16897.0s] sweep: jinja2
+[16897.1s]   jinja2: rstest starting (-n 8, --worker-timeout 120)
+[16897.6s]   jinja2: rstest done in 0.5s (rc=0)
+[16897.6s]   jinja2: rstest starting (-n 8, --worker-timeout 120)
+[16898.0s]   jinja2: rstest done in 0.4s (rc=0)
+[16898.0s]   jinja2: rstest starting (-n 8, --worker-timeout 120)
+[16898.5s]   jinja2: rstest done in 0.4s (rc=0)
+[16898.5s]   jinja2: rstest starting (-n 8, --worker-timeout 120)
+[16898.9s]   jinja2: rstest done in 0.4s (rc=0)
+[16898.9s]   jinja2: rstest starting (-n 8, --worker-timeout 120)
+[16899.3s]   jinja2: rstest done in 0.4s (rc=0)
+[16899.3s]   jinja2: rstest starting (-n 8, --worker-timeout 120)
+[16899.8s]   jinja2: rstest done in 0.4s (rc=0)
+[16899.8s]   jinja2 rstest -n 8: 1.91x (0.4s), parity 100.0%
+[16899.8s]   jinja2: xdist -n 8 starting
+[16900.5s]   jinja2: xdist -n 8 done in 0.8s (rc=0)
+[16900.5s]   jinja2: xdist -n 8 starting
+[16901.2s]   jinja2: xdist -n 8 done in 0.7s (rc=0)
+[16901.2s]   jinja2: xdist -n 8 starting
+[16902.0s]   jinja2: xdist -n 8 done in 0.7s (rc=0)
+[16902.0s]   jinja2: xdist -n 8 starting
+[16902.7s]   jinja2: xdist -n 8 done in 0.7s (rc=0)
+[16902.7s]   jinja2: xdist -n 8 starting
+[16903.4s]   jinja2: xdist -n 8 done in 0.7s (rc=0)
+[16903.4s]   jinja2: xdist -n 8 starting
+[16904.2s]   jinja2: xdist -n 8 done in 0.7s (rc=0)
+[16904.2s]   jinja2 xdist -n 8: 1.12x (0.7s), parity 100.0%
+[16904.2s] sweep: werkzeug
+[16904.2s]   werkzeug: rstest starting (-n 8, --worker-timeout 120)
+[16905.9s]   werkzeug: rstest done in 1.6s (rc=0)
+[16905.9s]   werkzeug: rstest starting (-n 8, --worker-timeout 120)
+[16907.5s]   werkzeug: rstest done in 1.6s (rc=0)
+[16907.5s]   werkzeug: rstest starting (-n 8, --worker-timeout 120)
+[16908.9s]   werkzeug: rstest done in 1.4s (rc=0)
+[16908.9s]   werkzeug: rstest starting (-n 8, --worker-timeout 120)
+[16910.4s]   werkzeug: rstest done in 1.5s (rc=0)
+[16910.4s]   werkzeug: rstest starting (-n 8, --worker-timeout 120)
+[16911.9s]   werkzeug: rstest done in 1.5s (rc=0)
+[16911.9s]   werkzeug: rstest starting (-n 8, --worker-timeout 120)
+[16913.5s]   werkzeug: rstest done in 1.6s (rc=0)
+[16913.5s]   werkzeug rstest -n 8: 3.68x (1.5s), parity 100.0%
+[16913.5s]   werkzeug: xdist -n 8 starting
+[16915.4s]   werkzeug: xdist -n 8 done in 1.9s (rc=0)
+[16915.4s]   werkzeug: xdist -n 8 starting
+[16917.2s]   werkzeug: xdist -n 8 done in 1.8s (rc=0)
+[16917.2s]   werkzeug: xdist -n 8 starting
+[16919.1s]   werkzeug: xdist -n 8 done in 1.9s (rc=0)
+[16919.1s]   werkzeug: xdist -n 8 starting
+[16921.0s]   werkzeug: xdist -n 8 done in 1.9s (rc=0)
+[16921.0s]   werkzeug: xdist -n 8 starting
+[16923.0s]   werkzeug: xdist -n 8 done in 2.0s (rc=0)
+[16923.0s]   werkzeug: xdist -n 8 starting
+[16924.8s]   werkzeug: xdist -n 8 done in 1.9s (rc=0)
+[16924.8s]   werkzeug xdist -n 8: 2.95x (1.9s), parity 100.0%
+[16924.8s] sweep: itsdangerous
+[16924.9s]   itsdangerous: rstest starting (-n 8, --worker-timeout 120)
+[16925.2s]   itsdangerous: rstest done in 0.3s (rc=0)
+[16925.2s]   itsdangerous: rstest starting (-n 8, --worker-timeout 120)
+[16925.5s]   itsdangerous: rstest done in 0.2s (rc=0)
+[16925.5s]   itsdangerous: rstest starting (-n 8, --worker-timeout 120)
+[16925.7s]   itsdangerous: rstest done in 0.3s (rc=0)
+[16925.7s]   itsdangerous: rstest starting (-n 8, --worker-timeout 120)
+[16926.0s]   itsdangerous: rstest done in 0.2s (rc=0)
+[16926.0s]   itsdangerous: rstest starting (-n 8, --worker-timeout 120)
+[16926.2s]   itsdangerous: rstest done in 0.3s (rc=0)
+[16926.2s]   itsdangerous: rstest starting (-n 8, --worker-timeout 120)
+[16926.5s]   itsdangerous: rstest done in 0.2s (rc=0)
+[16926.5s]   itsdangerous rstest -n 8: 1.37x (0.2s), parity 100.0%
+[16926.5s]   itsdangerous: xdist -n 8 starting
+[16927.0s]   itsdangerous: xdist -n 8 done in 0.5s (rc=0)
+[16927.0s]   itsdangerous: xdist -n 8 starting
+[16927.5s]   itsdangerous: xdist -n 8 done in 0.5s (rc=0)
+[16927.5s]   itsdangerous: xdist -n 8 starting
+[16927.9s]   itsdangerous: xdist -n 8 done in 0.5s (rc=0)
+[16927.9s]   itsdangerous: xdist -n 8 starting
+[16928.4s]   itsdangerous: xdist -n 8 done in 0.5s (rc=0)
+[16928.4s]   itsdangerous: xdist -n 8 starting
+[16928.9s]   itsdangerous: xdist -n 8 done in 0.5s (rc=0)
+[16928.9s]   itsdangerous: xdist -n 8 starting
+[16929.4s]   itsdangerous: xdist -n 8 done in 0.5s (rc=0)
+[16929.4s]   itsdangerous xdist -n 8: 0.71x (0.5s), parity 100.0%
+[16929.4s] sweep: markupsafe
+[16929.5s]   markupsafe: rstest starting (-n 8, --worker-timeout 120)
+[16929.7s]   markupsafe: rstest done in 0.2s (rc=0)
+[16929.7s]   markupsafe: rstest starting (-n 8, --worker-timeout 120)
+[16929.9s]   markupsafe: rstest done in 0.2s (rc=0)
+[16929.9s]   markupsafe: rstest starting (-n 8, --worker-timeout 120)
+[16930.1s]   markupsafe: rstest done in 0.2s (rc=0)
+[16930.1s]   markupsafe: rstest starting (-n 8, --worker-timeout 120)
+[16930.3s]   markupsafe: rstest done in 0.2s (rc=0)
+[16930.3s]   markupsafe: rstest starting (-n 8, --worker-timeout 120)
+[16930.5s]   markupsafe: rstest done in 0.2s (rc=0)
+[16930.5s]   markupsafe: rstest starting (-n 8, --worker-timeout 120)
+[16930.7s]   markupsafe: rstest done in 0.2s (rc=0)
+[16930.7s]   markupsafe rstest -n 8: 0.80x (0.2s), parity 100.0%
+[16930.7s]   markupsafe: xdist -n 8 starting
+[16931.1s]   markupsafe: xdist -n 8 done in 0.4s (rc=0)
+[16931.1s]   markupsafe: xdist -n 8 starting
+[16931.6s]   markupsafe: xdist -n 8 done in 0.4s (rc=0)
+[16931.6s]   markupsafe: xdist -n 8 starting
+[16932.0s]   markupsafe: xdist -n 8 done in 0.4s (rc=0)
+[16932.0s]   markupsafe: xdist -n 8 starting
+[16932.4s]   markupsafe: xdist -n 8 done in 0.4s (rc=0)
+[16932.4s]   markupsafe: xdist -n 8 starting
+[16932.8s]   markupsafe: xdist -n 8 done in 0.4s (rc=0)
+[16932.8s]   markupsafe: xdist -n 8 starting
+[16933.2s]   markupsafe: xdist -n 8 done in 0.4s (rc=0)
+[16933.2s]   markupsafe xdist -n 8: 0.40x (0.4s), parity 100.0%
+[16933.2s] sweep: fastapi
+[16933.3s]   fastapi: rstest starting (-n 8, --worker-timeout 120)
+[16939.3s]   fastapi: rstest done in 6.0s (rc=0)
+[16939.3s]   fastapi: rstest starting (-n 8, --worker-timeout 120)
+[16944.7s]   fastapi: rstest done in 5.4s (rc=0)
+[16944.7s]   fastapi: rstest starting (-n 8, --worker-timeout 120)
+[16950.1s]   fastapi: rstest done in 5.4s (rc=0)
+[16950.1s]   fastapi: rstest starting (-n 8, --worker-timeout 120)
+[16955.5s]   fastapi: rstest done in 5.4s (rc=0)
+[16955.5s]   fastapi: rstest starting (-n 8, --worker-timeout 120)
+[16963.8s]   fastapi: rstest done in 8.4s (rc=0)
+[16963.8s]   fastapi: rstest starting (-n 8, --worker-timeout 120)
+[16969.2s]   fastapi: rstest done in 5.4s (rc=0)
+[16969.2s]   fastapi rstest -n 8: 4.50x (5.4s), parity 100.0%
+[16969.2s]   fastapi: xdist -n 8 starting
+[16985.0s]   fastapi: xdist -n 8 done in 15.7s (rc=0)
+[16985.0s]   fastapi: xdist -n 8 starting
+[17000.7s]   fastapi: xdist -n 8 done in 15.7s (rc=0)
+[17000.7s]   fastapi: xdist -n 8 starting
+[17016.4s]   fastapi: xdist -n 8 done in 15.8s (rc=0)
+[17016.4s]   fastapi: xdist -n 8 starting
+[17032.3s]   fastapi: xdist -n 8 done in 15.8s (rc=0)
+[17032.3s]   fastapi: xdist -n 8 starting
+[17048.0s]   fastapi: xdist -n 8 done in 15.7s (rc=0)
+[17048.0s]   fastapi: xdist -n 8 starting
+[17063.8s]   fastapi: xdist -n 8 done in 15.8s (rc=0)
+[17063.8s]   fastapi xdist -n 8: 1.54x (15.8s), parity 100.0%
+[17063.8s] sweep: starlette
+[17063.9s]   starlette: rstest starting (-n 8, --worker-timeout 120)
+[17065.1s]   starlette: rstest done in 1.1s (rc=1)
+[17065.1s]   starlette: rstest starting (-n 8, --worker-timeout 120)
+[17066.1s]   starlette: rstest done in 1.0s (rc=1)
+[17066.1s]   starlette: rstest starting (-n 8, --worker-timeout 120)
+[17067.1s]   starlette: rstest done in 1.0s (rc=1)
+[17067.1s]   starlette: rstest starting (-n 8, --worker-timeout 120)
+[17068.1s]   starlette: rstest done in 1.0s (rc=1)
+[17068.1s]   starlette: rstest starting (-n 8, --worker-timeout 120)
+[17069.2s]   starlette: rstest done in 1.1s (rc=1)
+[17069.2s]   starlette: rstest starting (-n 8, --worker-timeout 120)
+[17070.2s]   starlette: rstest done in 1.0s (rc=1)
+[17070.2s]   starlette rstest -n 8: 2.80x (1.0s), parity 100.0%
+[17070.2s]   starlette: xdist -n 8 starting
+[17071.7s]   starlette: xdist -n 8 done in 1.4s (rc=1)
+[17071.7s]   starlette: xdist -n 8 starting
+[17073.1s]   starlette: xdist -n 8 done in 1.4s (rc=1)
+[17073.1s]   starlette: xdist -n 8 starting
+[17074.5s]   starlette: xdist -n 8 done in 1.4s (rc=1)
+[17074.5s]   starlette: xdist -n 8 starting
+[17075.9s]   starlette: xdist -n 8 done in 1.4s (rc=1)
+[17075.9s]   starlette: xdist -n 8 starting
+[17077.3s]   starlette: xdist -n 8 done in 1.4s (rc=1)
+[17077.3s]   starlette: xdist -n 8 starting
+[17078.7s]   starlette: xdist -n 8 done in 1.4s (rc=1)
+[17078.7s]   starlette xdist -n 8: 2.03x (1.4s), parity 100.0%
+[17078.7s] sweep: httpx
+[17078.8s]   httpx: rstest starting (-n 8, --worker-timeout 120)
+[17321.4s]   httpx: rstest done in 242.6s (rc=1)
+[17321.4s]   httpx: rstest starting (-n 8, --worker-timeout 120)
+[17563.5s]   httpx: rstest done in 242.2s (rc=1)
+[17563.5s]   httpx: rstest starting (-n 8, --worker-timeout 120)
+[17805.8s]   httpx: rstest done in 242.3s (rc=1)
+[17805.8s]   httpx: rstest starting (-n 8, --worker-timeout 120)
+[18407.7s]   httpx: rstest done in 601.9s (rc=3)
+[18407.7s]   httpx: rstest starting (-n 8, --worker-timeout 120)
+[18529.7s]   httpx: rstest done in 121.9s (rc=1)
+[18529.7s]   httpx: rstest starting (-n 8, --worker-timeout 120)
+[18651.7s]   httpx: rstest done in 122.0s (rc=1)
+[18651.7s]   httpx rstest -n 8: 0.01x (242.2s), parity 99.51%
+[18651.7s]   httpx: xdist -n 8 starting

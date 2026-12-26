@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Default is direct dependencies only, which leaves transitive crates in
+    # Cargo.lock on versions with known advisories.
+    allow:
+      - dependency-type: all
     groups:
       rust-dependencies:
         patterns:
