@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 
 use super::coverage::carry_forward_coverage;
 use super::gates::build_run_meta;
-use super::{PostRun, RunConfig};
+use super::{GateCtx, PostRun, RunConfig};
 use crate::reporting::sink::Sink;
 use crate::reporting::{flakes, history, report};
 use crate::scheduling::{durations, pool, scope_costs, selection, walls};
@@ -215,18 +215,16 @@ fn write_report_json(
 /// the since-green and green-env records but not the history save.
 /// `own_prev_index` is the coverage index snapshot a non-incremental `--cov`
 /// run took before covtool rewrote it.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn record_run(
-    cfg: &RunConfig,
-    post: &PostRun,
+    ctx: GateCtx,
     outcome: &pool::PoolOutcome,
-    args: &[String],
     exitstatus: i32,
     history: history::RunHistory,
     own_prev_index: Option<&select::CoverageIndex>,
     fresh_index: bool,
     sink: &mut Sink,
 ) -> Result<()> {
+    let GateCtx { cfg, post, .. } = ctx;
     let PostRun {
         incremental_active,
         prev_index,
@@ -236,10 +234,10 @@ pub(super) fn record_run(
     // Each-mode ids carry the [gwN] suffix and every test ran N times, so
     // they would poison the duration cache used for LPT scheduling.
     if cfg.dist != pool::Dist::Each && !replay {
-        save_run_records(cfg, post, outcome, args, exitstatus, history, sink);
+        save_run_records(ctx, outcome, exitstatus, history, sink);
     }
-    write_final_report_json(cfg, post, outcome, cfg.n)?;
-    record_since_green(cfg, post, exitstatus, sink)?;
+    write_final_report_json(ctx, outcome)?;
+    record_since_green(ctx, exitstatus, sink)?;
     // --incremental: persist this run's green set (tests that ran green + the
     // carried-forward cached passes) so the next run skips what stays unchanged.
     // Recorded regardless of exit status: failures simply aren't in the green
@@ -256,7 +254,7 @@ pub(super) fn record_run(
         );
     }
     if !replay {
-        record_green_env(cfg, post, &outcome.run, args, exitstatus, sink);
+        record_green_env(ctx, &outcome.run, exitstatus, sink);
     }
     Ok(())
 }
@@ -287,16 +285,14 @@ pub(super) fn write_merged_lastfailed(cache_dir: &str, run: &report::Run) {
 
 /// Save this run's durations, scope costs, walls, peak RSS, flake and run
 /// history, then publish it with `--cache-push`.
-#[allow(clippy::too_many_arguments)]
 fn save_run_records(
-    cfg: &RunConfig,
-    post: &PostRun,
+    ctx: GateCtx,
     outcome: &pool::PoolOutcome,
-    args: &[String],
     exitstatus: i32,
     history: history::RunHistory,
     sink: &mut Sink,
 ) {
+    let GateCtx { cfg, post, args } = ctx;
     let n = cfg.n;
     let PostRun {
         start,
@@ -380,28 +376,18 @@ fn save_run_records(
     // segment (from the in-memory Run, not the merged local cache). A push
     // failure warns but never fails an otherwise-green run.
     if cfg.cache_push {
-        push_run(
-            cfg,
-            post,
-            &outcome.run,
-            history_slice,
-            exitstatus,
-            args,
-            sink,
-        );
+        push_run(ctx, &outcome.run, history_slice, exitstatus, sink);
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn push_run(
-    cfg: &RunConfig,
-    post: &PostRun,
+    ctx: GateCtx,
     run: &report::Run,
     history_slice: Option<history::RunSlice>,
     exitstatus: i32,
-    args: &[String],
     sink: &mut Sink,
 ) {
+    let GateCtx { cfg, post, .. } = ctx;
     let RunConfig {
         ref python,
         ref scope,
@@ -427,7 +413,7 @@ fn push_run(
     // green once every shard of it has pushed one.
     // A dirty tree's green proves nothing about HEAD (as `after_run`).
     let dirty = history_commit.is_some_and(|c| c.ends_with("-dirty"));
-    let green = (exitstatus == 0 && !dirty && whole_suite(cfg, post, run, args)).then(|| {
+    let green = (exitstatus == 0 && !dirty && whole_suite(ctx, run)).then(|| {
         crate::incremental::since_green::GreenPart {
             snapshot: crate::incremental::since_green::capture(
                 scope,
@@ -463,19 +449,15 @@ fn push_run(
 }
 
 /// Write `--report-json`, stamped with the sharding identity.
-fn write_final_report_json(
-    cfg: &RunConfig,
-    post: &PostRun,
-    outcome: &pool::PoolOutcome,
-    n: usize,
-) -> Result<()> {
+fn write_final_report_json(ctx: GateCtx, outcome: &pool::PoolOutcome) -> Result<()> {
+    let GateCtx { cfg, post, .. } = ctx;
     let PostRun {
         start,
         started_epoch,
         shard,
         ..
     } = *post;
-    let mut run_meta = build_run_meta(start, outcome.exitstatus, started_epoch, n);
+    let mut run_meta = build_run_meta(start, outcome.exitstatus, started_epoch, cfg.n);
     run_meta.warm = outcome.warm.clone();
     // Stamp the sharding identity so `rstest shard-verify` can reconcile the
     // per-shard reports. Only when we have a full-collection hash (parallel
@@ -497,12 +479,8 @@ fn write_final_report_json(
 /// it. Recorded only on green (exitstatus 0) — a failing test keeps being
 /// selected until it passes - and only on a clean tree, since a green dirty
 /// tree says nothing about HEAD itself.
-fn record_since_green(
-    cfg: &RunConfig,
-    post: &PostRun,
-    exitstatus: i32,
-    sink: &mut Sink,
-) -> Result<()> {
+fn record_since_green(ctx: GateCtx, exitstatus: i32, sink: &mut Sink) -> Result<()> {
+    let GateCtx { cfg, post, .. } = ctx;
     let PostRun {
         since_green,
         since_green_narrowed,
@@ -538,7 +516,8 @@ fn record_since_green(
 /// `--incremental` (cached entries), `--budget` or `--watch`. A green marker
 /// (local green env, or one pushed by `--cache-push`) needs this; a shard is
 /// the caller's call.
-fn whole_suite(cfg: &RunConfig, post: &PostRun, run: &report::Run, args: &[String]) -> bool {
+fn whole_suite(ctx: GateCtx, run: &report::Run) -> bool {
+    let GateCtx { cfg, post, args } = ctx;
     !cfg.path.is_passthrough()
         && !post.since_green
         && post.changed_base.is_none()
@@ -555,14 +534,8 @@ fn whole_suite(cfg: &RunConfig, post: &PostRun, run: &report::Run, args: &[Strin
 /// re-run of an old schedule is no baseline. Only a whole-suite run may
 /// record one: a passing `-k`/shard/cached/--changed/--budget subset proves
 /// nothing.
-fn record_green_env(
-    cfg: &RunConfig,
-    post: &PostRun,
-    run: &report::Run,
-    args: &[String],
-    exitstatus: i32,
-    sink: &mut Sink,
-) {
+fn record_green_env(ctx: GateCtx, run: &report::Run, exitstatus: i32, sink: &mut Sink) {
+    let GateCtx { cfg, post, .. } = ctx;
     let RunConfig {
         ref python,
         ref scope,
@@ -575,7 +548,7 @@ fn record_green_env(
         history_commit,
         ..
     } = *post;
-    let full_suite = shard.is_none() && whole_suite(cfg, post, run, args);
+    let full_suite = shard.is_none() && whole_suite(ctx, run);
     let dirty = history_commit.is_some_and(|c| c.ends_with("-dirty"));
     let now = crate::incremental::since_green::capture(
         scope,

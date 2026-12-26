@@ -280,6 +280,14 @@ struct PostRun<'a> {
     replay: bool,
 }
 
+/// The read-only inputs every post-run gate and record step shares.
+#[derive(Clone, Copy)]
+struct GateCtx<'a> {
+    cfg: &'a RunConfig,
+    post: &'a PostRun<'a>,
+    args: &'a [String],
+}
+
 /// What a run is stamped with: `HEAD` (`--since-green`'s record and the
 /// per-test history's commit), the history commit itself (`-dirty` like `git
 /// describe --dirty` when the checkout, not just the rootdir, has uncommitted
@@ -1054,7 +1062,12 @@ fn run_pipeline(
         replay: pinned.is_some(),
     };
     let session_status = outcome.exitstatus;
-    let exitstatus = gates::run_post_gates(&cfg, &mut outcome, &args, &post, history, sink);
+    let ctx = GateCtx {
+        cfg: &cfg,
+        post: &post,
+        args: &args,
+    };
+    let exitstatus = gates::run_post_gates(ctx, &mut outcome, history, sink);
     // Never return before the workers do: a caller (or the next --watch run)
     // may read what they write on exit.
     outcome.reap_workers();

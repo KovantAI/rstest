@@ -13,7 +13,7 @@ use super::coverage::{
 };
 use super::record::{record_run, write_merged_lastfailed};
 use super::summary::merge_fixtures;
-use super::{PostRun, RunConfig, RunPath};
+use super::{GateCtx, PostRun, RunConfig, RunPath};
 use crate::reporting::absorbed::{self, AbsorbedWait};
 use crate::reporting::sink::Sink;
 use crate::reporting::{history, html, junit, progress, report};
@@ -154,13 +154,12 @@ impl GateVerdicts {
 /// Returns the pool's exit status folded with the verdicts
 /// ([`GateVerdicts::exit_code`]).
 pub(super) fn run_post_gates(
-    cfg: &RunConfig,
+    ctx: GateCtx,
     outcome: &mut pool::PoolOutcome,
-    args: &[String],
-    post: &PostRun,
     mut history: history::RunHistory,
     sink: &mut Sink,
 ) -> Result<i32> {
+    let GateCtx { cfg, post, args } = ctx;
     let RunConfig {
         ref doctor_gate,
         ref scope,
@@ -214,17 +213,15 @@ pub(super) fn run_post_gates(
     let own_prev_index =
         (!passthrough && has_cov && !incremental_active).then(remote::load_local_cov_index);
     let (mut verdicts, fresh_index) = evaluate_gates(
-        cfg,
-        post,
+        ctx,
         outcome,
-        args,
         has_cov,
         want_diff,
         suite_wall,
         &mut history,
         sink,
     )?;
-    write_artifacts(cfg, post, outcome, suite_wall, &mut history)?;
+    write_artifacts(ctx, outcome, suite_wall, &mut history)?;
     let duration_regressions = match cfg.durations_regress {
         // Validated before the run (run::resolve_run_config).
         Some(ratio) => gate_durations_regress(ratio, &mut outcome.run, &mut history, sink),
@@ -243,10 +240,8 @@ pub(super) fn run_post_gates(
     // Every exit-code gate is settled here, before the green records below.
     let exitstatus = verdicts.exit_code(outcome.exitstatus);
     record_run(
-        cfg,
-        post,
+        ctx,
         outcome,
-        args,
         exitstatus,
         history,
         own_prev_index.as_ref(),
@@ -259,24 +254,22 @@ pub(super) fn run_post_gates(
 /// Phase 1 of [`run_post_gates`]: coverage (+ diff coverage), the doctor and
 /// the leak gate, in that order. Returns their verdicts (the durations gate
 /// is settled later) and whether covtool wrote a fresh coverage index.
-#[allow(clippy::too_many_arguments)]
 fn evaluate_gates(
-    cfg: &RunConfig,
-    post: &PostRun,
+    ctx: GateCtx,
     outcome: &mut pool::PoolOutcome,
-    args: &[String],
     has_cov: bool,
     want_diff: bool,
     suite_wall: f64,
     history: &mut history::RunHistory,
     sink: &mut Sink,
 ) -> Result<(GateVerdicts, bool)> {
+    let GateCtx { cfg, post, .. } = ctx;
     let passthrough = cfg.path.is_passthrough();
     let want_doctor = cfg.doctor && !passthrough;
     let mut verdicts = GateVerdicts::default();
     let mut fresh_index = false;
     if !passthrough && has_cov {
-        fresh_index = gate_coverage(cfg, post, outcome, args, want_diff, &mut verdicts, sink);
+        fresh_index = gate_coverage(ctx, outcome, want_diff, &mut verdicts, sink);
     }
     let culprits = absorbed_waits(&mut outcome.run, history, post.run_uid, want_doctor);
     verdicts.doctor = want_doctor
@@ -296,12 +289,12 @@ fn evaluate_gates(
 /// Phase 2 of [`run_post_gates`]: per-test leak marks and cached line numbers
 /// onto the run, then the junit/html reports and the merged lastfailed cache.
 fn write_artifacts(
-    cfg: &RunConfig,
-    post: &PostRun,
+    ctx: GateCtx,
     outcome: &mut pool::PoolOutcome,
     suite_wall: f64,
     history: &mut history::RunHistory,
 ) -> Result<()> {
+    let GateCtx { cfg, post, .. } = ctx;
     let PostRun {
         start,
         started_epoch,
@@ -343,14 +336,13 @@ fn write_artifacts(
 /// (both verdicts into `verdicts`), and return whether covtool wrote a fresh
 /// coverage index for this run.
 fn gate_coverage(
-    cfg: &RunConfig,
-    post: &PostRun,
+    ctx: GateCtx,
     outcome: &mut pool::PoolOutcome,
-    args: &[String],
     want_diff: bool,
     verdicts: &mut GateVerdicts,
     sink: &mut Sink,
 ) -> bool {
+    let GateCtx { cfg, post, args } = ctx;
     let RunConfig {
         path,
         mode,
@@ -472,7 +464,6 @@ fn absorbed_waits(
 
 /// The doctor report (`--doctor`, `--doctor-json`, `--doctor-md`, the CI
 /// summary) and the `--doctor-fail-on` gate. Returns whether the gate breached.
-#[allow(clippy::too_many_arguments)]
 fn gate_doctor(
     cfg: &RunConfig,
     outcome: &mut pool::PoolOutcome,
