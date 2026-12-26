@@ -158,7 +158,7 @@ jobs:
       - name: workflow dependencies pinned
         run: |
           python3 .github/scripts/check_workflow_pins.py
-          uvx --python 3.13 pytest@9.2.0 .github/scripts/test_check_workflow_pins.py
+          uvx --python 3.13 pytest@9.2.0 .github/scripts/test_check_workflow_pins.py .github/scripts/test_action_smoke.py
 
       - name: ruff check
         run: uvx ruff@0.16.5 check python/rstest_worker python/tests
