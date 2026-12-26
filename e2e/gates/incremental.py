@@ -148,6 +148,31 @@ def gate_since_green_incremental(g, args, binary):
         f"rc={r.returncode} baseline={_since_green_baseline(np)} " + r.stderr[-200:],
     )
 
+    # One shard is part of the suite too: its green says nothing about the
+    # tests on the other shards.
+    hp = g.tmp / "sgshard"
+    g.write("sgshard/test_one.py", "def test_one():\n    assert True\n")
+    g.write("sgshard/test_two.py", "def test_two():\n    assert True\n")
+    g.write("sgshard/pyproject.toml", "[tool.pytest.ini_options]\n")
+    git_init_commit(hp, "init")
+    henv = {"PYTHONPATH": str(hp)}
+    r = g.run("--since-green", "-n", "2", "--shard", "1/2", cwd=hp, env_extra=henv)
+    check(
+        "since-green: a green shard does not record a baseline",
+        r.returncode == 0
+        and "1 passed" in r.stdout
+        and _since_green_baseline(hp) is None
+        and "baseline not advanced" in r.stderr,
+        f"rc={r.returncode} baseline={_since_green_baseline(hp)} " + r.stderr[-200:],
+    )
+    # 1/1 is the whole suite, so it does record.
+    r = g.run("--since-green", "-n", "2", "--shard", "1/1", cwd=hp, env_extra=henv)
+    check(
+        "since-green: --shard 1/1 records the baseline",
+        r.returncode == 0 and "2 passed" in r.stdout and _since_green_baseline(hp) == _head_sha(hp),
+        f"rc={r.returncode} baseline={_since_green_baseline(hp)} " + r.stderr[-200:],
+    )
+
     # A gate that fails the run after the tests pass (--fail-on-leak here) makes
     # the run red: it must not advance the baseline either.
     lp = g.tmp / "sgleak"

@@ -447,6 +447,8 @@ is fully green**, so a failing test keeps being selected until it passes.
   uncommitted or untracked, as `--changed` sees it): a green run over local
   edits keeps the old baseline and says so on stderr. Commit, then run once
   more to advance it.
+- A run that leaves tests out (`-k`, `-m`, a path, `--deselect`, `--budget`,
+  `--shard`) doesn't advance it either, and says so on stderr.
 - First run (no baseline yet) runs everything.
 - The baseline is keyed to an environment fingerprint: the interpreter, the
   content of `uv.lock`, `poetry.lock`, `pdm.lock` and `requirements.txt`, and

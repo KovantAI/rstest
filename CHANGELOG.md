@@ -91,6 +91,12 @@ between 0.x releases and are listed here.
   test.** The single-worker run flushes `--stream-json` (and now
   `--output json`) before it waits for the next event, so a reader sees
   every finished test while the next one still runs.
+- **A green `--shard` no longer advances the `--since-green` baseline.** One
+  passing shard recorded `HEAD` as green for the whole suite, so a later
+  `--since-green` run could skip tests that were failing on another shard.
+  A sharded run now keeps the old baseline and says so, as `-k` and
+  `--budget` runs do. See
+  [How the baseline advances](docs/guides/since-green.md#how-the-baseline-advances).
 
 ## 0.16.0 (2026-12-22)
 
