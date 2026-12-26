@@ -1,13 +1,15 @@
 //! Run orchestration: the single-project pipeline (`execute`) and its helpers.
 //! `execute` is the entry point `main` and `watch` call. The monorepo driver
-//! lives in [`crate::mono::run`], the post-run gates/reports in [`gates`], and the
-//! `--collect-only` discovery doc in [`discovery`]. Worker-count sizing is in
-//! [`workers`], `--incremental` in [`incremental`], the lazy-collection choice
-//! in [`lazy`], cache maintenance in [`cache`], and the hand-off of a resolved
-//! run to its execution path in [`dispatch`], and `--quarantine` in
-//! [`quarantine`].
+//! lives in [`crate::mono::run`], the post-run gates/reports in [`gates`]
+//! (coverage plumbing in [`coverage`], persistence in [`record`]), the closing
+//! terminal output in [`summary`], and the `--collect-only` discovery doc in
+//! [`discovery`]. Worker-count sizing is in [`workers`], `--incremental` in
+//! [`incremental`], the lazy-collection choice in [`lazy`], cache maintenance
+//! in [`cache`], the hand-off of a resolved run to its execution path in
+//! [`dispatch`], and `--quarantine` in [`quarantine`].
 
 mod cache;
+mod coverage;
 pub(crate) mod discovery;
 mod dispatch;
 pub(crate) mod gates;
@@ -16,6 +18,8 @@ mod lazy;
 mod matrix;
 mod plugin_reports;
 mod quarantine;
+mod record;
+mod summary;
 mod workers;
 
 use std::ops::ControlFlow;
@@ -1011,7 +1015,7 @@ fn run_pipeline(
     }
 
     quarantine::apply_quarantine(cli, quarantine.as_ref(), &mut outcome, passthrough, sink)?;
-    gates::finalize_output(
+    summary::finalize_output(
         &mut outcome,
         passthrough,
         mode,
