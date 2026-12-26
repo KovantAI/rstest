@@ -4,6 +4,6 @@
 # Recompile the hash-pinned requirements.txt after editing:
 #   uv pip compile --universal --python-version 3.12 --generate-hashes docs/requirements.in -o docs/requirements.txt
 zensical==0.1.7
-pymdown-extensions==14.0
-pygments==2.21.0
+pymdown-extensions==14.0.1
+pygments==2.21.1
 markdown==3.11.4
