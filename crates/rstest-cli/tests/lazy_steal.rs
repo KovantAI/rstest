@@ -134,8 +134,12 @@ fn lazy_default_costs_nothing_when_no_file_is_over_share() {
 /// aiohttp's shape: the over-share file has fewer tests than a dispatch
 /// chunk (31 proxy tests, 153s, against a chunk of 34). Sent in chunks, the
 /// owner got the whole file in flight and stealing found nothing in its
-/// queue: lazy 158s against full 67s. 16 tests at 0.25s (4s) beside 4096
+/// queue: lazy 158s against full 67s. 16 tests at 0.5s (8s) beside 4096
 /// trivial ones (chunk 64 at `-n 4`).
+///
+/// Checks which workers ran the slow tests, not wall time: startup and the
+/// cheap tests take seconds on a busy CI runner, which hid the saving. 8s
+/// keeps the slow file going well after the cheap ones are done.
 #[test]
 fn lazy_splits_an_over_share_file_smaller_than_a_chunk() {
     let Some(venv) = common::pytest_env("pytest, rstest_worker") else {
@@ -147,9 +151,10 @@ fn lazy_splits_an_over_share_file_smaller_than_a_chunk() {
     std::fs::write(d.join("pytest.ini"), "[pytest]\n").unwrap();
     std::fs::write(
         d.join("test_slow.py"),
-        "import time\n\nimport pytest\n\n\n\
+        "import os\nimport time\n\nimport pytest\n\n\n\
          @pytest.mark.parametrize(\"i\", range(16))\n\
-         def test_slow(i):\n    time.sleep(0.25)\n",
+         def test_slow(i):\n    with open(\"slow_pids\", \"a\") as f:\n        \
+         f.write(f\"{os.getpid()}\\n\")\n    time.sleep(0.5)\n",
     )
     .unwrap();
     for i in 0..8 {
@@ -164,15 +169,18 @@ fn lazy_splits_an_over_share_file_smaller_than_a_chunk() {
     let lazy = ["-n", "4", "--collect", "lazy"];
     let (code, out, _) = run(&venv, &d, &lazy);
     assert_eq!(code, 0, "{out}");
-    let strict: Vec<&str> = lazy.iter().copied().chain(["--dist", "loadfile"]).collect();
-    let (code, out, affine) = run(&venv, &d, &strict);
-    assert_eq!(code, 0, "{out}");
-    let (code, out, split) = run(&venv, &d, &lazy);
+    // Only the warm run counts: the split needs the cached times.
+    let pids = d.join("slow_pids");
+    std::fs::remove_file(&pids).unwrap();
+    let (code, out, _) = run(&venv, &d, &lazy);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("4112 passed"), "{out}");
+    let ran = std::fs::read_to_string(&pids).unwrap();
+    assert_eq!(ran.lines().count(), 16, "{ran}");
+    let workers: std::collections::HashSet<&str> = ran.lines().collect();
     assert!(
-        split.as_secs_f64() < 0.75 * affine.as_secs_f64(),
-        "default lazy {split:?} not well under --dist loadfile {affine:?}"
+        workers.len() > 1,
+        "one worker ran the whole slow file: nothing was stolen\n{out}"
     );
     let _ = std::fs::remove_dir_all(&d);
 }

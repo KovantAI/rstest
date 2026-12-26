@@ -90,13 +90,25 @@ pub(super) fn auto_workers_by_cpu(args: &[String]) -> usize {
     }
     let cache = durations::load_costs();
     let t = sel.timed(&files, &cache, &rootdir);
+    size_by_cache(cores, &t, explicit, &cache)
+}
+
+/// Worker count from the cache folded over the selection. A cache with no
+/// test in the selection says nothing about it (another project's, found by
+/// a rootdir walk that climbed out of this one): size by cores and units.
+pub(super) fn size_by_cache(
+    cores: usize,
+    t: &Timed,
+    explicit: bool,
+    cache: &std::collections::HashMap<String, f64>,
+) -> usize {
     let mut n = match t.units() {
         0 => cores,
         units => cores.min(units),
     };
     if t.cold == 0 && t.tests > 0 {
         n = cap_workers_by_time(n, t.secs, t.tests);
-    } else if !explicit && !cache.is_empty() {
+    } else if !explicit && t.tests > 0 {
         // A partly timed whole suite: the cached time is the best estimate.
         n = cap_workers_by_time(n, cache.values().sum(), cache.len());
     }
