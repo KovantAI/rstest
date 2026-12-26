@@ -9,6 +9,7 @@ use super::{
 };
 use crate::reporting::absorbed::AbsorbedWait;
 use crate::reporting::sink::Sink;
+use crate::text::plural;
 
 /// The tuning hint a fixture hotspot warrants, from its scope + run profile.
 /// The threshold ladder lived verbatim in both the terminal and markdown
@@ -928,14 +929,6 @@ fn fixture_time_label(r: &DoctorReport) -> &'static str {
         "setup time across all workers"
     } else {
         "setup time"
-    }
-}
-
-fn plural(n: i64) -> &'static str {
-    if n == 1 {
-        ""
-    } else {
-        "s"
     }
 }
 

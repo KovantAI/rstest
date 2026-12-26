@@ -7,6 +7,20 @@ pub fn nodeid_file(nodeid: &str) -> &str {
     nodeid.split("::").next().unwrap_or(nodeid)
 }
 
+/// Plural suffix for a count: `1 rerun`, `0 reruns`, `2 reruns`.
+pub(crate) fn plural<T: PartialEq + From<u8>>(n: T) -> &'static str {
+    if n == T::from(1) {
+        ""
+    } else {
+        "s"
+    }
+}
+
+/// For serde's `skip_serializing_if`: leave a zero number out of the JSON.
+pub(crate) fn is_zero<T: Default + PartialEq>(n: &T) -> bool {
+    *n == T::default()
+}
+
 /// Drop Windows' `\\?\` extended-length prefix that `canonicalize` adds, so
 /// the path stays usable by tools (pytest, editors) that don't accept it.
 pub fn strip_verbatim(p: std::path::PathBuf) -> std::path::PathBuf {

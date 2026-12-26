@@ -127,7 +127,7 @@ pub struct TestEntry {
     pub cached: bool,
     /// Failed subtests (unittest `subTest` / the `subtests` fixture). Any
     /// makes `call` "failed"; each also counts as one `failed`, as in pytest.
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "crate::text::is_zero")]
     pub subtests_failed: u64,
     /// The parent's own call outcome once a subtest failed (`call` then reads
     /// "failed"): pytest counts the parent by it, apart from its subtests.
@@ -170,10 +170,6 @@ pub struct TestLeak {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(with = "String"))]
     pub allowed: Option<String>,
-}
-
-fn is_zero(n: &u64) -> bool {
-    *n == 0
 }
 
 /// Sharding identity stamped into report-json meta when `--shard K/N` is active,

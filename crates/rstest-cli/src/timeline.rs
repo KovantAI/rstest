@@ -25,12 +25,8 @@ pub struct Timeline {
     pub spans: Vec<Vec<[u32; 2]>>,
     /// Item starts not drawn: rerun attempts and tests redistributed after a
     /// crash (the journal keeps the first attempt only).
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "crate::text::is_zero")]
     pub untracked: u32,
-}
-
-fn is_zero(n: &u32) -> bool {
-    *n == 0
 }
 
 /// Records the journal's per-worker order and the matching spans. An empty

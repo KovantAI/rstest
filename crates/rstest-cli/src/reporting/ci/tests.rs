@@ -44,13 +44,6 @@ fn source_path_strips_nodeid_and_applies_prefix() {
     assert_eq!(source_path("bare", &None), "bare");
 }
 
-#[test]
-fn plural_suffix_only_past_one() {
-    assert_eq!(plural(0), "");
-    assert_eq!(plural(1), "");
-    assert_eq!(plural(2), "s");
-}
-
 // Build a Run with a call-failed test (line + longrepr), a setup-failed test
 // (no line, no longrepr), and a flaky-passed test, then drive both printers.
 // Output goes to the captured test stdout; the point is to cover every

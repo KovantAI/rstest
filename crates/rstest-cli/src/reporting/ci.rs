@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::report;
 use super::sink::Sink;
+use crate::text::plural;
 
 /// The `RSTEST_MONO_PROJECT` prefix (root-relative project path), set by the
 /// monorepo parent so child annotations resolve from the repo root, not cwd.
@@ -85,15 +86,6 @@ fn source_path(nodeid: &str, prefix: &Option<String>) -> String {
     match prefix {
         Some(p) => format!("{p}/{rel}"),
         None => rel.to_string(),
-    }
-}
-
-/// Plural suffix for a rerun count.
-fn plural(n: u32) -> &'static str {
-    if n > 1 {
-        "s"
-    } else {
-        ""
     }
 }
 
