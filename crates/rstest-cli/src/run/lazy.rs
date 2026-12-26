@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use super::dispatch::resolve_order;
-use super::names_a_selection;
+use super::preflight::names_a_selection;
 use super::workers::PER_TEST_OVERHEAD_SECS;
 use crate::cli::Cli;
 use crate::reporting::sink::Sink;

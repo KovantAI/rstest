@@ -12,6 +12,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Stdio};
 
+use super::RunConfig;
+use crate::reporting::progress::Mode;
 use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
 
@@ -56,7 +58,37 @@ fn wanted(effective_args: &[String], azure: bool) -> bool {
     azure
         || FLAGS
             .iter()
-            .any(|flag| super::session_flag_present(effective_args, flag))
+            .any(|flag| session_flag_present(effective_args, flag))
+}
+
+/// True when `flag` appears in `args` as a bare token (`--report-log out.x`) or
+/// its `=`-joined form (`--report-log=out.x`).
+pub(super) fn session_flag_present(args: &[String], flag: &str) -> bool {
+    let eq = format!("{flag}=");
+    args.iter().any(|a| a == flag || a.starts_with(&eq))
+}
+
+/// The run is over and its workers gone: let the report plugins write, through
+/// the live `controller` when there is one, else through a fresh session.
+/// `replay` is false when the post-run gates failed to run: the controller
+/// still ends its session, nothing is replayed.
+pub(super) fn finish_plugin_reports(
+    controller: Option<Controller>,
+    cfg: &RunConfig,
+    args: &[String],
+    run: &Run,
+    replay: bool,
+    sink: &mut Sink,
+) {
+    let machine_stdout = matches!(cfg.mode, Mode::Json | Mode::Tap);
+    let spool = cfg.worker_env.report_spool.as_deref();
+    match (controller, spool) {
+        (Some(c), _) => c.finish(spool, replay, run, machine_stdout, sink),
+        (None, Some(spool)) if replay => {
+            replay_spool(&cfg.python, spool, run, args, machine_stdout, sink);
+        }
+        _ => {}
+    }
 }
 
 /// Replay the spool into one plain session, after the workers exited (pytest-md
@@ -66,7 +98,7 @@ fn wanted(effective_args: &[String], azure: bool) -> bool {
 /// output (each plugin's "generated ... file" line, azurepipelines' `##vso`
 /// lines) follows rstest's summary on stdout, or on stderr when stdout is a
 /// machine-read stream. Never changes the run's exit code.
-pub(super) fn replay(
+fn replay_spool(
     python: &Path,
     spool: &Path,
     run: &Run,
@@ -127,7 +159,7 @@ const READY: &str = "rstest-controller-ready";
 fn controller_wanted(effective_args: &[String], ini: &[(String, Vec<String>)]) -> bool {
     ["--reportportal", "--pytestrail"]
         .iter()
-        .any(|flag| super::session_flag_present(effective_args, flag))
+        .any(|flag| session_flag_present(effective_args, flag))
         || ini.iter().any(|(key, value)| {
             key == "pytestrail"
                 && value.first().is_some_and(|v| {
@@ -224,7 +256,7 @@ impl Controller {
     /// The run is over: replay `spool` into the session (when it has
     /// reports and `replay` holds), let it finish, and print its output after
     /// rstest's (on stderr when stdout is machine-read).
-    pub(super) fn finish(
+    fn finish(
         mut self,
         spool: Option<&Path>,
         replay: bool,
