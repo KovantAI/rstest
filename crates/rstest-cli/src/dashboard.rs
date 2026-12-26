@@ -83,7 +83,7 @@ pub(crate) fn run_metrics(h: &History) -> std::collections::HashMap<u64, RunMetr
                 RunMetrics {
                     wall,
                     efficiency: (multi && room > 0.0).then(|| busy.iter().sum::<f64>() / room),
-                    imbalance: multi.then(|| if max > 0.0 { (max - min) / max } else { 0.0 }),
+                    imbalance: multi.then_some(if max > 0.0 { (max - min) / max } else { 0.0 }),
                     long_pole: pole.get(&r.seq).copied().unwrap_or(0.0),
                 },
             ))
