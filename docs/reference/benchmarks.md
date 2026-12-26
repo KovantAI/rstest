@@ -240,6 +240,34 @@ an xdist controller; rstest gives each worker its own report server, so the
 package runs unmodified at the full worker count (see
 [xdist hooks](../concepts/xdist-hooks.md#numprocesses-visibility)).
 
+## Fork pool on Linux
+
+[`--fork-pool=app`](cli.md#-fork-pool) against plain worker spawns, on a
+GitHub `ubuntu-latest` runner (AMD EPYC 9V45, 4 logical CPUs, `-n auto`),
+rstest 0.16.0 at `f23dd60e`. Each repeat runs `plain`, `app` and `plain2`
+back to back; the ratio is `app / plain` per repeat, median of 10 after one
+warm-up, with a distribution-free interval (2nd to 9th sorted ratio, 97.9%).
+`plain2 / plain` is the noise control: it tied on every suite, so the
+verdicts stand.
+
+| Suite | Plain (median) | `app` / plain | Interval | Verdict |
+|---|--:|--:|---|---|
+| jsonschema | 5.1s | 0.912 | 0.852-0.924 | faster, 8.8% |
+| django-allauth | 18.9s | 0.946 | 0.899-0.997 | faster, 5.5% |
+| typer | 5.5s | 0.987 | 0.934-0.999 | faster, 1.3% |
+| attrs | 4.1s | 0.989 | 0.896-1.018 | tie |
+| anyio | 27.9s | 0.968 | 0.941-1.033 | tie |
+| trio | 5.1s | 1.066 | 0.919-1.155 | tie |
+| langchain | 40.1s | 1.004 | 0.576-1.754 | tie (runner too noisy to tell) |
+
+Parity was 100% on every `app` run except one typer and one anyio test,
+which also differed in the `plain2` control: flakes, not the fork. The
+`app` gain is smaller than on the M4 Max (typer +13.4%, trio +11.4% against
+`--fork-pool=core`,
+[`2026-11-12-warm-template-ab-final.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results)):
+with 4 workers there are fewer per-worker imports to save. Raw:
+[`2026-12-23-fork-pool-ab-linux.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results).
+
 ## Reading the numbers
 
 - **aiohttp is the headline** and deserves its asterisk: one file,
