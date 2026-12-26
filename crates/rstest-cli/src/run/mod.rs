@@ -258,8 +258,8 @@ struct PostRun<'a> {
     changed_base: Option<&'a str>,
     since_green: bool,
     /// The user narrowed a `--since-green` run (`-k`/`-m`/a path/`--deselect`/
-    /// `--budget`): its green proves nothing about the tests left out, so no
-    /// baseline.
+    /// `--budget`/`--shard`): its green proves nothing about the tests left
+    /// out, so no baseline.
     since_green_narrowed: bool,
     head: &'a Option<String>,
     env_fp: &'a str,
@@ -1038,7 +1038,8 @@ fn run_pipeline(
         shard: inc.shard,
         changed_base: changed_base.as_deref(),
         since_green,
-        since_green_narrowed,
+        // A shard is resolved after selection, so it is folded in here.
+        since_green_narrowed: since_green_narrowed || inc.shard.is_some(),
         head: &head,
         env_fp: &env_fp,
         history_commit: history_commit.as_deref(),

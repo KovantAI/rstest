@@ -1357,7 +1357,7 @@ fn record_since_green(
     } = *post;
     if since_green && exitstatus == 0 && since_green_narrowed {
         sink.warn(
-            "rstest: --since-green: green run was narrowed (-k/-m/path/--deselect/--budget); \
+            "rstest: --since-green: green run was narrowed (-k/-m/path/--deselect/--budget/--shard); \
              baseline not advanced",
         );
     } else if since_green && exitstatus == 0 {

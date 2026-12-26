@@ -65,12 +65,16 @@ rstest: no tests affected by 0 changed file(s)
 
 ![No baseline or a changed environment runs everything; otherwise the diff from the baseline is run. Only a fully green run on a clean working tree moves the baseline to HEAD.](../assets/since-green.svg)
 
-The baseline moves to `HEAD` only when **both** hold:
+The baseline moves to `HEAD` only when **all** hold:
 
 - **The run is fully green** (exit 0). A red run leaves the baseline where it
   was, so the change that broke a test stays in the diff, and its tests keep
   being selected, until a run passes. A run where nothing is affected counts
   as green.
+- **The run is not narrowed further.** A green run with `-k`, `-m`, a path,
+  `--deselect`, `--budget` or `--shard K/N` leaves tests out, so it keeps the
+  old baseline and says so. Sharded jobs therefore never move the baseline
+  after running tests: an unsharded `--since-green` run has to.
 - **The working tree is clean** as `--changed` sees it: nothing modified,
   staged or untracked, ignoring runner artifacts (`.rstest_cache`,
   `.pytest_cache`, `__pycache__`, `htmlcov`, `.coverage*`, `coverage.xml`).
