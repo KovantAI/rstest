@@ -266,10 +266,21 @@ def _run_workers(tmp_path: Path, holds: list[float], select: str, stagger: float
             subprocess.Popen(cmd, env=env, cwd=tmp_path, stdout=subprocess.PIPE, text=True)
         )
     outs = [p.communicate(timeout=60)[0] for p in procs]
-    events = sorted(
+    return outs, _events(tmp_path)
+
+
+def _events(tmp_path: Path) -> list[tuple[str, str]]:
+    events = [
         line.split(" ", 2) for p in tmp_path.glob("log.*") for line in p.read_text().splitlines()
-    )
-    return outs, [(w, msg) for _, w, msg in events]
+    ]
+    events.sort(key=lambda e: float(e[0]))  # as strings, "100.1" < "99.9"
+    return [(w, msg) for _, w, msg in events]
+
+
+def test_events_sort_by_time_when_the_clock_gains_a_digit(tmp_path):
+    (tmp_path / "log.1").write_text("99.9 gw0 session over\n100.2 gw0 teardown\n")
+    (tmp_path / "log.2").write_text("100.1 gw1 test done\n")
+    assert [m for _, m in _events(tmp_path)] == ["session over", "test done", "teardown"]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="fcntl locks; msvcrt path untested here")
