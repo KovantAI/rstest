@@ -110,6 +110,9 @@ between 0.x releases and are listed here.
   A sharded run now keeps the old baseline and says so, as `-k` and
   `--budget` runs do. See
   [How the baseline advances](docs/guides/since-green.md#how-the-baseline-advances).
+- **The action's `cache-backend: artifact` uploads its segments.** They are
+  staged in a dot-directory, which `actions/upload-artifact` skips by
+  default, so nothing was uploaded and later runs never warmed from them.
 
 ## 0.16.0 (2026-12-22)
 
