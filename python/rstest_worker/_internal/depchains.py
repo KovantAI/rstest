@@ -55,7 +55,7 @@ def _name(nodeid: str, scope: str) -> str | None:
     return parts[-1] if len(parts) == want else None
 
 
-def chains(items: list[Any], config: Any) -> dict[str, int]:
+def chains(items: list[Any], config: Any) -> dict[str, int]:  # noqa: C901 - one union-find
     """`{index: chain root index}` for the linked tests in `items`, empty when
     neither pytest-dependency nor an ordering plugin is loaded. Keys are
     stringified indices (the wire format of `groups`); only tests that share

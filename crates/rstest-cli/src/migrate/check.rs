@@ -164,6 +164,10 @@ pub struct PolluterJson {
 /// (WILL-bail id or parallel-only failure), 2 = the parallel pass produced no
 /// outcomes to judge. `json_path` writes findings as JSON.
 /// `allow` holds accepted-finding substrings: reported but excluded from the gate.
+#[expect(
+    clippy::too_many_lines,
+    reason = "linear: collect twice, judge ids, run in parallel, report"
+)]
 pub fn run_migrate_check(
     python: &Path,
     args: &[String],

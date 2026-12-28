@@ -31,6 +31,10 @@ const SLOWEST_PASSED: usize = 10;
 // Trailing `\n`s in the format strings are deliberate — they keep the emitted
 // HTML source line-broken and readable, not a missing-writeln mistake.
 #[allow(clippy::write_with_newline)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "linear: the page's sections in order"
+)]
 pub fn write(path: &Path, run: &Run, meta: &RunMeta, history: &History) -> Result<()> {
     let counts = run.counts();
     // Tests, not reports: `counts` follows pytest's per-report accounting, so a

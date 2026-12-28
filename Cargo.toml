@@ -23,3 +23,6 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 
 [workspace.lints.clippy]
 all = "deny"
+# Limit in clippy.toml. Over it on purpose: `#[expect(..., reason = "...")]`,
+# which fails the lint in turn once the function is back under the limit.
+too_many_lines = "deny"

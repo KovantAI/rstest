@@ -467,6 +467,10 @@ pub fn run_explain(sink: &mut Sink, nodeid: &str, json: bool) -> Result<i32> {
     Ok(if report.found { 0 } else { 1 })
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "linear: the report's fields in order"
+)]
 fn render(sink: &mut Sink, r: &ExplainReport) {
     let pal = sink.palette();
     if !r.found {

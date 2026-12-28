@@ -124,6 +124,20 @@ def unpicklable():
     log("unpicklable teardown")
 
 
+@pytest.fixture(scope="session")
+def crashy():
+    # Whichever worker sets it up first dies there, holding the lock.
+    log("setup")
+    try:
+        open(f"{LOG}-crashed", "x").close()
+    except FileExistsError:
+        yield os.getpid()
+        log("teardown")
+    else:
+        wait_for_others()
+        os._exit(3)
+
+
 @pytest.fixture(scope="module")
 def narrow():
     return 1
@@ -148,6 +162,18 @@ def test_containers(containers):
     wait_for_others_to_hold_it()
     time.sleep(float(os.environ["HOLD"]))
     log("test done")
+
+
+def test_owner_dies(stack):
+    wait_for_others_to_hold_it()
+    if stack["pid"] == os.getpid():
+        os._exit(3)
+    time.sleep(0.3)
+    log("survived")
+
+
+def test_crashy(crashy):
+    assert crashy == os.getpid()
 
 
 def test_half_built(half_built):
@@ -208,7 +234,7 @@ from rstest_worker._internal.shared import SharedFixtures
 root, worker, *args = sys.argv[1:]
 time.sleep(float(os.environ["DELAY"]))
 names = {"stack", "containers", "half_built", "broken", "no_docker", "unpicklable", "narrow"}
-names.add("@testcontainers")
+names |= {"crashy", "@testcontainers"}
 plugin = SharedFixtures(names, Path(root), worker)
 sys.exit(runner_pytest._pytest_main([*args, "-p", "no:cacheprovider", "-rA"], plugins=[plugin]))
 """
@@ -314,6 +340,120 @@ def test_unpicklable_value_is_torn_down_and_fails(tmp_path):
     assert "1 error" in outs[0]
     assert "returned a value pickle cannot serialize" in outs[0]
     assert ("gw0", "unpicklable teardown") in events
+
+
+@pytest.mark.skipif(os.name == "nt", reason="fcntl locks; msvcrt path untested here")
+def test_worker_dying_in_setup_leaves_it_to_the_next(tmp_path):
+    outs, events = _run_workers(tmp_path, [0.0, 0.0], "test_crashy")
+    assert sum("1 passed" in out for out in outs) == 1, outs
+    setups = [w for w, msg in events if msg == "setup"]
+    assert sorted(setups) == ["gw0", "gw1"], events
+    assert [w for w, msg in events if msg == "teardown"] == setups[1:], events
+
+
+@pytest.mark.skipif(os.name == "nt", reason="fcntl locks; msvcrt path untested here")
+def test_owner_dying_after_setup_leaves_the_value_to_its_users(tmp_path):
+    outs, events = _run_workers(tmp_path, [0.0, 0.0], "test_owner_dies")
+    assert sum("1 passed" in out for out in outs) == 1, outs
+    [owner] = [w for w, msg in events if msg == "setup"]
+    [survivor] = [w for w, msg in events if msg == "survived"]
+    assert survivor != owner
+    # Only the owner has the generator: nobody else can tear it down.
+    assert "teardown" not in [msg for _, msg in events], events
+
+
+class _Fixture:
+    """A generator fixture shared by workers played by this one process (each
+    opens its own lock files, so they exclude each other as processes do)."""
+
+    def __init__(self, home, make=lambda: "value"):
+        self.home, self.make, self.log = home, make, []
+
+    def _func(self):
+        self.log.append("setup")
+        yield self.make()
+        self.log.append("teardown")
+
+    def worker(self, name, func=None):
+        func = func or self._func
+        return shared.shared_fixture(func, "stack", self.home, name, os.getpid())()
+
+
+def test_owner_leaving_last_tears_down_at_once(tmp_path):
+    fixture = _Fixture(tmp_path / "stack")
+    owner, user = fixture.worker("gw0"), fixture.worker("gw1")
+    assert [next(owner), next(user)] == ["value", "value"]
+    assert len(list((fixture.home / "users").iterdir())) == 1
+    assert next(user, None) is None
+    assert not list((fixture.home / "users").iterdir())
+    assert fixture.log == ["setup"]
+    assert next(owner, None) is None
+    assert fixture.log == ["setup", "teardown"]
+    # A worker arriving after that sets up afresh.
+    late = fixture.worker("gw2")
+    assert next(late) == "value"
+    assert next(late, None) is None
+    assert fixture.log == ["setup", "teardown"] * 2
+
+
+def test_owner_leaving_first_tears_down_at_exit(tmp_path, monkeypatch):
+    at_exit = []
+    monkeypatch.setattr(shared.atexit, "register", lambda *call: at_exit.append(call))
+    fixture = _Fixture(tmp_path / "stack")
+    owner, user = fixture.worker("gw0"), fixture.worker("gw1")
+    next(owner), next(user)
+    assert next(owner, None) is None
+    assert fixture.log == ["setup"]
+    assert next(user, None) is None
+    [(retire, *args)] = at_exit
+    retire(*args)
+    assert fixture.log == ["setup", "teardown"]
+
+
+def test_finalizer_added_after_setup_still_runs(tmp_path):
+    # A fixture may keep `request` and register cleanup while tests run.
+    kept, log = [], []
+
+    def func(request):
+        kept.append(request)
+        return "value"
+
+    wrapped = shared.shared_fixture(func, "stack", tmp_path / "stack", "gw0", os.getpid())
+    owner = wrapped(request=SimpleNamespace())
+    assert next(owner) == "value"
+    kept[0].addfinalizer(lambda: log.append("removed"))
+    assert next(owner, None) is None
+    assert log == ["removed"]
+
+
+def test_unpicklable_value_fails_every_worker_after_one_setup(tmp_path):
+    fixture = _Fixture(tmp_path / "stack", make=lambda: lambda: None)
+    with pytest.raises(pytest.fail.Exception, match="returned a value pickle cannot"):
+        next(fixture.worker("gw0"))
+    assert fixture.log == ["setup", "teardown"]
+    with pytest.raises(pytest.fail.Exception, match=r"set up on gw0: .* pickle cannot"):
+        next(fixture.worker("gw1"))
+    assert fixture.log == ["setup", "teardown"]
+
+
+def test_generator_that_never_yields_fails_every_worker(tmp_path):
+    def empty():
+        return
+        yield
+
+    fixture = _Fixture(tmp_path / "stack")
+    with pytest.raises(ValueError, match="stack did not yield a value"):
+        next(fixture.worker("gw0", empty))
+    with pytest.raises(pytest.fail.Exception, match="set up on gw0: ValueError: stack did not"):
+        next(fixture.worker("gw1", empty))
+
+
+def test_setup_xfail_xfails_every_worker(tmp_path):
+    fixture = _Fixture(tmp_path / "stack", make=lambda: pytest.xfail("known gap"))
+    for worker in ("gw0", "gw1"):
+        with pytest.raises(pytest.xfail.Exception, match=r"^known gap$"):
+            next(fixture.worker(worker))
+    assert fixture.log == ["setup"]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="fcntl locks; msvcrt path untested here")

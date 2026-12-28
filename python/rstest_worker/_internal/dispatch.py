@@ -370,7 +370,7 @@ class ItemDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
                 payload["chains"] = linked
         self._conn.send("collection_done", payload)
 
-    def pytest_runtestloop(self, session):
+    def pytest_runtestloop(self, session):  # noqa: C901 - one event loop
         from collections import deque
 
         # Replicate the guard from pytest's own runtestloop (which this hook
@@ -626,7 +626,7 @@ class LazyDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
         session.items = list(items_by_id.values())
         return total
 
-    def pytest_runtestloop(self, session):
+    def pytest_runtestloop(self, session):  # noqa: C901 - one event loop
         from collections import deque
 
         if session.config.option.collectonly:
