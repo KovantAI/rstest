@@ -183,7 +183,7 @@ jobs:
         run: uvx --python 3.13 pytest@9.2.0 corpus/test_bench.py corpus/test_plugin_versions.py corpus/test_plugin_sweep.py
 
       - name: upload python coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: coverage.xml
           flags: python
@@ -356,7 +356,7 @@ jobs:
           rust-components: llvm-tools-preview
           dev-deps: "true"
 
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-llvm-cov@0.9.1
 
@@ -384,7 +384,7 @@ jobs:
           cargo llvm-cov report --release --lcov --output-path cov.lcov
 
       - name: upload rust coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: cov.lcov
           flags: ${{ matrix.part == 'unit' && 'rust-unit' || 'rust-e2e' }}
