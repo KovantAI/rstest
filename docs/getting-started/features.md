@@ -14,6 +14,9 @@ Everything pytest does (via a vendored pytest core), plus:
 | Feature | Flag / API | Notes |
 |---|---|---|
 | Parallel by default | `-n auto` (default) | logical cores, capped for small suites ([how](run-your-suite.md#controlling-parallelism)); `-n 0` = single-worker mode, one pytest session |
+| Flaky handling | `--reruns N`, `@pytest.mark.flaky`, `--only-rerun` | failed-then-passed = flaky (green run, counted, listed); crash-aware. Works at any `-n`: at `-n 0/1`, `--reruns` runs a one-worker pool instead of single-worker mode |
+| Quarantine | `--quarantine FILE`, `--auto-quarantine[=N]` (on by default) | listed tests, and tests the run history shows flipping pass/fail 3+ times, fail without reddening the run; capped by `--auto-quarantine-max` so a broken environment stays red ([Flaky tests](../guides/flaky-tests.md)) |
+| Monorepo mode | `rstest` at the repo root, `[tool.rstest] projects` | runs every package under its own pytest config, sharing one worker budget, with one merged exit code; the root must have no pytest config of its own ([Monorepos](../guides/monorepo.md)) |
 | Suite diagnostics | `--doctor`, `--doctor-json` | wait-bound tests, parallel floor, fixture hotspots, slowest files |
 | Watch mode | `--watch` | targeted reruns on save via the import graph |
 | Failure reruns cache | `--lf`, `--ff` | merged across workers |
@@ -30,8 +33,6 @@ Everything pytest does (via a vendored pytest core), plus:
 | Affinity modes | `--dist loadfile/loadscope/loadgroup` | file, fixture-scope, or `xdist_group` affinity (xdist-compatible) |
 | Broadcast mode | `--dist each` | every worker runs the full suite (xdist `--dist=each`) on the same interpreter, for repeat-run validation; outcomes keyed [`[gwN]`](../concepts/glossary.md#worker-id) |
 | Crash recovery | automatic | crashed test reported failed; worker respawns; run completes |
-| Flaky handling | `--reruns N`, `@pytest.mark.flaky`, `--only-rerun` | failed-then-passed = flaky (green run, counted, listed); crash-aware. Works at any `-n`: at `-n 0/1`, `--reruns` runs a one-worker pool instead of single-worker mode |
-| Quarantine | `--quarantine FILE`, `--auto-quarantine[=N]` (on by default) | listed tests, and tests the run history shows flipping pass/fail 3+ times, fail without reddening the run; capped by `--auto-quarantine-max` so a broken environment stays red ([Flaky tests](../guides/flaky-tests.md)) |
 | Flaky report | `rstest flaky` | ranks tests that flip between pass and fail, with trend and the auto-quarantine set; `--json` for dashboards |
 | History dashboard | `rstest report` | self-contained HTML across recorded runs: failing and flaky tests per run, test time per run, flaky ranking, slowest tests, drift |
 | Test dossier | `rstest explain NODEID` | one test's timing, flakes, outcome strip, the commits between its last pass and first failure, and whether the environment changed |

@@ -1,9 +1,13 @@
 # rstest
 
-A fast, pytest-compatible test runner. Rust orchestration; runs most pytest
-suites unchanged, with the same plugins and fixtures, in parallel by default,
-with built-in suite diagnostics (`--doctor`). The guarantees are in
+**Runs most pytest suites unchanged, in parallel, and handles the work around
+them:** flaky tests, monorepos, and finding out why a suite is slow.
+Same fixtures, same plugins, Rust orchestration. The guarantees are in
 [the compatibility contract](#the-compatibility-contract) below.
+
+On CPU-bound suites, expect about the same speed as pytest-xdist. rstest pulls
+ahead when xdist's controller is the bottleneck, as on pandas' 193,843 tests:
+[what to expect from yours](getting-started/evaluating.md#what-it-speeds-up).
 
 Evaluating rstest for your team? Start with
 [Evaluating rstest](getting-started/evaluating.md).
@@ -36,24 +40,36 @@ rstest 0.17.0 — 4 workers (parallel by default; -n 0 for single-worker mode)
   does. Most pytest flags (`-k`, `-m`, `-x`, `--lf`, plugin flags) forward
   unchanged; a few, such as `--timeout`, `--reruns` and `--html`, are
   rstest's own with the same basic syntax as the plugins they replace.
-- **xdist semantics in parallel.** Session fixtures run
+  In parallel, session fixtures run
   [once per worker](guides/parallel-safety.md#session-scoped-fixtures-duplicate),
   as under pytest-xdist, plus a
-  [short list of differences](guides/migrate-from-pytest.md#what-changes).
-- **Parallel by design.** Work distribution across worker processes,
-  duration-aware scheduling that starts your slowest tests first (per test,
-  or per file when a large suite gets
-  [lazy collection](concepts/lazy-collection.md)), and safety rails for
-  tests that can't parallelize
-  (`@pytest.mark.serial`, `--dist loadfile`).
-- **Crash-safe.** A segfaulting test costs you one FAILED line: the worker
-  is replaced, its remaining tests redistribute, and the run completes.
+  [short list of differences](guides/migrate-from-pytest.md#what-changes);
+  `@pytest.mark.serial` and `--dist loadfile` cover tests that can't
+  parallelize.
+- **Flaky tests, contained.** `--reruns` retries failures, and the run history
+  remembers which tests keep flipping between pass and fail. Those are
+  [quarantined automatically](guides/flaky-tests.md#let-the-history-decide-auto-quarantine):
+  still run and reported, but not failing the run. A test that breaks and
+  stays broken drops out and fails the run again. On CI, persist
+  `.rstest_cache` so the history survives.
+- **Monorepos in one command.** Run `rstest` from a root that has no pytest
+  config of its own: every package runs under its own config, concurrently,
+  sharing one worker budget, with one merged exit code and `--report-json`
+  ([Monorepos](guides/monorepo.md)).
 - **`rstest --doctor`.** Tells you *why* the suite is slow: tests that wait
   instead of compute, the [long-pole](concepts/glossary.md#long-pole) tests that cap any parallelism, fixture
   hotspots, slowest files.
+- **Scales to very large suites.** pytest-xdist sends every result through one
+  Python controller, which becomes the bottleneck on a suite like pandas
+  (193,843 tests). rstest's orchestrator is Rust and finishes that suite about
+  3x sooner at the same worker count ([Benchmarks](reference/benchmarks.md)).
+  Duration-aware scheduling starts your slowest tests first (per test, or per
+  file when a large suite gets [lazy collection](concepts/lazy-collection.md)).
 - **`rstest --watch`.** Reruns on save; changed test files rerun
   alone, source changes rerun only the tests the import graph says are
   affected.
+- **Crash-safe.** A segfaulting test costs you one FAILED line: the worker
+  is replaced, its remaining tests redistribute, and the run completes.
 
 ## Measured
 

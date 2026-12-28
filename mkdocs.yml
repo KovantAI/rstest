@@ -1,5 +1,5 @@
 site_name: rstest
-site_description: A fast, pytest-compatible test runner, parallel by design, with built-in suite diagnostics
+site_description: Parallel, pytest-compatible test runner with flaky-test handling, monorepo runs and suite diagnostics
 # The published root, version included: it makes every page's canonical URL.
 # Without /en/stable/ the canonical links pointed at pages that 404.
 site_url: https://python-rstest.readthedocs.io/en/stable/

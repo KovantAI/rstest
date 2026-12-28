@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "rstest"
 version = "0.17.0"
-description = "A fast, pytest-compatible test runner: parallel by design, with built-in suite diagnostics"
+description = "Parallel, pytest-compatible test runner with flaky-test handling, monorepo runs and suite diagnostics"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
 license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
