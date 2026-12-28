@@ -60,7 +60,7 @@ fn sample(tests: usize, runs: u64) -> History {
     for r in 0..runs {
         let entries = (0..tests)
             .map(|t| {
-                let outcome = if (r as usize + t) % 7 == 0 {
+                let outcome = if (r as usize + t).is_multiple_of(7) {
                     "failed"
                 } else {
                     "passed"
