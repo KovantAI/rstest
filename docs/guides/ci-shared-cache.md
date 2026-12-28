@@ -464,7 +464,11 @@ backend, name the org instead of remotes:
 `rstest report --fleet gh:acme` reads every repo's `rstest-seg-*`
 artifacts from default-branch push runs, one suite per repo and scope,
 through the `gh` CLI. Plain `rstest report --fleet` uses this job's or
-checkout's GitHub owner. See
+checkout's GitHub owner.
+
+On GitLab, `rstest report --fleet gl:acme` does the same for a group and its
+subgroups through the `glab` CLI, once each project
+[uploads its segments](ci-recipes.md#report-on-a-whole-group). See
 [`report --fleet`](../reference/cli-commands.md#many-suites-at-once-fleet).
 
 ## Permissions

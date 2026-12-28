@@ -999,7 +999,8 @@ JavaScript off (dates then read "3h ago"). It reads only
 run), needs no interpreter, and exits `0`. With no local history, in a checkout
 of a github.com repo (or a GitHub Actions job) and with `gh` on `PATH`, it
 reads the repo's `rstest-seg-*` artifacts instead, as
-[`--fleet gh:OWNER/REPO`](#many-suites-at-once-fleet) does, and names on
+[`--fleet gh:OWNER/REPO`](#many-suites-at-once-fleet) does (for a GitLab
+project, `glab` and [`gl:GROUP/PROJECT`](#a-gitlab-group-as-the-source)), and names on
 stderr which suite it drew (the one with the newest run); otherwise it says
 there is no history yet and writes nothing. On CI, run it after `--cache-pull` (or on a restored
 `.rstest_cache`) and upload the file as an artifact to see every shard's and
@@ -1103,7 +1104,9 @@ report, for a platform team that wants to know which suite to fix first.
 Each SPEC is `[name=]REMOTE`: any [`--cache-remote`](cli.md#-cache-remote-urldir-cache-pull-cache-push)
 value (a directory, `file://`, `s3://`, `gs://`, `http(s)://`) or a local
 `.rstest_cache` directory, or `gh:OWNER` / `gh:OWNER/REPO` (see
-[A GitHub org as the source](#a-github-org-as-the-source)). The name
+[A GitHub org as the source](#a-github-org-as-the-source)), or `gl:GROUP` /
+`gl:GROUP/PROJECT` (see
+[A GitLab group as the source](#a-gitlab-group-as-the-source)). The name
 defaults to the remote's last path segment; two suites with the same name
 are refused, so name them
 (`--fleet core=s3://a/rstest/py3.13 cli=s3://b/rstest/py3.13`).
@@ -1158,7 +1161,8 @@ suite.
 `gh:OWNER/REPO` reads one repo. Plain `--fleet`, with no SPEC, means
 `gh:OWNER` for this job's owner (`GITHUB_REPOSITORY_OWNER`) or, outside
 Actions, the owner of the checkout's github.com `origin`; it names the
-source on stderr.
+source on stderr. In a GitLab job or checkout it means
+[the GitLab group](#a-gitlab-group-as-the-source) instead.
 
 ```console
 $ rstest report --fleet gh:acme --sort regress
@@ -1181,6 +1185,34 @@ and pagination: without `gh` on `PATH` the command exits `2` naming
 covers only its own repo, so an org's private repos need a GitHub App token
 or a PAT (`GH_TOKEN`). A repo the token can't read gets an `unreachable`
 row and the rest still report.
+
+##### A GitLab group as the source
+
+`gl:GROUP` reads every unarchived project of a GitLab group, its subgroups
+included (or of a user); `gl:GROUP/PROJECT` reads one project, and
+`gl:GROUP/SUBGROUP` one subgroup. Plain `--fleet`, with no SPEC, means the
+top-level group of this GitLab CI job's project or, outside CI, of the
+checkout's `origin` on gitlab.com or the `GITLAB_HOST` instance.
+
+```console
+$ rstest report --fleet gl:acme --sort regress
+```
+
+Each project's job artifacts named `rstest-seg-<scope>--*` (the
+[GitLab recipe](../guides/ci-recipes.md#report-on-a-whole-group) uploads
+them) become one suite per scope, named by the project's path inside the
+group: `libs/core/py3.13`. They are read from the project's newest 20 push
+pipelines on its default branch, so a merge request's, a fork's or a tag's
+artifacts never are. A pipeline that uploaded none still counts toward the
+20. Artifacts expire (`artifacts:expire_in`, else the instance's default),
+which caps how far back the history reaches.
+
+rstest drives the [`glab` CLI](https://docs.gitlab.com/cli/), which owns auth
+and pagination: without `glab` on `PATH` the command exits `2` naming
+`glab auth login`. In CI, set `GITLAB_TOKEN` to a group or personal access
+token with `read_api`; do not set it to `CI_JOB_TOKEN`, which GitLab rejects
+there. For a self-managed instance, set `GITLAB_HOST` too. A project the
+token can't read gets an `unreachable` row and the rest still report.
 
 ### `since-green`
 

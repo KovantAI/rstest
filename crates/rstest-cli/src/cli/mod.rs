@@ -209,8 +209,10 @@ pub(crate) enum Command {
         /// One report across many suites' shared caches instead: each SPEC is
         /// `[name=]REMOTE`, any `--cache-remote` value or a local
         /// `.rstest_cache` dir, or `gh:OWNER` / `gh:OWNER/REPO` for a GitHub
-        /// org's or repo's `rstest-seg-*` artifacts (through `gh`). No SPEC:
-        /// `gh:` this job's or checkout's owner. Prints the suites by median
+        /// org's or repo's `rstest-seg-*` artifacts (through `gh`), or
+        /// `gl:GROUP` / `gl:GROUP/PROJECT` for GitLab's (through `glab`). No
+        /// SPEC: this job's or checkout's GitHub owner or GitLab top-level
+        /// group. Prints the suites by median
         /// wall with the newest run's trend, the flakiest tests across them
         /// and each suite's fixture hotspots.
         #[arg(long, value_name = "SPEC", num_args = 0..)]

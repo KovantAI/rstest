@@ -300,6 +300,35 @@ the parallelism you want. For a monorepo root, glob `junit.*.xml` in both
 `**/.rstest_cache/`, and move each project's `.rstest_cache/replay` out the
 same way.
 
+### Report on a whole group
+
+[`rstest report --fleet gl:GROUP`](../reference/cli-commands.md#a-gitlab-group-as-the-source)
+reads every project's run history from job artifacts named
+`rstest-seg-<scope>--<anything>`. To make a project show up, have its
+default-branch job write its history segment to a fresh directory and upload
+that:
+
+```yaml
+test:
+  image: python:3.13
+  before_script:
+    - pip install -r requirements.txt && pip install rstest
+  script:
+    - rstest -n auto --output gitlab --junitxml junit.xml --cache-remote rcache --cache-push
+  artifacts:
+    when: always
+    # The scope (here py3.13) goes before the "--": one per suite and interpreter.
+    name: rstest-seg-py3.13--$CI_JOB_ID
+    paths: [rcache/segments/]
+    expire_in: 30 days
+    reports:
+      junit: junit.xml
+```
+
+Other files may share the archive; only the segments in it are read. Don't
+upload a directory that also holds segments pulled from a shared cache: that
+stores the same history again in every pipeline.
+
 ??? example "Sharding (`parallel:`)"
 
     GitLab exposes `CI_NODE_INDEX` (1-based) and

@@ -550,7 +550,7 @@ fn gh_repo_target_reads_its_default_branch_and_a_failed_org_is_one_row() {
 }
 
 #[test]
-fn gh_source_without_gh_is_one_error() {
+fn ci_source_without_its_cli_is_one_error() {
     struct NoGh;
     impl crate::remote::gh::CommandRunner for NoGh {
         fn run(
@@ -574,20 +574,33 @@ fn gh_source_without_gh_is_one_error() {
     )
     .unwrap_err();
     assert!(e.to_string().contains("gh auth login"), "{e}");
+    let specs = parse_specs(&strings(&["gl:acme"])).unwrap();
+    let e = load_all(&NoGh, specs, Path::new("."), &mut sink).unwrap_err();
+    assert!(e.to_string().contains("glab auth login"), "{e}");
 }
 
 #[test]
-fn github_home_from_actions_env_or_origin() {
+fn ci_home_from_ci_env_or_origin() {
     let none = |_: &str| None;
     let origin = |u: &'static str| move || Some(u.to_string());
-    let env = |k: &str| match k {
+    let home = |o: &str, r: &str| Some((o.to_string(), Some(r.to_string())));
+    let actions = |k: &str| match k {
         "GITHUB_REPOSITORY_OWNER" => Some("ci-org".to_string()),
         "GITHUB_REPOSITORY" => Some("ci-org/app".to_string()),
         _ => None,
     };
     assert_eq!(
-        github_home(&env, &origin("git@github.com:o/r.git")),
-        Some(("ci-org".into(), Some("ci-org/app".into())))
+        ci_home(&actions, &origin("git@github.com:o/r.git")),
+        home("gh:ci-org", "gh:ci-org/app")
+    );
+    let gitlab_ci = |k: &str| match k {
+        "CI_PROJECT_ROOT_NAMESPACE" => Some("acme".to_string()),
+        "CI_PROJECT_PATH" => Some("acme/libs/core".to_string()),
+        _ => None,
+    };
+    assert_eq!(
+        ci_home(&gitlab_ci, &|| None),
+        home("gl:acme", "gl:acme/libs/core")
     );
     for url in [
         "git@github.com:o/r.git\n",
@@ -596,13 +609,211 @@ fn github_home_from_actions_env_or_origin() {
         "ssh://git@github.com/o/r.git",
     ] {
         assert_eq!(
-            github_home(&none, &origin(url)),
-            Some(("o".into(), Some("o/r".into()))),
+            ci_home(&none, &origin(url)),
+            home("gh:o", "gh:o/r"),
             "{url}"
         );
     }
-    assert_eq!(github_home(&none, &origin("git@gitlab.com:o/r.git")), None);
-    assert_eq!(github_home(&none, &|| None), None);
+    for url in [
+        "git@gitlab.com:acme/libs/core.git",
+        "https://gitlab-ci-token:secret@gitlab.com/acme/libs/core.git",
+    ] {
+        assert_eq!(
+            ci_home(&none, &origin(url)),
+            home("gl:acme", "gl:acme/libs/core"),
+            "{url}"
+        );
+    }
+    // A self-managed instance only counts when GITLAB_HOST names it.
+    let own = origin("ssh://git@git.acme.dev:2222/libs/core.git");
+    assert_eq!(ci_home(&none, &own), None);
+    for host in ["git.acme.dev", "https://git.acme.dev/"] {
+        let env = move |k: &str| (k == "GITLAB_HOST").then(|| host.to_string());
+        assert_eq!(ci_home(&env, &own), home("gl:libs", "gl:libs/core"));
+    }
+    for url in [
+        "git@bitbucket.org:o/r.git",
+        "/srv/git/r.git",
+        "https://github.com/o",
+    ] {
+        assert_eq!(ci_home(&none, &origin(url)), None, "{url}");
+    }
+    assert_eq!(ci_home(&none, &|| None), None);
+}
+
+/// A fake `glab`: `routes` maps an exact api path to its stdout; any other
+/// path is a 404.
+struct FakeGlab {
+    routes: HashMap<String, Vec<u8>>,
+    calls: std::cell::RefCell<Vec<String>>,
+}
+
+impl crate::remote::gh::CommandRunner for FakeGlab {
+    fn run(
+        &self,
+        program: &str,
+        args: &[String],
+        _: Option<&[u8]>,
+    ) -> Result<crate::remote::gh::CliOutput> {
+        assert_eq!((program, args[0].as_str()), ("glab", "api"));
+        let path = args.last().unwrap();
+        self.calls.borrow_mut().push(path.clone());
+        let hit = self.routes.get(path);
+        Ok(crate::remote::gh::CliOutput {
+            success: hit.is_some(),
+            stdout: hit.cloned().unwrap_or_default(),
+            stderr: "glab: 404 Not Found (HTTP 404)\n".into(),
+        })
+    }
+    fn program_exists(&self, program: &str) -> bool {
+        program == "glab"
+    }
+}
+
+/// A one-run segment, as GitLab archives it: under its path in the project.
+fn seg_zip(id: &str, wall: f32) -> Vec<u8> {
+    let seg = Segment {
+        schema: SEGMENT_SCHEMA,
+        id: id.into(),
+        generated_at: 0,
+        durations: HashMap::new(),
+        flake_events: Vec::new(),
+        cov_index: Default::default(),
+        history: Some(RunSlice {
+            run: RunMeta {
+                id: id.into(),
+                ..meta(1, Some(wall))
+            },
+            tests: HashMap::from([("t::a".to_string(), entry(1, 'p', 0.5))]),
+        }),
+        green: None,
+        scope_costs: HashMap::new(),
+        setups: HashMap::new(),
+    };
+    crate::remote::gl::tests::zip(&[
+        ("junit.xml", b"<x/>"),
+        (
+            &format!("rcache/segments/seg-{id}.json"),
+            &serde_json::to_vec(&seg).unwrap(),
+        ),
+    ])
+}
+
+#[test]
+fn gl_group_expands_into_a_suite_per_project_and_scope() {
+    const JOBS: &str = "jobs?per_page=100";
+    let push = |p: &str| format!("projects/{p}/pipelines?source=push&ref=main&per_page=20");
+    let job = |id: u32, tag: bool, name: &str| {
+        format!(r#"{{"id":{id},"tag":{tag},"artifacts_file":{{"filename":"{name}","size":1}}}}"#)
+    };
+    let routes: Vec<(String, Vec<u8>)> = vec![
+        (
+            "groups/acme/projects?include_subgroups=true&with_shared=false&archived=false&per_page=100".into(),
+            // Two pages: `glab` prints one array after the other.
+            br#"[{"path_with_namespace":"acme/a/core","default_branch":"main"},
+                 {"path_with_namespace":"acme/no-ci","default_branch":"main","builds_access_level":"disabled"},
+                 {"path_with_namespace":"acme/empty","default_branch":null}]
+                [{"path_with_namespace":"acme/b/core","default_branch":"main"},
+                 {"path_with_namespace":"acme/docs","default_branch":"main"},
+                 {"path_with_namespace":"acme/locked","default_branch":"main"}]"#
+                .to_vec(),
+        ),
+        (push("acme%2Fa%2Fcore"), br#"[{"id":7},{"id":5}]"#.to_vec()),
+        (
+            format!("projects/acme%2Fa%2Fcore/pipelines/7/{JOBS}"),
+            format!(
+                r#"[{},{},{},{{"id":73,"tag":false}}]"#,
+                job(70, false, "rstest-seg-py3.13--70.zip"),
+                job(71, true, "rstest-seg-py3.13--71.zip"),
+                job(72, false, "artifacts.zip"),
+            )
+            .into_bytes(),
+        ),
+        (
+            format!("projects/acme%2Fa%2Fcore/pipelines/5/{JOBS}"),
+            format!("[{}]", job(50, false, "rstest-seg-py3.13--50.zip")).into_bytes(),
+        ),
+        ("projects/acme%2Fa%2Fcore/jobs/70/artifacts".into(), seg_zip("s70", 30.0)),
+        ("projects/acme%2Fa%2Fcore/jobs/50/artifacts".into(), seg_zip("s50", 10.0)),
+        (push("acme%2Fb%2Fcore"), br#"[{"id":9}]"#.to_vec()),
+        (
+            format!("projects/acme%2Fb%2Fcore/pipelines/9/{JOBS}"),
+            format!("[{}]", job(90, false, "rstest-seg-py3.13--90.zip")).into_bytes(),
+        ),
+        ("projects/acme%2Fb%2Fcore/jobs/90/artifacts".into(), b"<html>".to_vec()),
+        (push("acme%2Fdocs"), b"[]".to_vec()),
+    ];
+    let fake = FakeGlab {
+        routes: routes.into_iter().collect(),
+        calls: Default::default(),
+    };
+    let root = tmp("gl-group");
+    let (mut sink, cap) = Sink::captured();
+    let specs = parse_specs(&strings(&["gl:acme"])).unwrap();
+    let loaded = load_all(&fake, specs, &root, &mut sink).unwrap();
+    let rows: Vec<_> = loaded
+        .iter()
+        .map(|(s, h)| (s.name.as_str(), s.remote.as_str(), h.is_ok()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("a/core/py3.13", "gl:acme/a/core", true),
+            ("b/core/py3.13", "gl:acme/b/core", false),
+            ("locked", "gl:acme", false),
+        ]
+    );
+    let mut walls: Vec<f32> = loaded[0]
+        .1
+        .as_ref()
+        .unwrap()
+        .runs
+        .iter()
+        .map(|r| r.cost.as_ref().unwrap().wall)
+        .collect();
+    walls.sort_by(f32::total_cmp);
+    assert_eq!(walls, [10.0, 30.0]);
+    assert!(loaded[1].1.as_ref().unwrap_err().contains("not a zip"));
+    assert!(loaded[2].1.as_ref().unwrap_err().contains("HTTP 404"));
+    assert!(cap.err().contains("1 repo(s) without"), "{}", cap.err());
+    assert!(
+        !fake.calls.borrow().iter().any(|c| c.contains("jobs/71/")),
+        "a tag pipeline's artifact is never downloaded"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn gl_target_is_a_project_a_subgroup_or_a_user() {
+    let list = |p: &str| {
+        format!(r#"[{{"path_with_namespace":"{p}","default_branch":"main"}}]"#).into_bytes()
+    };
+    let fake = FakeGlab {
+        routes: HashMap::from([
+            (
+                "projects/acme%2Fcore".to_string(),
+                br#"{"default_branch":"rel/1"}"#.to_vec(),
+            ),
+            (
+                "groups/acme%2Flibs/projects?include_subgroups=true&with_shared=false&archived=false&per_page=100".to_string(),
+                list("acme/libs/x"),
+            ),
+            (
+                "users/jo/projects?archived=false&per_page=100".to_string(),
+                list("jo/y"),
+            ),
+        ]),
+        calls: Default::default(),
+    };
+    let get = |t: &str| crate::remote::gl::list_projects(&fake, t);
+    let one = |p: &str, b: &str| vec![(p.to_string(), b.to_string())];
+    assert_eq!(get("acme/core").unwrap(), one("acme/core", "rel/1"));
+    assert_eq!(get("acme/libs").unwrap(), one("acme/libs/x", "main"));
+    assert_eq!(get("jo").unwrap(), one("jo/y", "main"));
+    assert!(get("ghost").unwrap_err().to_string().contains("HTTP 404"));
+    // A branch name with a slash is one query value.
+    let _ = crate::remote::gl::push_artifacts(&fake, "acme/core", "rel/1", "x", 20);
+    assert!(fake.calls.borrow().last().unwrap().contains("ref=rel%2F1&"));
 }
 
 #[test]
