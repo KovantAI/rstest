@@ -1,5 +1,4 @@
-"""A just-finalized artifact can be missing from the run's artifact listing for
-a moment, so the smoke job's journal download must retry, but not forever."""
+"""Regression tests for the action smoke workflow and the action it runs."""
 
 import os
 import subprocess
@@ -9,6 +8,7 @@ from pathlib import Path
 import pytest
 
 SMOKE = Path(__file__).parents[1] / "workflows" / "action-smoke.yml"
+ACTION = Path(__file__).parents[1] / "actions" / "rstest" / "action.yml"
 
 
 def _script():
@@ -22,6 +22,8 @@ def _script():
 
 @pytest.mark.parametrize(("misses", "ok"), [(0, True), (2, True), (99, False)])
 def test_journal_download_retries_a_late_artifact(tmp_path, misses, ok):
+    """A just-finalized artifact can be missing from the run's artifact listing
+    for a moment, so the download must retry, but not forever."""
     fakes = {
         "gh": f'echo "$@" >> calls\n[ "$(wc -l < calls)" -gt {misses} ]\n',
         "sleep": "exit 0\n",
@@ -40,3 +42,25 @@ def test_journal_download_retries_a_late_artifact(tmp_path, misses, ok):
     assert "rstest-replay-replay-upload" in calls[0]
     if ok:
         assert len(calls) == misses + 1
+
+
+def test_uploads_from_dot_dirs_include_hidden_files():
+    """upload-artifact skips dot-directories by default, uploading nothing."""
+    steps = ACTION.read_text(encoding="utf-8").split("\n    - name: ")
+    hidden = [
+        s
+        for s in steps
+        if "uses: actions/upload-artifact@" in s
+        and any("/." in ln for ln in s.splitlines() if ln.startswith("        path: "))
+    ]
+    assert {s.splitlines()[0] for s in hidden} >= {"Push cache segment", "Upload replay journal"}
+    bad = [s.splitlines()[0] for s in hidden if "\n        include-hidden-files: true" not in s]
+    assert not bad, f"these steps upload nothing: {bad}"
+
+
+def test_cold_start_job_does_not_warm_from_main():
+    """Runs on main upload segments, so warming from main is not a cold start."""
+    job = SMOKE.read_text(encoding="utf-8").partition("\n  artifact-backend:\n")[2]
+    step = job.partition("        id: cold\n")[2].partition("\n      - ")[0]
+    branch = step.partition("warm-from-branch: ")[2].partition("\n")[0]
+    assert branch not in ("", "main")

@@ -421,6 +421,12 @@ step. Schema 1, 2 and 3 files are read as they are (an older run just has no
 cost data, and a schema 2 run no fixture times), so upgrading needs no
 cleanup.
 
+rstest 0.17.0 also stamps the JSON files in `.rstest_cache` (durations, flake
+log, walls) with a `schema` field and ignores those written by an earlier
+release. The first run on a `.rstest_cache` restored from an older version
+therefore starts without them and rebuilds them. See
+[Caching](../concepts/caching.md).
+
 ## One prefix per suite, interpreter, and project
 
 Nodeids in the cache are **project-relative** (`tests/test_x.py::test_x`)
