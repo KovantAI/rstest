@@ -48,28 +48,32 @@ pub fn truncate_on_boundary(s: &mut String, max: usize) {
     s.truncate(cut);
 }
 
-/// pytest short options that take a value. In a cluster (`-rA`, `-ksmoke`,
-/// `-pno:cov`) everything after one of these is its value, not more switches.
-pub(crate) const SHORT_VALUE_FLAGS: &[char] = &['k', 'm', 'p', 'c', 'o', 'W', 'r', 'n'];
-
-/// The short switches in one pytest argv token, the way argparse expands a
-/// cluster: `-sv` -> `['s', 'v']`, `-xrA` -> `['x', 'r']` (`A` is `-r`'s value).
-/// Empty for long options, a bare `-`, and positionals.
-pub(crate) fn short_switches(arg: &str) -> Vec<char> {
-    let Some(rest) = arg.strip_prefix('-') else {
-        return Vec::new();
-    };
-    if rest.starts_with('-') {
-        return Vec::new();
-    }
-    let mut out = Vec::new();
-    for c in rest.chars() {
-        out.push(c);
-        if SHORT_VALUE_FLAGS.contains(&c) {
-            break;
+/// Strip the CR from every CRLF so a CRLF working tree and its LF blob hash equal
+/// under git's autocrlf/text filters (the drift hashes must agree, but a real
+/// content edit still changes the hash). Exotic clean/smudge filters just fall back.
+pub(crate) fn normalize_newlines(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+            i += 1; // drop the CR, keep the following LF
+            continue;
         }
+        out.push(bytes[i]);
+        i += 1;
     }
     out
+}
+
+/// Lowercase hex of raw bytes. Replaces the `{:x}` formatting `sha2` 0.11's
+/// `Array` digest output no longer implements.
+pub(crate) fn hex_encode(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        let _ = write!(s, "{b:02x}");
+    }
+    s
 }
 
 #[cfg(test)]

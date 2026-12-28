@@ -167,7 +167,7 @@ fn settings_quarantine_keys() {
     let bare = tmpdir("quarantine-default");
     assert_eq!(
         auto_quarantine_at(&bare, &mut err),
-        crate::cli::AUTO_QUARANTINE
+        crate::config::AUTO_QUARANTINE
     );
 
     std::fs::write(

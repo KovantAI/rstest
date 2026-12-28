@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::ConfigState;
+use crate::cache::current_sha256;
 use crate::incremental::cov_scope::CovScope;
-use crate::select::current_sha256;
 
 /// Config files whose change invalidates the whole skip decision: markers,
 /// addopts, and coverage config aren't reflected in per-test coverage, so a
@@ -143,7 +143,7 @@ pub fn config_state(scope: &Path, cov: &CovScope) -> ConfigState {
     }
     ConfigState {
         meta,
-        fp: crate::incremental::hex_encode(&h.finalize()),
+        fp: crate::text::hex_encode(&h.finalize()),
         test_named,
         index_cov_args: None,
         index_cov_cwd: None,

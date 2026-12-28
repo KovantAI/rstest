@@ -369,7 +369,7 @@ fn status(s: &Suite, now: u64) -> String {
     let mut line = format!(
         "{} runs, last {}, {what} {}, {} flaky",
         s.runs,
-        crate::explain::ago(s.last_run_epoch.unwrap_or(0), now),
+        crate::time::ago(s.last_run_epoch.unwrap_or(0), now),
         crate::cost::secs(med),
         s.flaky_tests
     );

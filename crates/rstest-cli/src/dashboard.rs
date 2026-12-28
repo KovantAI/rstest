@@ -15,11 +15,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use crate::explain::{ago, glyph, per_setup_median};
+use crate::explain::{glyph, per_setup_median};
 use crate::reporting::history::median;
 use crate::reporting::history::{is_fail, is_pass, Entry, History, RunMeta};
 use crate::reporting::html::{esc, CSS};
 use crate::reporting::sink::Sink;
+use crate::time::ago;
 
 /// Default output, inside the cache dir so it never litters the project.
 pub const FILE: &str = "report.html";
@@ -762,11 +763,15 @@ fn render_runs(html: &mut String, runs: &[RunStat], hidden: usize, cap: usize, n
     html.push_str("</section>\n");
 }
 
-/// `rstest report [--out PATH]`.
-pub fn run_report(sink: &mut Sink, out: Option<&Path>) -> Result<i32> {
+/// `rstest report [--out PATH]`. With no local history, `shared` is asked for one.
+pub fn run_report(
+    sink: &mut Sink,
+    out: Option<&Path>,
+    shared: impl FnOnce(&mut Sink) -> Option<History>,
+) -> Result<i32> {
     let mut h = crate::reporting::history::load();
     if h.runs.is_empty() {
-        h = crate::fleet::repo_history(sink).unwrap_or_default();
+        h = shared(sink).unwrap_or_default();
     }
     if h.runs.is_empty() {
         sink.out_line(

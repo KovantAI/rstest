@@ -263,7 +263,6 @@ fn failfast_no_signal_matches_throughput_order() {
 #[test]
 fn failfast_ranks_near_changes_between_failed_and_flaky() {
     use crate::reporting::flakes::FlakeStats;
-    use crate::select::{NEAR_AFFECTED, NEAR_DIRTY_TEST, NEAR_TEST};
     let names: Vec<String> = [
         "t/a.py::clean",
         "t/a.py::flaky",
@@ -329,7 +328,6 @@ fn failfast_ranks_near_changes_between_failed_and_flaky() {
 
 #[test]
 fn failfast_drops_affected_tier_when_it_covers_too_much_of_the_run() {
-    use crate::select::{NEAR_AFFECTED, NEAR_TEST};
     // A core-module change reaches 2 of 4 tests (> 25%): only the edited
     // test file still leads.
     let names: Vec<String> = ["a.py::t", "b.py::t", "c.py::t", "d.py::t"]
@@ -367,7 +365,6 @@ fn failfast_drops_affected_tier_when_it_covers_too_much_of_the_run() {
 
 #[test]
 fn failfast_near_changes_share_the_suspect_cap() {
-    use crate::select::NEAR_TEST;
     let n = FAILFAST_SUSPECT_CAP + 10;
     let names: Vec<String> = (0..n).map(|i| format!("t{i}.py::t")).collect();
     let near: HashMap<String, u8> = names
@@ -403,7 +400,6 @@ fn kept(pick: &BudgetPick) -> Vec<u64> {
 
 #[test]
 fn budget_always_runs_changed_test_files_even_over_budget() {
-    use crate::select::{NEAR_DIRTY_TEST, NEAR_TEST};
     let names = strs(&["a.py::t", "b.py::t", "c.py::t"]);
     let cost = secs(&[("a.py::t", 10.0), ("b.py::t", 1.0), ("c.py::t", 1.0)]);
     let near = HashMap::from([
@@ -431,7 +427,6 @@ fn budget_always_runs_changed_test_files_even_over_budget() {
 #[test]
 fn budget_ranks_failed_near_flaky_then_fills_shortest_first() {
     use crate::reporting::flakes::FlakeStats;
-    use crate::select::NEAR_AFFECTED;
     let names = strs(&[
         "a.py::clean",
         "b.py::flaky",
@@ -540,7 +535,6 @@ fn budget_pays_scope_fixtures_once_and_packages_and_session_per_worker() {
 
 #[test]
 fn budget_spent_on_session_setup_runs_only_changed_files() {
-    use crate::select::NEAR_TEST;
     let names = strs(&["a.py::t", "b.py::t"]);
     let cost = secs(&[("a.py::t", 1.0), ("b.py::t", 0.25)]);
     let near = HashMap::from([("a.py".to_string(), NEAR_TEST)]);

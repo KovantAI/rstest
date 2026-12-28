@@ -99,18 +99,18 @@ pub fn cacheprovider_disabled(args: &[String]) -> bool {
 
 /// Keeps the run's cache out of the project, as `-p no:cacheprovider` keeps
 /// `.pytest_cache` out: `.rstest_cache` is never created and an existing one
-/// is neither read nor written. The run uses a private, empty scratch dir in
-/// the run's temp folder (deleted with it, see [`crate::scratch`]), so
+/// is neither read nor written. The run uses `scratch`, a private, empty dir in
+/// the run's temp folder (deleted with it), so
 /// everything that needs the cache degrades to a cold run (durations
 /// scheduling, flake history) instead of failing, and nothing is left for
 /// `rstest replay`/`explain` afterwards. An explicit `RSTEST_CACHE` still
 /// wins: that is a request for a cache at that path. No effect either when the
 /// cache was already redirected.
-pub fn disable_for_run() {
+pub fn disable_for_run(scratch: PathBuf) {
     if std::env::var_os("RSTEST_CACHE").is_some() {
         return;
     }
-    let _ = SCRATCH.set(crate::scratch::dir().join("nocache"));
+    let _ = SCRATCH.set(scratch);
 }
 
 /// The cache directory for this run.
@@ -422,6 +422,18 @@ fn sync_dir(dir: &Path) {
     }
     #[cfg(not(unix))]
     let _ = dir;
+}
+
+/// Hex SHA-256 of `rel`'s CURRENT working-tree content, normalized the same way
+/// as the indexer's stored hash, or `None` if the file is unreadable/absent. Lets
+/// the incremental skip cache compare a covered file's live content against the
+/// hash the coverage index recorded, with no git dependency.
+pub(crate) fn current_sha256(rel: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(rel).ok()?;
+    let mut h = Sha256::new();
+    h.update(crate::text::normalize_newlines(&bytes));
+    Some(crate::text::hex_encode(&h.finalize()))
 }
 
 #[cfg(test)]

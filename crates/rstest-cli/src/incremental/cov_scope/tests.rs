@@ -358,33 +358,6 @@ fn windows_drive_patterns_are_absolute_and_case_rule_is_explicit() {
 }
 
 #[test]
-fn coverage_args_keeps_only_coverage_shaping_flags() {
-    assert_eq!(
-        coverage_args(&sv(&[
-            "tests/",
-            "--cov",
-            "pkg",
-            "-n",
-            "2",
-            "--cov=lib",
-            "--cov-report=",
-            "--cov-config",
-            "rc.ini",
-            "--cov-context=test",
-            "--cov"
-        ])),
-        sv(&[
-            "--cov",
-            "pkg",
-            "--cov=lib",
-            "--cov-config",
-            "rc.ini",
-            "--cov"
-        ])
-    );
-}
-
-#[test]
 fn last_cov_config_wins() {
     let d = cfg_proj(
         "cfg-last",

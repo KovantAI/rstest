@@ -105,23 +105,6 @@ pub fn mapped_test_count(rootdir: &Path) -> Option<usize> {
     )
 }
 
-/// Strip the CR from every CRLF so a CRLF working tree and its LF blob hash equal
-/// under git's autocrlf/text filters (the drift hashes must agree, but a real
-/// content edit still changes the hash). Exotic clean/smudge filters just fall back.
-fn normalize_newlines(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
-            i += 1; // drop the CR, keep the following LF
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    out
-}
-
 /// Hex SHA-256 of `rel`'s content at the diff `base` (`git show base:./rel`), or
 /// `None` if absent. Git runs in `dir` and the `./` prefix resolves `rel`
 /// relative to it (monorepo safety); newlines are normalized so it matches the
@@ -131,20 +114,8 @@ fn old_side_sha256(dir: &Path, base: &str, rel: &Path) -> Option<String> {
     let spec = format!("{base}:./{}", rel.to_string_lossy().replace('\\', "/"));
     let out = super::git::git_bytes_in(dir, &["show", &spec]).ok()?;
     let mut h = Sha256::new();
-    h.update(normalize_newlines(&out));
-    Some(crate::incremental::hex_encode(&h.finalize()))
-}
-
-/// Hex SHA-256 of `rel`'s CURRENT working-tree content, normalized the same way
-/// as the indexer's stored hash, or `None` if the file is unreadable/absent. Lets
-/// the incremental skip cache compare a covered file's live content against the
-/// hash the coverage index recorded, with no git dependency.
-pub(crate) fn current_sha256(rel: &Path) -> Option<String> {
-    use sha2::{Digest, Sha256};
-    let bytes = std::fs::read(rel).ok()?;
-    let mut h = Sha256::new();
-    h.update(normalize_newlines(&bytes));
-    Some(crate::incremental::hex_encode(&h.finalize()))
+    h.update(crate::text::normalize_newlines(&out));
+    Some(crate::text::hex_encode(&h.finalize()))
 }
 
 /// The single commit `git diff <rev>` uses as its OLD side, which the drift hash

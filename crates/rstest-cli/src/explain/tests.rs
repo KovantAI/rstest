@@ -51,30 +51,6 @@ fn footprint_none_when_test_covers_nothing() {
 }
 
 #[test]
-fn ago_buckets() {
-    let now = 100 * 24 * 60 * 60;
-    assert_eq!(ago(now, now), "just now");
-    assert_eq!(ago(now - 120, now), "2m ago");
-    assert_eq!(ago(now - 3 * 60 * 60, now), "3h ago");
-    assert_eq!(ago(now - 5 * 24 * 60 * 60, now), "5d ago");
-    // Future epoch (skew) never goes negative.
-    assert_eq!(ago(now + 999, now), "just now");
-}
-
-#[test]
-fn ago_bucket_boundaries() {
-    let now = 100 * 24 * 60 * 60;
-    assert_eq!(ago(now - 59, now), "just now");
-    assert_eq!(ago(now - 60, now), "1m ago");
-    assert_eq!(ago(now - (60 * 60 - 1), now), "59m ago");
-    assert_eq!(ago(now - 60 * 60, now), "1h ago");
-    assert_eq!(ago(now - (24 * 60 * 60 - 1), now), "23h ago");
-    assert_eq!(ago(now - 24 * 60 * 60, now), "1d ago");
-    // A zeroed epoch is a real (huge) age, not a panic.
-    assert_eq!(ago(0, now), "100d ago");
-}
-
-#[test]
 fn footprint_counts_lines_across_files_and_sorts_them() {
     let id = "t/x.py::test_a";
     let mut idx = index_with(id);
@@ -466,27 +442,6 @@ fn env_changed_compares_last_pass_with_first_fail() {
     runs[3].env = String::new();
     let series: Vec<_> = runs.iter().zip(es.iter()).collect();
     assert_eq!(summarize(&series).unwrap().env_changed, Some(false));
-}
-
-#[test]
-fn suspects_parse_git_log_and_tolerate_git_errors() {
-    let git = |args: &[&str]| -> Result<String> {
-        assert_eq!(args, ["log", "--format=%h%x1f%an%x1f%s", "aaa..bbb"]);
-        Ok("bbb\x1fAda\x1ffix: a \x1f in subject\nccc\x1fBo\x1finit\n".into())
-    };
-    let cs = suspects("aaa", "bbb", git).unwrap();
-    assert_eq!(cs.len(), 2);
-    // A dirty run's commit still resolves.
-    assert_eq!(suspects("aaa-dirty", "bbb-dirty", git).unwrap().len(), 2);
-    assert_eq!((cs[0].sha.as_str(), cs[0].author.as_str()), ("bbb", "Ada"));
-    assert_eq!(cs[0].subject, "fix: a \x1f in subject");
-    assert_eq!(cs[1].subject, "init");
-    // Unknown commit (shallow clone, CI-only sha): None, not an error.
-    assert!(suspects("a", "b", |_| anyhow::bail!("bad revision")).is_none());
-    // Same commit: an empty range.
-    assert!(suspects("a", "a", |_| Ok(String::new()))
-        .unwrap()
-        .is_empty());
 }
 
 #[test]

@@ -88,3 +88,11 @@ fn wait_bound_signal() {
     };
     assert!(!quick.wait_bound());
 }
+
+#[test]
+fn check_workers_never_exceed_the_test_files() {
+    // Never more workers than files; an empty walk is a no-op.
+    assert_eq!(cap_workers_by_files(8, 3), 3);
+    assert_eq!(cap_workers_by_files(8, 0), 8);
+    assert_eq!(cap_workers_by_files(2, 5), 2);
+}

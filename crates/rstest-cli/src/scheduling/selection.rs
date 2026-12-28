@@ -30,7 +30,7 @@ pub(crate) fn selection_key(args: &[String]) -> String {
             .unwrap_or_default()
             .as_bytes(),
     );
-    crate::incremental::hex_encode(&h.finalize())
+    crate::text::hex_encode(&h.finalize())
 }
 
 type Selections = Vec<(String, Vec<String>)>;

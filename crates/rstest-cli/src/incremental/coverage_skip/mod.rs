@@ -216,7 +216,7 @@ pub struct ConfigState {
     /// edit doesn't bust every test; [`skippable_now`] instead busts only when a
     /// changed one is NOT a recorded test module (i.e. it is a shared helper).
     pub test_named: HashMap<String, String>,
-    /// The coverage-shaping args ([`crate::incremental::cov_scope::coverage_args`]) of the
+    /// The coverage-shaping args ([`crate::session_args::coverage_args`]) of the
     /// run that WROTE the coverage index skipping trusts: this run's when it
     /// requests coverage, else the ones recorded last time
     /// ([`stored_index_cov_args`]). `None` = unknown (e.g. an index from a
@@ -236,14 +236,6 @@ pub struct ConfigState {
     /// for that changed since was saved mid-run: the run tested the old
     /// content, so its hash must not be stored. `None` = no check.
     pub started: Option<std::time::SystemTime>,
-}
-
-/// Whether the pytest args request coverage this run (so covtool will refresh
-/// the coverage index). `--incremental` relies on the index advancing each run;
-/// without `--cov` the index is never rewritten, so a test whose dependency
-/// changed re-runs on every invocation until a coverage run refreshes it.
-pub fn coverage_requested(args: &[String]) -> bool {
-    args.iter().any(|a| a == "--cov" || a.starts_with("--cov="))
 }
 
 /// The recorded baseline, but ONLY if the config fingerprint still matches — a

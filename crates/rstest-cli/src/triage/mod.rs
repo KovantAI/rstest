@@ -4,6 +4,7 @@
 
 pub(crate) mod audit;
 pub(crate) mod bisect;
+pub(crate) mod classify;
 
 pub use audit::{not_run_doc as audit_not_run_doc, run_audit};
 pub use bisect::{run_bisect, write_error_json as write_bisect_error_json};
@@ -17,6 +18,7 @@ use regex::Regex;
 use crate::proto;
 use crate::reporting::report::ReportDoc;
 use crate::scheduling::worker;
+use crate::{collect, config};
 
 /// Per-test record from a run snapshot: pass/fail plus timing (for the
 /// wait-bound / wall-clock signal). A test absent from a run isn't in the map.
@@ -150,7 +152,7 @@ pub(crate) fn file_of(nodeid: &str) -> &str {
 /// `-n` for a check's parallel pass: a real pool of at least 2 workers, never
 /// `auto` (which a single-file or short cached suite resolves to 1).
 pub(crate) fn parallel_n() -> String {
-    crate::run::check_workers().to_string()
+    check_workers().to_string()
 }
 
 /// Run one full session in a child rstest process with the given config flags
@@ -324,6 +326,34 @@ pub(crate) fn collect_session(python: &Path, args: &[String]) -> Result<Collecte
     }
     w.shutdown()?;
     Ok(out)
+}
+
+/// Worker count for a parallel-safety check (`audit`, `migrate-check`): like
+/// `auto`, but never capped by the duration cache and never below 2. A check
+/// pass that resolves to one worker runs serially, so parallel-only failures
+/// can't show and the suite would be called parallel-safe untested.
+fn check_workers() -> usize {
+    let cores = std::thread::available_parallelism()
+        .map(|p| p.get())
+        .unwrap_or(4);
+    let mut n = cores;
+    if let Ok(cwd) = std::env::current_dir() {
+        let project = config::discover(&cwd, &mut std::io::stderr());
+        if let Ok(files) = collect::collect_test_files(&[], &project) {
+            n = cap_workers_by_files(n, files.len());
+        }
+    }
+    n.max(2)
+}
+
+/// Cap the worker count by test-file count: never more workers than files. An
+/// empty walk (count 0) leaves `n` unchanged — the other signals still apply.
+fn cap_workers_by_files(n: usize, file_count: usize) -> usize {
+    if file_count > 0 {
+        n.min(file_count)
+    } else {
+        n
+    }
 }
 
 #[cfg(test)]

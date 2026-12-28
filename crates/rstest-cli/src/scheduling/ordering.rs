@@ -65,7 +65,14 @@ pub(super) fn throughput(
 /// the whole retention window. Suspects past the cap rejoin the clean tail.
 pub(super) const FAILFAST_SUSPECT_CAP: usize = 128;
 
-/// Past this share of the run's tests, [`crate::select::NEAR_AFFECTED`] stops
+/// [`crate::select::near_changes`] tiers, closest first: a test file edited in the working
+/// tree, a test file changed since the base, a test that reaches a changed
+/// source file (coverage index, else import graph).
+pub const NEAR_DIRTY_TEST: u8 = 0;
+pub const NEAR_TEST: u8 = 1;
+pub const NEAR_AFFECTED: u8 = 2;
+
+/// Past this share of the run's tests, [`NEAR_AFFECTED`] stops
 /// ranking anything: a change to a core module reaches nearly every test, and
 /// pulling them all forward is just the throughput order with worse packing.
 const NEAR_AFFECTED_MAX_SHARE: f64 = 0.25;
@@ -244,7 +251,6 @@ fn suspects(
     near: &HashMap<String, u8>,
     included: &[u64],
 ) -> Vec<Option<Suspect>> {
-    use crate::select::NEAR_AFFECTED;
     let affected = included
         .iter()
         .filter(|&&i| near_tier(near, &ids[i as usize]) == Some(NEAR_AFFECTED))
@@ -296,7 +302,7 @@ pub(super) struct BudgetPick {
 /// skips) are candidates.
 ///
 /// - Tests in a test file changed since the base (`near` tiers
-///   [`crate::select::NEAR_DIRTY_TEST`] and [`crate::select::NEAR_TEST`])
+///   [`NEAR_DIRTY_TEST`] and [`NEAR_TEST`])
 ///   always run, over budget or not.
 /// - Then the [`Suspect`] groups, in [`failfast_order`]'s order: hard-failed,
 ///   reaching a changed source file, flaky. Within a group, cheapest first:
@@ -320,7 +326,6 @@ pub(super) fn budget_select(
     workers: usize,
     include: impl Fn(u64) -> bool,
 ) -> BudgetPick {
-    use crate::select::NEAR_TEST;
     let included: Vec<u64> = (0..ids.len() as u64).filter(|&i| include(i)).collect();
     let mut pick = BudgetPick {
         candidates: included.len(),

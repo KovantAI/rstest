@@ -1,6 +1,5 @@
 use super::{
-    cap_workers_by_files, cap_workers_by_time, names_existing_path, parse_numprocesses,
-    size_by_cache, Selection, Timed,
+    cap_workers_by_time, names_existing_path, parse_numprocesses, size_by_cache, Selection, Timed,
 };
 
 fn sv(args: &[&str]) -> Vec<String> {
@@ -59,10 +58,6 @@ fn foreign_cache_does_not_size_workers() {
 
 #[test]
 fn cap_workers_helpers_shrink_but_never_below_one() {
-    // Files: never more workers than files; an empty walk is a no-op.
-    assert_eq!(cap_workers_by_files(8, 3), 3);
-    assert_eq!(cap_workers_by_files(8, 0), 8);
-    assert_eq!(cap_workers_by_files(2, 5), 2);
     // Time: ~0.25s of work per worker, floored at 1.
     assert_eq!(cap_workers_by_time(8, 1.0, 0), 4); // ceil(1/0.25)=4
     assert_eq!(cap_workers_by_time(8, 0.1, 0), 1); // ceil(0.4)=1

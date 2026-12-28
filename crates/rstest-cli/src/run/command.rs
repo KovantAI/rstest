@@ -70,7 +70,9 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
             *json,
             out.as_deref(),
         ),
-        Command::Report { out, .. } => crate::dashboard::run_report(&mut sink, out.as_deref()),
+        Command::Report { out, .. } => {
+            crate::dashboard::run_report(&mut sink, out.as_deref(), crate::fleet::repo_history)
+        }
         // Needs the interpreter's path (its venv's packages), not a session.
         Command::SinceGreen { json } => python()
             .and_then(|py| crate::incremental::since_green::run_since_green(&mut sink, &py, *json)),
@@ -150,7 +152,7 @@ pub fn dispatch_command(cli: &Cli, args: &[String]) -> Result<Option<i32>> {
             journal,
             ci,
             leg,
-        } => crate::replay::run_replay(
+        } => super::replay::run_replay(
             cli,
             run_id.as_deref(),
             journal.as_deref(),

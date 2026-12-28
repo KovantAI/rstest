@@ -177,7 +177,7 @@ pub fn env_fingerprint(scope: &Path, python: &Path) -> String {
         }
     }
     hash_installed_dists(&mut h, scope, python);
-    hex_encode(&h.finalize())
+    crate::text::hex_encode(&h.finalize())
 }
 
 /// The site-packages directories for `python`, derived from the venv layout
@@ -403,17 +403,6 @@ fn hash_installed_dists(h: &mut Sha256, scope: &Path, python: &Path) {
         h.update(name.as_bytes());
         h.update(size.to_le_bytes());
     }
-}
-
-/// Lowercase hex of raw bytes. Replaces the `{:x}` formatting `sha2` 0.11's
-/// `Array` digest output no longer implements.
-pub(crate) fn hex_encode(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut s = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        let _ = write!(s, "{b:02x}");
-    }
-    s
 }
 
 /// The current `HEAD` commit sha, or `None` outside a git repo (or on an

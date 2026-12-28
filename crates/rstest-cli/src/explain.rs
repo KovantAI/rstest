@@ -25,7 +25,8 @@ use crate::reporting::history::{
     failing_now, is_fail, is_pass, median, Entry, FixtureTiming, RunMeta,
 };
 use crate::reporting::sink::Sink;
-use crate::select::{load_coverage_index, CoverageIndex};
+use crate::select::{bare_sha, load_coverage_index, suspects, CoverageIndex, SuspectCommit};
+use crate::time::ago;
 
 const SCHEMA: u32 = 1;
 /// Suspect commits listed in the human report (`--json` carries all).
@@ -56,18 +57,6 @@ struct Coverage {
     line_count: usize,
     /// Covered source files, sorted, rootdir-relative (the coverage-index keys).
     files: Vec<String>,
-}
-
-/// A commit in a suspect range (`git log <good>..<bad>`).
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-pub(crate) struct SuspectCommit {
-    /// Abbreviated commit hash.
-    pub(crate) sha: String,
-    /// Author name.
-    pub(crate) author: String,
-    /// First line of the commit message.
-    pub(crate) subject: String,
 }
 
 /// The test's recent runs from the per-test history (oldest first).
@@ -298,35 +287,6 @@ fn quarantines_next_run(h: &HistorySummary) -> bool {
         && !failing_now(h.outcomes.iter().map(String::as_str))
 }
 
-/// A history commit without its `-dirty` marker: the sha git knows.
-fn bare_sha(c: &str) -> &str {
-    c.strip_suffix("-dirty").unwrap_or(c)
-}
-
-/// The commits that could have broken the test: `git log last..first`.
-/// `None` when git fails (not a checkout, or a commit this clone lacks).
-/// A `-dirty` marker is dropped: git only knows the bare sha.
-pub(crate) fn suspects(
-    last: &str,
-    first: &str,
-    git: impl Fn(&[&str]) -> Result<String>,
-) -> Option<Vec<SuspectCommit>> {
-    let range = format!("{}..{}", bare_sha(last), bare_sha(first));
-    let out = git(&["log", "--format=%h%x1f%an%x1f%s", &range]).ok()?;
-    Some(
-        out.lines()
-            .filter_map(|l| {
-                let mut f = l.splitn(3, '\x1f');
-                Some(SuspectCommit {
-                    sha: f.next()?.to_string(),
-                    author: f.next()?.to_string(),
-                    subject: f.next()?.to_string(),
-                })
-            })
-            .collect(),
-    )
-}
-
 /// The coverage footprint of `nodeid`: which files it covered and how many lines
 /// total. The index is keyed file -> line -> [nodeids], so this inverts it for
 /// the one test. `None` when the test covered nothing (or the index is cold).
@@ -434,21 +394,6 @@ fn suggestions(needle: &str, n: usize) -> Vec<String> {
         }
     }
     hits.into_iter().take(n).collect()
-}
-
-/// Render an epoch as a coarse "Nd ago" / "Nh ago" relative to `now`. A future
-/// or zeroed epoch (clock skew) reads as "just now" rather than a negative age.
-pub(crate) fn ago(epoch: u64, now: u64) -> String {
-    let secs = now.saturating_sub(epoch);
-    if secs < 60 {
-        "just now".to_string()
-    } else if secs < 60 * 60 {
-        format!("{}m ago", secs / 60)
-    } else if secs < 24 * 60 * 60 {
-        format!("{}h ago", secs / (60 * 60))
-    } else {
-        format!("{}d ago", secs / (24 * 60 * 60))
-    }
 }
 
 pub fn run_explain(sink: &mut Sink, nodeid: &str, json: bool) -> Result<i32> {

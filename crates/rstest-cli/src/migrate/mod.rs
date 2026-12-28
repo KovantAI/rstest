@@ -1,14 +1,13 @@
 //! `migrate-check` and `try`: the pytest→rstest onboarding preflights.
 //!
 //! The run-snapshot model (`Outcomes`/`Rec`/`Phase`) and the child-session
-//! runner these commands share live in [`crate::triage`]. [`classify`] owns the two
-//! classifiers (unstable ids, parallel-only failures); [`check`] is the
+//! runner these commands share live in [`crate::triage`], and so do the two classifiers
+//! (unstable ids, parallel-only failures); [`check`] is the
 //! `migrate-check` orchestrator; [`try_cmd`] is the `try` parity+speed run; [`evaluate`] adds
 //! the xdist and cold/warm legs and a markdown report;
 //! [`xdist_removal`] is the uninstall-pytest-xdist readiness check.
 
 pub(crate) mod check;
-pub(crate) mod classify;
 mod evaluate;
 pub(crate) mod plugin_check;
 mod try_cmd;

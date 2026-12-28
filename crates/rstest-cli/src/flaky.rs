@@ -211,7 +211,7 @@ fn render(sink: &mut Sink, r: &FlakyReport, now: u64) {
             t.flips,
             t.flaky,
             t.failed,
-            crate::explain::ago(t.last_flip_epoch, now),
+            crate::time::ago(t.last_flip_epoch, now),
             t.nodeid,
         ));
     }

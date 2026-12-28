@@ -1,6 +1,6 @@
 use super::{
-    affected_with_coverage, diff_old_side, normalize_newlines, old_side_sha256, select_from_index,
-    CoverageFile, CoverageIndex, COVERAGE_INDEX_FILE, COVERAGE_INDEX_SCHEMA,
+    affected_with_coverage, diff_old_side, old_side_sha256, select_from_index, CoverageFile,
+    CoverageIndex, COVERAGE_INDEX_FILE, COVERAGE_INDEX_SCHEMA,
 };
 use super::{ChangedLines, Selection};
 use crate::config::ProjectConfig;
@@ -94,7 +94,7 @@ fn old_side_sha256_hashes_committed_content_and_none_when_absent() {
         old_side_sha256(Path::new("."), "HEAD", Path::new("a.py")).expect("committed file hashes");
     assert_eq!(h.len(), 64);
     assert_eq!(
-        super::current_sha256(Path::new("a.py")).as_deref(),
+        crate::cache::current_sha256(Path::new("a.py")).as_deref(),
         Some(&*h)
     );
     // Absent at HEAD: git show fails -> None.
@@ -219,19 +219,6 @@ fn diff_old_side_reduces_ranges_to_a_single_commit() {
     // `...` is matched before `..`, so it is never mis-split into "" / ".B".
     // (The symmetric case resolves via `git merge-base`, exercised in the
     // integration tests; here we only assert `..` doesn't steal it.)
-}
-
-#[test]
-fn newline_normalization_makes_crlf_and_lf_hash_equal() {
-    // The whole point: CRLF working tree and LF blob must normalize equal.
-    assert_eq!(normalize_newlines(b"a\r\nb\r\n"), b"a\nb\n");
-    assert_eq!(normalize_newlines(b"a\nb\n"), b"a\nb\n");
-    // A lone CR (old-Mac, or mid-line) is NOT a line ending git rewrites,
-    // so it is preserved - only CR immediately before LF is dropped.
-    assert_eq!(normalize_newlines(b"a\rb"), b"a\rb");
-    assert_eq!(normalize_newlines(b"trailing\r"), b"trailing\r");
-    // Content difference still survives normalization.
-    assert_ne!(normalize_newlines(b"x\r\n"), normalize_newlines(b"y\r\n"));
 }
 
 #[test]

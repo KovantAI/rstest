@@ -8,10 +8,11 @@ use super::dispatch::{resolve_order, RunPath};
 use super::warnings::{pool_plugin_warnings, warn_windows_timeout};
 use super::workers::parse_numprocesses;
 use super::{gates, verbosity, RunConfig};
-use crate::cli::{needs_passthrough_io, parse_durations, Cli};
+use crate::cli::Cli;
 use crate::reporting::sink::Sink;
 use crate::reporting::{flakes, progress};
 use crate::scheduling::{pool, worker};
+use crate::session_args::{needs_passthrough_io, parse_durations};
 use crate::{discover, doctor};
 
 /// Resolve [`RunConfig`] from the CLI, `[tool.rstest]` settings, and forwarded

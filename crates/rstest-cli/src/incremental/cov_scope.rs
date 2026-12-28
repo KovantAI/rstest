@@ -54,7 +54,7 @@ impl CovScope {
     /// measures that package wherever it is imported from, so it is also
     /// looked up under `root`. A cwd outside `root` measures nothing there.
     pub fn resolve_in(root: &Path, cwd: &Path, args: &[String]) -> Self {
-        let values = cov_values(args);
+        let values = crate::session_args::cov_values(args);
         if values.is_empty() {
             return Self::default();
         }
@@ -207,54 +207,10 @@ fn slashed(path: &str) -> String {
     path.replace('\\', "/")
 }
 
-/// Just the args that shape what coverage measures (`--cov` in all forms and
-/// `--cov-config`), in order, so a later run WITHOUT coverage can rebuild the
-/// scope of the run that wrote the coverage index ([`CovScope::resolve`] reads
-/// nothing else).
-pub fn coverage_args(args: &[String]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut it = args.iter().peekable();
-    while let Some(a) = it.next() {
-        if a == "--cov" {
-            out.push(a.clone());
-            if let Some(v) = it.next_if(|n| !n.starts_with('-')) {
-                out.push(v.clone());
-            }
-        } else if a == "--cov-config" {
-            out.push(a.clone());
-            if let Some(v) = it.next() {
-                out.push(v.clone());
-            }
-        } else if a.starts_with("--cov=") || a.starts_with("--cov-config=") {
-            out.push(a.clone());
-        }
-    }
-    out
-}
-
 /// `--cov` values that measure the whole cwd tree (pytest-cov reads an empty /
 /// `.` / `./` source as the cwd).
 fn is_whole_tree(v: &str) -> bool {
     matches!(v, "" | "." | "./")
-}
-
-/// Every `--cov` occurrence in `args`: `Some(v)` for `--cov=v` or the space form
-/// `--cov v` (pytest-cov's `--cov` is `nargs="?"`, so argparse consumes a
-/// following non-option arg as its value), `None` for a bare `--cov`.
-fn cov_values(args: &[String]) -> Vec<Option<&str>> {
-    let mut out = Vec::new();
-    let mut it = args.iter().peekable();
-    while let Some(a) = it.next() {
-        if a == "--cov" {
-            match it.next_if(|n| !n.starts_with('-')) {
-                Some(v) => out.push(Some(v.as_str())),
-                None => out.push(None),
-            }
-        } else if let Some(v) = a.strip_prefix("--cov=") {
-            out.push(Some(v));
-        }
-    }
-    out
 }
 
 /// Strip leading `./` and trailing `/` from a source value so it prefix-matches

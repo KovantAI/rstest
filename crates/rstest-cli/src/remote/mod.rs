@@ -356,7 +356,7 @@ mod packed_history {
     use base64::Engine;
     use serde::{de, ser, Deserialize, Deserializer, Serializer};
 
-    use super::History;
+    use crate::remote::History;
 
     pub fn encode(h: &History) -> anyhow::Result<String> {
         let raw = rmp_serde::to_vec_named(h)?;

@@ -7,7 +7,8 @@ use super::carry::def_lookup;
 use super::record::{closure_hashes, module_hashes, Hashing};
 use super::{test_file_of, Baseline, ConfigState};
 use crate::cache;
-use crate::select::{current_sha256, CoverageFile, CoverageIndex, ModuleKey};
+use crate::cache::current_sha256;
+use crate::select::{CoverageFile, CoverageIndex, ModuleKey};
 
 /// For a covered file with a per-function key: nodeid -> the functions whose
 /// bodies hold lines it covered. Covered lines outside every listed body are

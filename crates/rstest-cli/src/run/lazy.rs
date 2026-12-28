@@ -28,7 +28,7 @@ pub(super) const AUTO_LAZY_MIN_WORK: usize = 16_000;
 /// `-W default::X` and `--deselect a.py::t` hold `::` but select no test.
 pub(super) fn selects_nodeids(args: &[String]) -> bool {
     args.iter()
-        .zip(crate::cli::positional_mask(args))
+        .zip(crate::session_args::positional_mask(args))
         .any(|(a, pos)| pos && a.contains("::"))
 }
 
@@ -58,13 +58,13 @@ for name in sys.argv[1:]:
 pub(super) fn lazy_roots(python: &Path, args: &[String]) -> Option<Vec<PathBuf>> {
     let positional = || {
         args.iter()
-            .zip(crate::cli::positional_mask(args))
+            .zip(crate::session_args::positional_mask(args))
             .filter(|(a, pos)| *pos && !a.starts_with('@'))
             .map(|(a, _)| a.clone())
     };
     if !args.iter().any(|a| a == "--pyargs") {
         return Some(
-            crate::cli::path_args(args)
+            crate::session_args::path_args(args)
                 .into_iter()
                 .filter(|a| !a.starts_with('@'))
                 .map(PathBuf::from)

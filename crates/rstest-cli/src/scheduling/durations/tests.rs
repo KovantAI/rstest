@@ -307,7 +307,7 @@ fn entry_keyed_under_another_rootdir_is_dropped() {
     let base = temp_root("reroot");
     std::fs::create_dir_all(base.join("pkg")).unwrap();
     std::fs::write(base.join("pkg/test_a.py"), b"a\n").unwrap();
-    let hash = crate::select::current_sha256(&base.join("pkg/test_a.py")).unwrap();
+    let hash = crate::cache::current_sha256(&base.join("pkg/test_a.py")).unwrap();
     let tagged = |src: &str| Timing {
         secs: 1.0,
         src: src.into(),

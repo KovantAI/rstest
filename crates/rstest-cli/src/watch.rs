@@ -13,9 +13,11 @@ use std::time::{Duration, SystemTime};
 use anyhow::Result;
 use notify::{RecursiveMode, Watcher};
 
+use crate::cli::Cli;
 use crate::reporting::color::Palette;
 use crate::reporting::sink::Sink;
-use crate::{collect, config, execute, select, Cli};
+use crate::run::execute;
+use crate::{collect, config, select};
 
 const DEBOUNCE: Duration = Duration::from_millis(300);
 
@@ -160,7 +162,7 @@ fn waiting_message(quit_by_q: bool, status: i32) -> String {
 /// background job on a terminal (`rstest --watch &`) either: reading the tty
 /// there raises SIGTTIN, which stops the whole process, watcher included.
 fn stdin_quit_enabled(cli: &Cli, base_args: &[String], background_tty: bool) -> bool {
-    !background_tty && !crate::cli::needs_passthrough_io(base_args) && cli.debug.is_none()
+    !background_tty && !crate::session_args::needs_passthrough_io(base_args) && cli.debug.is_none()
 }
 
 /// Stdin is a terminal whose foreground process group is not ours, i.e. we
@@ -410,7 +412,7 @@ fn ignored(path: &Path) -> bool {
 
 /// The user's non-path args (flags and their values), for targeted reruns.
 fn flags_only(args: &[String]) -> Vec<String> {
-    crate::cli::without_path_args(args)
+    crate::session_args::without_path_args(args)
 }
 
 fn rel(path: &Path, cwd: &Path) -> String {

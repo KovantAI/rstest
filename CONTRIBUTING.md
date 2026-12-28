@@ -165,6 +165,9 @@ provenance and update procedure.
 - Add or update tests for behavior changes.
 - Note user-facing changes in `CHANGELOG.md`.
 - Match the style of the surrounding code.
+- `crates/rstest-cli/tests/architecture.rs` lists the top-level modules in
+  layers and fails when one imports a module from a higher layer. Move the
+  shared code down rather than adding an exception.
 
 ## License
 
