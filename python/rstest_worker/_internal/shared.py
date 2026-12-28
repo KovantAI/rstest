@@ -55,7 +55,7 @@ import sys
 import time
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple, NoReturn
 
 import pytest
 
@@ -288,16 +288,142 @@ def _retire_when_free(home: Path, func: Any, it: Any, finalizers: tuple[Any, ...
         time.sleep(_POLL)
 
 
+class _Owner(NamedTuple):
+    """This worker set the fixture up, and tears it down."""
+
+    value: Any
+    it: Any  # the fixture's generator; None if it is a plain function
+    finalizers: list[Any]  # read at teardown: a kept `request` can still add some
+
+
+class _User(NamedTuple):
+    """Another worker set it up; `fd` locks `path`, this worker's user file."""
+
+    value: Any
+    fd: int
+    path: Path
+
+
+class _Local(NamedTuple):
+    """A set member that can't be shared: every worker keeps its own. `mine` is
+    the one made by the worker that found out, for the reason `why`; None in
+    the other workers, which still have to set theirs up."""
+
+    why: str
+    mine: _Owner | None
+
+
+class _Failed(NamedTuple):
+    """Another worker's setup failed."""
+
+    owner: str
+    outcome: str | None
+    text: str
+
+
+def _acquire(
+    func: Any, name: str, home: Path, worker: str, in_set: bool, kwargs: dict[str, Any]
+) -> _Owner | _User | _Local | _Failed:
+    """Join the published value, or set the fixture up and publish it. Raises
+    if the setup made here fails, once the other workers can see that."""
+    # _loads below reads only what this run's workers wrote: the directory is
+    # private (0700) under the run's unguessable uid.
+    home.parent.mkdir(mode=0o700, exist_ok=True)
+    home.mkdir(mode=0o700, exist_ok=True)
+    value_file, users = home / "value", home / "users"
+    with _mutex(home / "lock"):
+        if not value_file.exists():
+            return _set_up(func, name, value_file, worker, in_set, kwargs)
+        ok, value, owner = _loads(value_file.read_bytes(), kwargs)
+        if ok:
+            users.mkdir(exist_ok=True)
+            path = users / f"{worker}-{os.getpid()}"
+            return _User(value, _open_locked(path), path)
+    outcome, text = value
+    if outcome == "local":
+        return _Local(text, None)
+    return _Failed(owner, outcome, text)
+
+
+def _set_up(
+    func: Any, name: str, value_file: Path, worker: str, in_set: bool, kwargs: dict[str, Any]
+) -> _Owner | _Local:
+    """Run the fixture's setup and publish how it went. Under the mutex."""
+
+    def publish_failure(outcome: str | None, text: str) -> None:
+        _publish(value_file, pickle.dumps((False, (outcome, text), worker)))
+
+    finalizers: list[Any] = []
+    if "request" in kwargs:
+        kwargs = {**kwargs, "request": _Request(kwargs["request"], finalizers)}
+    it = None
+    try:
+        if inspect.isgeneratorfunction(func):
+            it = func(**kwargs)
+            try:
+                value = next(it)
+            except StopIteration:
+                raise ValueError(f"{name} did not yield a value") from None
+        else:
+            value = func(**kwargs)
+    except BaseException as exc:
+        publish_failure(_outcome(exc), f"{type(exc).__name__}: {exc}")
+        # What setup made before failing (a created container).
+        with contextlib.suppress(Exception):
+            _teardown(func, None, tuple(finalizers))
+        raise
+    mine = _Owner(value, it, finalizers)
+    why = None
+    if in_set and value is None:
+        why = (
+            "it returns None, so its work is a side effect in the "
+            "worker that runs it (an env var, a setting); return the "
+            "container or its URL to share it"
+        )
+    try:
+        blob = _dumps((True, value, worker))
+    except Exception as exc:
+        if not in_set:
+            msg = (
+                f"shared fixture {name!r} returned a value pickle cannot "
+                f"serialize, so it cannot be shared across workers: {exc}"
+            )
+            publish_failure(None, msg)
+            _teardown(func, it, tuple(finalizers))
+            pytest.fail(msg, pytrace=False)
+        why = (
+            f"its value does not pickle ({exc}); return the "
+            "container or its URL, and build the client in a "
+            "fixture on top of it"
+        )
+    if why is not None:
+        publish_failure("local", why)
+        return _Local(why, mine)
+    _publish(value_file, blob)
+    return mine
+
+
+def _raise_failed(name: str, failed: _Failed) -> NoReturn:
+    """End this worker's setup the way the owner's ended."""
+    if failed.outcome == "skip":
+        pytest.skip(failed.text.split(": ", 1)[-1])
+    if failed.outcome == "xfail":
+        pytest.xfail(failed.text.split(": ", 1)[-1])
+    pytest.fail(
+        f"shared fixture {name!r} failed to set up on {failed.owner}: {failed.text}",
+        pytrace=False,
+    )
+
+
 def shared_fixture(
     func: Any, name: str, home: Path, worker: str, pid: int, in_set: bool = False
 ) -> Any:
     """`func` (a session fixture's function) wrapped to run once per run.
     `in_set`: named by a set, so a value that can't be shared leaves it per
     worker instead of failing it."""
-    is_gen = inspect.isgeneratorfunction(func)
 
     def plain(kwargs: dict[str, Any]) -> Any:
-        if is_gen:
+        if inspect.isgeneratorfunction(func):
             yield from func(**kwargs)
         else:
             yield func(**kwargs)
@@ -307,112 +433,41 @@ def shared_fixture(
             # A forked isolated test's child: a plain session fixture there.
             yield from plain(kwargs)
             return
-        # pickle.loads below reads only what this run's workers wrote: the
-        # directory is private (0700) under the run's unguessable uid.
-        home.parent.mkdir(mode=0o700, exist_ok=True)
-        home.mkdir(mode=0o700, exist_ok=True)
-        lock, value_file, users = home / "lock", home / "value", home / "users"
-        it = None
-        user_fd = None
-        local = None  # why the owner keeps this set member per worker
-        finalizers: list[Any] = []
-        with _mutex(lock):
-            if value_file.exists():
-                ok, value, owner = _loads(value_file.read_bytes(), kwargs)
-                if ok:
-                    users.mkdir(exist_ok=True)
-                    user_path = users / f"{worker}-{os.getpid()}"
-                    user_fd = _open_locked(user_path)
-            else:
-                owner = worker
-                if "request" in kwargs:
-                    kwargs = {**kwargs, "request": _Request(kwargs["request"], finalizers)}
-                try:
-                    if is_gen:
-                        it = func(**kwargs)
-                        try:
-                            value = next(it)
-                        except StopIteration:
-                            raise ValueError(f"{name} did not yield a value") from None
-                    else:
-                        value = func(**kwargs)
-                except BaseException as exc:
-                    error = (_outcome(exc), f"{type(exc).__name__}: {exc}")
-                    _publish(value_file, pickle.dumps((False, error, worker)))
-                    # What setup made before failing (a created container).
-                    with contextlib.suppress(Exception):
-                        _teardown(func, None, tuple(finalizers))
-                    raise
-                if in_set and value is None:
-                    local = (
-                        "it returns None, so its work is a side effect in the "
-                        "worker that runs it (an env var, a setting); return the "
-                        "container or its URL to share it"
-                    )
-                try:
-                    blob = _dumps((True, value, worker))
-                except Exception as exc:
-                    if in_set:
-                        local = (
-                            f"its value does not pickle ({exc}); return the "
-                            "container or its URL, and build the client in a "
-                            "fixture on top of it"
-                        )
-                    else:
-                        msg = (
-                            f"shared fixture {name!r} returned a value pickle cannot "
-                            f"serialize, so it cannot be shared across workers: {exc}"
-                        )
-                        _publish(value_file, pickle.dumps((False, (None, msg), worker)))
-                        _teardown(func, it, tuple(finalizers))
-                        pytest.fail(msg, pytrace=False)
-                if local is not None:
-                    # Every worker, this one included, keeps its own.
-                    _publish(value_file, pickle.dumps((False, ("local", local), worker)))
-                else:
-                    _publish(value_file, blob)
-                    ok = True
-        if local is not None:
+        got = _acquire(func, name, home, worker, in_set, kwargs)
+        if isinstance(got, _Failed):
+            _raise_failed(name, got)
+        if isinstance(got, _User):
+            try:
+                yield got.value
+            finally:
+                _release(got.fd)
+                with contextlib.suppress(OSError):
+                    got.path.unlink()
+            return
+        if isinstance(got, _Local):
+            if got.mine is None:
+                yield from plain(kwargs)
+                return
             warnings.warn(
                 pytest.PytestWarning(
-                    f"[tool.rstest] shared-fixtures: {name!r} stays per worker: {local}"
+                    f"[tool.rstest] shared-fixtures: {name!r} stays per worker: {got.why}"
                 ),
                 stacklevel=1,
             )
             try:
-                yield value
+                yield got.mine.value
             finally:
-                _teardown(func, it, tuple(finalizers))
-            return
-        if not ok:
-            outcome, text = value
-            if outcome == "local":
-                yield from plain(kwargs)
-                return
-            if outcome == "skip":
-                pytest.skip(text.split(": ", 1)[-1])
-            if outcome == "xfail":
-                pytest.xfail(text.split(": ", 1)[-1])
-            pytest.fail(
-                f"shared fixture {name!r} failed to set up on {owner}: {text}", pytrace=False
-            )
-        if user_fd is not None:
-            try:
-                yield value
-            finally:
-                _release(user_fd)
-                with contextlib.suppress(OSError):
-                    user_path.unlink()
+                _teardown(func, got.mine.it, tuple(got.mine.finalizers))
             return
         try:
-            yield value
+            yield got.value
         finally:
             # Owner: tear down now if nobody else uses it. Otherwise at exit:
             # waiting here would keep this session from ending, and the serial
             # phase waits for every other session to end first, while its
             # worker may be one of the users.
-            if not _retire(home, func, it, tuple(finalizers)):
-                atexit.register(_retire_when_free, home, func, it, tuple(finalizers))
+            if not _retire(home, func, got.it, tuple(got.finalizers)):
+                atexit.register(_retire_when_free, home, func, got.it, tuple(got.finalizers))
 
     shared._rstest_shared = True  # ty: ignore[unresolved-attribute]
     return shared
