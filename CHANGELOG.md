@@ -44,6 +44,13 @@ between 0.x releases and are listed here.
   efficiency and long pole against the median of the 10 runs before it,
   and `--sort regress` ranks suites by wall rise. See
   [a GitHub org as the source](docs/reference/cli-commands.md#a-github-org-as-the-source).
+- **`rstest report --fleet gl:GROUP` reads a whole GitLab group.** Each
+  project's `rstest-seg-*` job artifacts from default-branch push pipelines
+  become one suite per scope, subgroups included, through the `glab` CLI.
+  In a GitLab CI job or a GitLab checkout, `--fleet` with no SPEC uses the
+  top-level group, and plain `rstest report` with no local history reads
+  the project. See
+  [a GitLab group as the source](docs/reference/cli-commands.md#a-gitlab-group-as-the-source).
 - **The bundled action uploads each default-branch push's history by
   default.** With the default `actions-cache` backend it now publishes one
   `rstest-seg-*` artifact per push to the default branch (kept 30 days), so

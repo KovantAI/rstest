@@ -32,6 +32,15 @@ pub(crate) struct Spec {
     pub(crate) remote: String,
 }
 
+/// The CLI that reads a CI-host SPEC (`gh:`, `gl:`); `None` for a remote.
+fn ci_cli(remote: &str) -> Option<&'static str> {
+    match remote.split_once(':')?.0 {
+        "gh" => Some("gh"),
+        "gl" => Some("glab"),
+        _ => None,
+    }
+}
+
 /// `name=` is a prefix only when the text before the first `=` is non-empty
 /// and has no `/` or `:`, so `./a=b` and `s3://b/k=v` stay whole remotes.
 /// The default name is the remote's last path segment.
@@ -48,8 +57,8 @@ pub(crate) fn parse_specs(raw: &[String]) -> Result<Vec<Spec>> {
                 )
             }
         };
-        // `gh:` names are per expanded suite, checked after loading.
-        if !remote.starts_with("gh:") && specs.iter().any(|p| p.name == name) {
+        // CI-host names are per expanded suite, checked after loading.
+        if ci_cli(remote).is_none() && specs.iter().any(|p| p.name == name) {
             anyhow::bail!(
                 "--fleet: two suites are named `{name}`; name each one: `--fleet NAME=REMOTE`"
             );
@@ -568,8 +577,9 @@ fn render_html(r: &FleetReport, now: u64) -> String {
 /// Artifact name prefix of a shared-cache segment upload; the scope sits
 /// between it and `--` (`rstest-seg-py3.13--<run>-<attempt>-<shard>`).
 const SEG_PREFIX: &str = "rstest-seg-";
-/// Newest runs per suite a `gh:` source downloads.
-const GH_RUNS: usize = 20;
+/// Newest runs per suite a `gh:` source downloads, and newest pipelines per
+/// project a `gl:` source reads.
+const CI_RUNS: usize = 20;
 
 /// Group `repo`'s segment artifacts (newest first) by scope, keeping those
 /// from trusted runs (`push`, default branch) among each scope's newest `n`
@@ -604,7 +614,7 @@ type Loaded = Vec<(Spec, Result<History, String>)>;
 
 /// Expand `gh:OWNER` or `gh:OWNER/REPO` into one suite per repo and
 /// artifact scope, named `repo/scope`, each pulled from its newest
-/// [`GH_RUNS`] runs' segment artifacts, downloaded under `root`. A repo
+/// [`CI_RUNS`] runs' segment artifacts, downloaded under `root`. A repo
 /// that can't be read is an unreachable row. Also returns the count of
 /// repos with no segment artifacts.
 pub(crate) fn load_gh(
@@ -614,19 +624,75 @@ pub(crate) fn load_gh(
     sink: &mut Sink,
 ) -> (Loaded, usize) {
     use crate::remote::gh;
-    let unreachable = |name: &str, e: anyhow::Error| {
-        (
-            Spec {
-                name: name.into(),
-                remote: format!("gh:{target}"),
-            },
-            Err(format!("{e:#}")),
-        )
-    };
     let repos = if target.contains('/') {
         gh::default_branch(runner, target).map(|b| vec![(target.to_string(), b)])
     } else {
         gh::list_repos(runner, target)
+    };
+    let scopes = |repo: &str, branch: &str| {
+        let arts = gh::repo_artifacts(runner, repo, SEG_PREFIX)?;
+        if arts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let trusted = gh::push_runs(runner, repo, branch)?;
+        Ok(by_scope(arts, &trusted, CI_RUNS))
+    };
+    let fetch = |repo: &str, a: &gh::Artifact, dl: &Path| {
+        let run = gh::Run {
+            repo: Some(repo.into()),
+            id: a.run.clone(),
+        };
+        gh::download_artifact(runner, &run, &a.name, dl)
+    };
+    expand("gh:", target, repos, &scopes, &fetch, root, sink)
+}
+
+/// [`load_gh`] for GitLab: `gl:GROUP` (subgroups included), `gl:USER` or
+/// `gl:GROUP/PROJECT`, from each project's newest [`CI_RUNS`] default-branch
+/// push pipelines.
+pub(crate) fn load_gl(
+    runner: &dyn crate::remote::gh::CommandRunner,
+    target: &str,
+    root: &Path,
+    sink: &mut Sink,
+) -> (Loaded, usize) {
+    use crate::remote::gl;
+    let scopes = |project: &str, branch: &str| {
+        let arts = gl::push_artifacts(runner, project, branch, SEG_PREFIX, CI_RUNS)?;
+        // Already only trusted pipelines, and capped.
+        let all = arts.iter().map(|a| a.run.clone()).collect();
+        Ok(by_scope(arts, &all, usize::MAX))
+    };
+    let fetch = |project: &str, a: &crate::remote::gh::Artifact, dl: &Path| {
+        gl::download_segments(runner, project, a, dl)
+    };
+    let projects = gl::list_projects(runner, target);
+    expand("gl:", target, projects, &scopes, &fetch, root, sink)
+}
+
+type Scopes = Vec<(String, Vec<crate::remote::gh::Artifact>)>;
+/// Downloads one artifact of a repo into a directory.
+type Fetch<'a> = &'a dyn Fn(&str, &crate::remote::gh::Artifact, &Path) -> Result<()>;
+
+/// One suite per repo and scope from a CI host's `repos` (path, default
+/// branch): `scopes` lists a repo's trusted artifacts, `fetch` downloads one.
+fn expand(
+    scheme: &str,
+    target: &str,
+    repos: Result<Vec<(String, String)>>,
+    scopes: &dyn Fn(&str, &str) -> Result<Scopes>,
+    fetch: Fetch,
+    root: &Path,
+    sink: &mut Sink,
+) -> (Loaded, usize) {
+    let unreachable = |name: &str, e: anyhow::Error| {
+        (
+            Spec {
+                name: name.into(),
+                remote: format!("{scheme}{target}"),
+            },
+            Err(format!("{e:#}")),
+        )
     };
     let repos = match repos {
         Ok(r) => r,
@@ -635,18 +701,14 @@ pub(crate) fn load_gh(
     let mut out = Vec::new();
     let mut bare = 0;
     for (repo, branch) in &repos {
-        let short = repo.rsplit('/').next().unwrap_or(repo);
-        let found = gh::repo_artifacts(runner, repo, SEG_PREFIX).and_then(|arts| {
-            if arts.is_empty() {
-                return Ok(Vec::new());
-            }
-            Ok(by_scope(
-                arts,
-                &gh::push_runs(runner, repo, branch)?,
-                GH_RUNS,
-            ))
-        });
-        let scopes = match found {
+        // Relative to the target, so same-named projects of two GitLab
+        // subgroups stay apart; a repo named outright is its last segment.
+        let short = repo
+            .get(..target.len())
+            .filter(|p| p.eq_ignore_ascii_case(target))
+            .and_then(|_| repo[target.len()..].strip_prefix('/'))
+            .unwrap_or_else(|| repo.rsplit('/').next().unwrap_or(repo));
+        let found = match scopes(repo, branch) {
             Ok(v) if v.is_empty() => {
                 bare += 1;
                 continue;
@@ -657,13 +719,13 @@ pub(crate) fn load_gh(
                 continue;
             }
         };
-        for (scope, arts) in scopes {
+        for (scope, arts) in found {
             let dir = root.join(out.len().to_string());
-            let h = pull_artifacts(runner, repo, &arts, &dir, sink).map_err(|e| format!("{e:#}"));
+            let h = pull_artifacts(fetch, repo, &arts, &dir, sink).map_err(|e| format!("{e:#}"));
             out.push((
                 Spec {
                     name: format!("{short}/{scope}"),
-                    remote: format!("gh:{repo}"),
+                    remote: format!("{scheme}{repo}"),
                 },
                 h,
             ));
@@ -674,23 +736,18 @@ pub(crate) fn load_gh(
 
 /// Download `arts` into `dir/segments/` (the dir-remote layout) and pull.
 fn pull_artifacts(
-    runner: &dyn crate::remote::gh::CommandRunner,
+    fetch: Fetch,
     repo: &str,
     arts: &[crate::remote::gh::Artifact],
     dir: &Path,
     sink: &mut Sink,
 ) -> Result<History> {
-    use crate::remote::gh;
     let segs = dir.join("segments");
     std::fs::create_dir_all(&segs)?;
     // ponytail: sequential downloads; parallel if large orgs get slow.
     for (k, a) in arts.iter().enumerate() {
-        let run = gh::Run {
-            repo: Some(repo.into()),
-            id: a.run.clone(),
-        };
         let dl = dir.join("dl").join(k.to_string());
-        gh::download_artifact(runner, &run, &a.name, &dl)?;
+        fetch(repo, a, &dl)?;
         for f in std::fs::read_dir(&dl)?.flatten() {
             let name = f.file_name();
             if name.to_string_lossy().starts_with("seg-") {
@@ -702,42 +759,60 @@ fn pull_artifacts(
     Ok(crate::remote::pull(&t, sink)?.history)
 }
 
-/// `(owner, repo)` of a github.com remote URL: `git@github.com:o/r.git`,
-/// `https://github.com/o/r`, `ssh://git@github.com/o/r.git`.
-pub(crate) fn parse_origin(url: &str) -> Option<(String, String)> {
+/// `(host, path)` of a git remote URL: `git@host:o/r.git`,
+/// `https://host/o/r`, `ssh://git@host:22/o/r.git`. Credentials and port are
+/// dropped.
+fn parse_origin(url: &str) -> Option<(&str, &str)> {
     let url = url.trim();
-    let path = [
-        "git@github.com:",
-        "https://github.com/",
-        "http://github.com/",
-        "ssh://git@github.com/",
-    ]
-    .iter()
-    .find_map(|p| url.strip_prefix(p))?;
-    let path = path.trim_end_matches('/');
+    let (authority, path) = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/')?,
+        None => url.split_once(':')?,
+    };
+    let host = authority.rsplit('@').next()?.split(':').next()?;
+    let path = path.trim_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
-    match path.split('/').collect::<Vec<_>>().as_slice() {
-        [o, r] if !o.is_empty() && !r.is_empty() => Some((o.to_string(), r.to_string())),
-        _ => None,
-    }
+    (path.contains('/') && path.split('/').all(|s| !s.is_empty())).then_some((host, path))
 }
 
-/// The GitHub `(owner, OWNER/REPO)` this job or checkout belongs to:
-/// `GITHUB_REPOSITORY_OWNER` / `GITHUB_REPOSITORY` in Actions, else the
-/// `origin` remote (github.com only).
-pub(crate) fn github_home(
+/// The SPECs `(owner, repo)` this job or checkout belongs to: `gh:OWNER` and
+/// `gh:OWNER/REPO` from GitHub Actions' env, `gl:` the top-level group and
+/// project from GitLab CI's, else from the `origin` remote (github.com,
+/// gitlab.com or the `GITLAB_HOST` instance).
+pub(crate) fn ci_home(
     env: &dyn Fn(&str) -> Option<String>,
     origin: &dyn Fn() -> Option<String>,
 ) -> Option<(String, Option<String>)> {
-    if let Some(owner) = env("GITHUB_REPOSITORY_OWNER").filter(|o| !o.is_empty()) {
-        return Some((owner, env("GITHUB_REPOSITORY").filter(|r| r.contains('/'))));
+    let env = |k: &str| env(k).filter(|v| !v.is_empty());
+    if let Some(owner) = env("GITHUB_REPOSITORY_OWNER") {
+        let repo = env("GITHUB_REPOSITORY").filter(|r| r.contains('/'));
+        return Some((format!("gh:{owner}"), repo.map(|r| format!("gh:{r}"))));
     }
-    let (o, r) = parse_origin(&origin()?)?;
-    Some((o.clone(), Some(format!("{o}/{r}"))))
+    if let Some(root) = env("CI_PROJECT_ROOT_NAMESPACE") {
+        let project = env("CI_PROJECT_PATH");
+        return Some((format!("gl:{root}"), project.map(|p| format!("gl:{p}"))));
+    }
+    let url = origin()?;
+    let (host, path) = parse_origin(&url)?;
+    let own = env("GITLAB_HOST");
+    let own = own.as_deref().map(|h| {
+        let h = h.split_once("://").map_or(h, |(_, rest)| rest);
+        h.split(['/', ':']).next().unwrap_or(h)
+    });
+    let scheme = match host {
+        "github.com" if path.matches('/').count() == 1 => "gh",
+        "gitlab.com" => "gl",
+        h if own == Some(h) => "gl",
+        _ => return None,
+    };
+    let owner = path.split('/').next()?;
+    Some((
+        format!("{scheme}:{owner}"),
+        Some(format!("{scheme}:{path}")),
+    ))
 }
 
 fn real_home() -> Option<(String, Option<String>)> {
-    github_home(&|k| std::env::var(k).ok(), &|| {
+    ci_home(&|k| std::env::var(k).ok(), &|| {
         let out = std::process::Command::new("git")
             .args(["remote", "get-url", "origin"])
             .stderr(std::process::Stdio::null())
@@ -761,7 +836,7 @@ impl Scratch {
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();
         h.write_u128(crate::time::now_epoch_nanos());
         let path = std::env::temp_dir().join(format!(
-            "rstest-gh-{}-{:016x}",
+            "rstest-fleet-{}-{:016x}",
             std::process::id(),
             h.finish()
         ));
@@ -781,25 +856,46 @@ impl Drop for Scratch {
     }
 }
 
-/// Load every SPEC: `gh:` ones expand into a suite per repo and scope.
+/// Expand a CI-host SPEC (one [`ci_cli`] knows).
+fn load_ci(
+    runner: &dyn crate::remote::gh::CommandRunner,
+    remote: &str,
+    root: &Path,
+    sink: &mut Sink,
+) -> (Loaded, usize) {
+    match remote.strip_prefix("gl:") {
+        Some(target) => load_gl(runner, target, root, sink),
+        None => load_gh(runner, remote.trim_start_matches("gh:"), root, sink),
+    }
+}
+
+/// Load every SPEC: `gh:` and `gl:` ones expand into a suite per repo and scope.
 fn load_all(
     runner: &dyn crate::remote::gh::CommandRunner,
     specs: Vec<Spec>,
     root: &Path,
     sink: &mut Sink,
 ) -> Result<Loaded> {
-    if specs.iter().any(|s| s.remote.starts_with("gh:")) && !runner.program_exists("gh") {
+    let missing =
+        |cli| specs.iter().any(|s| ci_cli(&s.remote) == Some(cli)) && !runner.program_exists(cli);
+    if missing("gh") {
         anyhow::bail!(
             "--fleet gh:... needs the `gh` CLI on PATH, logged in (`gh auth login`, or \
              GH_TOKEN set; an org's private repos need an App token or PAT with actions:read)"
         );
     }
+    if missing("glab") {
+        anyhow::bail!(
+            "--fleet gl:... needs the `glab` CLI on PATH, logged in (`glab auth login`, or \
+             GITLAB_TOKEN set to a token with read_api; GITLAB_HOST names a self-managed instance)"
+        );
+    }
     let mut loaded = Vec::new();
     let mut bare = 0;
     for (i, s) in specs.into_iter().enumerate() {
-        match s.remote.strip_prefix("gh:") {
-            Some(target) => {
-                let (l, b) = load_gh(runner, target, &root.join(i.to_string()), sink);
+        match ci_cli(&s.remote) {
+            Some(_) => {
+                let (l, b) = load_ci(runner, &s.remote, &root.join(i.to_string()), sink);
                 loaded.extend(l);
                 bare += b;
             }
@@ -827,7 +923,8 @@ fn load_all(
 }
 
 /// `rstest report --fleet [SPEC...] [--sort regress] [--json] [--out FILE]`.
-/// No SPEC: the GitHub owner of this job or checkout (`gh:OWNER`). Exits 1
+/// No SPEC: the GitHub owner or GitLab top-level group of this job or
+/// checkout (`gh:OWNER`, `gl:GROUP`). Exits 1
 /// only when no remote could be read.
 pub fn run_fleet(
     sink: &mut Sink,
@@ -839,13 +936,13 @@ pub fn run_fleet(
     let raw = if raw.is_empty() {
         let Some((owner, _)) = real_home() else {
             anyhow::bail!(
-                "--fleet with no SPEC reads this checkout's GitHub owner, and found none \
-                 (no GITHUB_REPOSITORY_OWNER, no github.com origin): pass SPECs, e.g. \
-                 `--fleet gh:ORG` or `--fleet s3://bucket/prefix`"
+                "--fleet with no SPEC reads this checkout's GitHub owner or GitLab group, and \
+                 found none (not a GitHub Actions or GitLab CI job, no github.com, gitlab.com \
+                 or GITLAB_HOST origin): pass SPECs, e.g. `--fleet gh:ORG`, `--fleet gl:GROUP` or `--fleet s3://bucket/prefix`"
             );
         };
-        sink.warn(&format!("rstest: report: fleet source gh:{owner}"));
-        vec![format!("gh:{owner}")]
+        sink.warn(&format!("rstest: report: fleet source {owner}"));
+        vec![owner]
     } else {
         raw.to_vec()
     };
@@ -875,30 +972,30 @@ pub fn run_fleet(
 }
 
 /// Plain `rstest report` with no local history: this repo's newest-run
-/// scope from its segment artifacts (`gh:OWNER/REPO`), or `None` when there
-/// is no GitHub home, no `gh`, or nothing to read (the caller keeps its
+/// scope from its segment artifacts (`gh:OWNER/REPO`, `gl:GROUP/PROJECT`), or
+/// `None` when there is no such home, no `gh` / `glab`, or nothing to read (the caller keeps its
 /// "no history yet" message).
 pub(crate) fn repo_history(sink: &mut Sink) -> Option<History> {
     let (_, repo) = real_home()?;
     let repo = repo?;
     let runner = crate::remote::gh::RealRunner;
     use crate::remote::gh::CommandRunner as _;
-    if !runner.program_exists("gh") {
+    if !runner.program_exists(ci_cli(&repo)?) {
         return None;
     }
     let scratch = Scratch::new().ok()?;
-    let (loaded, _) = load_gh(&runner, &repo, &scratch.0, sink);
+    let (loaded, _) = load_ci(&runner, &repo, &scratch.0, sink);
     let (picked, others) = pick_newest(loaded, sink)?;
     let also = if others.is_empty() {
         String::new()
     } else {
         format!(
-            " (also: {}; `rstest report --fleet gh:{repo}` shows all)",
+            " (also: {}; `rstest report --fleet {repo}` shows all)",
             others.join(", ")
         )
     };
     sink.warn(&format!(
-        "rstest: report: no local history; reading gh:{repo} suite {}{also}",
+        "rstest: report: no local history; reading {repo} suite {}{also}",
         picked.0
     ));
     Some(picked.1)
