@@ -39,6 +39,9 @@ pub(super) struct Dispatch {
     /// (see [`fixture_lead`]): each dispatch takes one whole unit. Empty: one
     /// item per dispatch.
     pub(super) lead_ends: Vec<usize>,
+    /// The long units of that prefix, by index: long poles, fixture groups and
+    /// chains, not fail-fast's quick suspects (see [`Dispatch::lookahead`]).
+    pub(super) long: HashSet<u64>,
     /// What [`fixture_lead`] grouped, for the doctor.
     pub(super) fixture_groups: Vec<FixtureGroup>,
     /// What fail-fast pulled to the front (`None` under any other order).
@@ -80,9 +83,21 @@ pub struct FixtureGroup {
     pub chunked_setups: usize,
 }
 
+#[derive(Debug, PartialEq)]
 pub(super) enum Take {
     Items(Vec<u64>),
     Exhausted,
+}
+
+/// See [`Dispatch::lookahead`].
+#[derive(Debug, PartialEq)]
+pub(super) enum Lookahead {
+    /// The next dispatch, as usual ([`Dispatch::take`]).
+    Next,
+    /// This short test, taken off the queue.
+    Short(u64),
+    /// Nothing: a short test already waits behind the long unit.
+    Enough,
 }
 
 impl Dispatch {
@@ -104,6 +119,27 @@ impl Dispatch {
     /// ahead of it).
     pub(super) fn in_slow_zone(&self) -> bool {
         self.cursor < self.slow_count && self.requeued.is_empty()
+    }
+
+    /// What a worker with `outstanding` in flight gets while long units are
+    /// left. A worker runs a test only once it knows the next one, and a
+    /// second long unit in that slot waits out the first while other workers
+    /// go idle (aiohttp at `-n 8`: an 11s test behind the 55s one, 67s against
+    /// a 55s floor). So a worker with a long unit in flight gets one short
+    /// test behind it, and no more until the long one is done.
+    pub(super) fn lookahead(&mut self, outstanding: &VecDeque<u64>) -> Lookahead {
+        if !self.in_slow_zone() || !outstanding.iter().any(|i| self.long.contains(i)) {
+            return Lookahead::Next;
+        }
+        if outstanding.back().is_some_and(|i| !self.long.contains(i)) {
+            return Lookahead::Enough;
+        }
+        // From the head of the rest: `defer` keeps culprits at its end.
+        if self.slow_count < self.order.len() {
+            Lookahead::Short(self.order.remove(self.slow_count))
+        } else {
+            Lookahead::Next
+        }
     }
 
     /// `failed` just failed: move its co-failure partners that haven't gone
@@ -397,6 +433,17 @@ pub(super) fn build_dispatch(
             (order, slow_count, lead_ends) = pin_chains(order, slow_count, lead_ends, &units, dur);
         }
     }
+    let long = order[..slow_count]
+        .iter()
+        .filter(|&&i| {
+            failfast.is_none()
+                || units.contains_key(&i)
+                || cache
+                    .get(&ids[i as usize])
+                    .is_some_and(|&d| d >= ordering::SLOW_THRESHOLD_SECS)
+        })
+        .flat_map(|i| units.get(i).cloned().unwrap_or_else(|| vec![*i]))
+        .collect();
     let hidden = units.values().map(|u| u.len() - 1).sum();
     // A first run (no test of this run has a recorded duration): load mode's
     // order is plain collection order, so keep chunks small.
@@ -416,6 +463,7 @@ pub(super) fn build_dispatch(
         serial: serial.into(),
         serial_active: false,
         lead_ends,
+        long,
         fixture_groups,
         failfast,
         partners,

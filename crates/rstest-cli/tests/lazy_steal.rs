@@ -226,6 +226,114 @@ fn lazy_runs_a_stolen_id_its_thief_cannot_recollect_on_its_owner() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// Tests append their name to `order` as they start; the log, in order.
+fn logged_suite(tag: &str, files: &[(&str, &str)]) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("rstest-lazy-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("pytest.ini"), "[pytest]\n").unwrap();
+    std::fs::write(
+        d.join("logged.py"),
+        "import time\n\n\ndef log(name, secs=0):\n    with open(\"order\", \"a\") as f:\n        \
+         f.write(name + \"\\n\")\n    time.sleep(secs)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("conftest.py"),
+        "import os\nimport sys\n\nsys.path.insert(0, os.path.dirname(__file__))\n",
+    )
+    .unwrap();
+    for (name, body) in files {
+        std::fs::write(d.join(name), body).unwrap();
+    }
+    d
+}
+
+fn read_order(dir: &Path) -> Vec<String> {
+    let log = std::fs::read_to_string(dir.join("order")).unwrap();
+    log.lines().map(str::to_string).collect()
+}
+
+/// A worker holds its last test until no more work can reach it. Another
+/// worker's own queue, which nobody may steal from, used to count as such
+/// work: aiohttp's idle workers sat on their last test, one of them 55s
+/// long, until a busy one was through its queue. Here the quick file's only
+/// test waited for the slow file's fifth.
+#[test]
+fn lazy_runs_a_held_test_while_another_worker_works_through_its_file() {
+    let Some(venv) = common::pytest_env("pytest, rstest_worker") else {
+        return;
+    };
+    let d = logged_suite(
+        "held",
+        &[
+            (
+                "test_a_slow.py",
+                "import pytest\nfrom logged import log\n\n\n\
+                 @pytest.mark.parametrize(\"i\", range(6))\n\
+                 def test_slow(i):\n    log(f\"slow{i}\", 0.75)\n",
+            ),
+            (
+                "test_b_quick.py",
+                "from logged import log\n\n\ndef test_quick():\n    log(\"quick\")\n",
+            ),
+        ],
+    );
+    let (code, out) = run_capped(&venv, &d, &["-n", "2", "--collect", "lazy"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("7 passed"), "{out}");
+    let order = read_order(&d);
+    let at = |name: &str| order.iter().position(|n| n == name).unwrap();
+    assert!(
+        at("quick") < at("slow3"),
+        "held until the slow file was nearly done: {order:?}"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The longest test of an over-share file sat where the file has it, so it
+/// started late and ended the run alone (aiohttp: lazy 81s, full 67s). It
+/// goes out first now.
+#[test]
+fn lazy_starts_an_over_share_files_longest_test_first() {
+    let Some(venv) = common::pytest_env("pytest, rstest_worker") else {
+        return;
+    };
+    let d = logged_suite(
+        "longest",
+        &[
+            (
+                "test_big.py",
+                "import pytest\nfrom logged import log\n\n\n\
+                 @pytest.mark.parametrize(\"i\", range(4))\n\
+                 def test_short(i):\n    log(\"short\")\n\n\n\
+                 @pytest.mark.parametrize(\"i\", range(2))\n\
+                 def test_mid(i):\n    log(\"mid\", 1.1)\n\n\n\
+                 def test_long():\n    log(\"long\", 2.5)\n",
+            ),
+            ("test_small.py", "def test_one():\n    pass\n"),
+        ],
+    );
+    let lazy = ["-n", "2", "--collect", "lazy"];
+    let (code, out) = run_capped(&venv, &d, &lazy);
+    assert_eq!(code, 0, "{out}");
+    // Only the warm run counts: the order needs the cached times.
+    std::fs::remove_file(d.join("order")).unwrap();
+    let (code, out) = run_capped(&venv, &d, &lazy);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("8 passed"), "{out}");
+    let order = read_order(&d);
+    assert_eq!(order[0], "long", "{order:?}");
+    // `--dist loadfile` keeps the file's own order.
+    std::fs::remove_file(d.join("order")).unwrap();
+    let strict: Vec<&str> = lazy.iter().copied().chain(["--dist", "loadfile"]).collect();
+    let (code, out) = run_capped(&venv, &d, &strict);
+    assert_eq!(code, 0, "{out}");
+    let order = read_order(&d);
+    assert_eq!(order.last().unwrap(), "long", "{order:?}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// [`run`] killed after 120s: the bug this guards against hung the run.
 fn run_capped(venv: &Option<PathBuf>, dir: &Path, extra: &[&str]) -> (i32, String) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_rstest"));

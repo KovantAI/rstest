@@ -5,7 +5,7 @@ use anyhow::Result;
 
 use crate::proto;
 
-use super::dispatch::{Dispatch, Take};
+use super::dispatch::{Dispatch, Lookahead, Take};
 use super::state::WorkerState;
 
 /// Indices per `RunItems` message when feeding a backlog. Small enough that a
@@ -73,6 +73,19 @@ pub(super) fn dispatch_to(
     s.extra.awaiting_lookahead = false;
     if s.dead || s.ended {
         return Ok(());
+    }
+    match d.lookahead(&s.outstanding) {
+        Lookahead::Next => {}
+        Lookahead::Enough => return Ok(()),
+        Lookahead::Short(i) => {
+            s.outstanding.push_back(i);
+            // Best-effort, as below.
+            let indices = vec![i];
+            if s.worker.send(&proto::Command::RunItems { indices }).is_ok() {
+                s.finishing = false;
+            }
+            return Ok(());
+        }
     }
     // Long-pole zone at the head of `order`: hand out ONE slow item per
     // dispatch so they spread across workers instead of stacking.

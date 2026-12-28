@@ -800,3 +800,44 @@ fn a_known_culprit_goes_last_behind_the_lead() {
     d.defer(&HashSet::from([0]));
     assert_eq!(d.order, [0, 2, 3, 4, 1]);
 }
+
+#[test]
+fn a_worker_with_a_long_unit_gets_one_short_test_behind_it() {
+    let ids: Vec<String> = (0..6).map(|i| format!("t.py::t{i}")).collect();
+    let cache = HashMap::from([
+        ("t.py::t3".to_string(), 55.0),
+        ("t.py::t4".to_string(), 11.0),
+        ("t.py::t5".to_string(), 10.0),
+    ]);
+    let mut d = chained(&ids, &cache, &[], None, None);
+    let held = |v: &[u64]| VecDeque::from(v.to_vec());
+    assert_eq!(d.lookahead(&held(&[])), Lookahead::Next);
+    assert_eq!(d.take(1, false), Take::Items(vec![3]));
+    // Behind the 55s test: a short one, not the 11s one; then nothing more.
+    assert_eq!(d.lookahead(&held(&[3])), Lookahead::Short(0));
+    assert_eq!(d.lookahead(&held(&[3, 0])), Lookahead::Enough);
+    // The long test is done: the next long one.
+    assert_eq!(d.lookahead(&held(&[0])), Lookahead::Next);
+    assert_eq!(d.take(1, false), Take::Items(vec![4]));
+    assert_eq!(d.lookahead(&held(&[4])), Lookahead::Short(1));
+    assert_eq!(d.pending(), 2);
+    // No long unit left: back to plain chunks.
+    assert_eq!(d.take(1, false), Take::Items(vec![5]));
+    assert_eq!(d.lookahead(&held(&[5])), Lookahead::Next);
+    assert_eq!(d.take(3, false), Take::Items(vec![2]));
+
+    // Only long tests left: one of them has to be the lookahead.
+    let mut d = chained(&ids[3..], &cache, &[], None, None);
+    assert_eq!(d.take(1, false), Take::Items(vec![0]));
+    assert_eq!(d.lookahead(&held(&[0])), Lookahead::Next);
+}
+
+#[test]
+fn a_chain_or_a_fixture_group_in_flight_counts_as_long() {
+    let ids: Vec<String> = (0..8).map(|i| format!("t.py::t{i}")).collect();
+    let cache = HashMap::from([("t.py::t7".to_string(), 5.0)]);
+    let mut d = chained(&ids, &cache, &[(2, 2), (5, 2)], None, None);
+    assert_eq!(d.take(1, false), Take::Items(vec![2, 5]));
+    // Its second test is still in flight: no long test behind it.
+    assert_eq!(d.lookahead(&VecDeque::from([5])), Lookahead::Short(0));
+}

@@ -671,9 +671,9 @@ def gate_quarantine(g, args, binary):
     # Same under --collect lazy, where the test count is only final once every
     # file is collected. test_0.py sorts first, so one worker is stuck
     # importing it (AQ_SLOW) and the other collects test_flap.py and runs its
-    # flappers meanwhile: their failures are held (the third waits as the
-    # worker's lookahead). 2 held of 11 tests at 5% (cap 1): the last collect
-    # settles the cap and must stop the run before test_0's tests start.
+    # flappers meanwhile: their failures are held. 3 held of 11 tests at 5%
+    # (cap 1): the last collect settles the cap and must stop the run before
+    # test_0's tests start.
     g.write(
         "autoq_lazy/test_flap.py",
         "import os, pathlib\n"
@@ -708,7 +708,7 @@ def gate_quarantine(g, args, binary):
     )
     check(
         "auto-quarantine: lazy, the last collect settles the cap and stops -x",
-        r.returncode == 1 and "2 failed" in r.stdout and "passed" not in r.stdout,
+        r.returncode == 1 and "3 failed" in r.stdout and "passed" not in r.stdout,
         f"rc={r.returncode} " + r.stdout[-300:] + r.stderr[-300:],
     )
     # Lazy -x with reruns: a failure counts once its retries are spent, and

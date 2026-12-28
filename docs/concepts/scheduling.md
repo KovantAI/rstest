@@ -34,7 +34,9 @@ workers may have started by then.
    fixtures, so a test with a 2s fixture and a 1ms body is a slow test too. This is what beats duration-blind schedulers (xdist's default
    `--dist load` queues collection-order chunks) on wait-heavy suites: a
    54-second test starting at t=0 instead of t=90 changes the whole run's
-   wall time.
+   wall time. A worker starts a test only once it knows the next one; behind
+   a slow test that is a short one, so no slow test waits out another while
+   other workers are idle.
 2. **Everything else in contiguous chunks.** Chunks preserve module
    locality (module/class fixtures set up once per worker visit) and cut
    protocol round-trips. Chunk size scales with suite size; refills happen
