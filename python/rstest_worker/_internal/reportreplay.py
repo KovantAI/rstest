@@ -11,6 +11,10 @@ one plain session (`python -m rstest_worker --replay-reports <spool> <args>`)
 that collects nothing and feeds the spool to those hooks. It has no
 `workerinput`, so every plugin takes its controller branch.
 
+pytest-profiling combines per-test `.prof` files at sessionfinish. A worker
+spools each file's path instead, and the replay session's own plugin writes
+the one combined profile, svg and table.
+
 pytest-reportportal needs more: a controller alive before the workers start,
 which starts one launch and hands it to each worker through
 `pytest_configure_node` (`workerinput["py_test_service"]`), then finishes the
@@ -37,6 +41,7 @@ from typing import Any
 import pytest
 
 from rstest_worker._internal import workerenv
+from rstest_worker._internal.plugincompat import profiling_plugins
 
 ENV = "RSTEST_REPLAY_SPOOL"
 CONTROLLER_ENV = "RSTEST_CONTROLLER_INPUT"
@@ -62,6 +67,11 @@ PLUGINS = (
     "pytest_azurepipelines",
 )
 
+# Served by the replay too, but not in PLUGINS: those never have their terminal
+# summary forwarded, and this one's table must be at `-n 0`. A spooling worker
+# has no table (see `_SpooledProfs`).
+PROFILING = "pytest_profiling"
+
 
 def maybe_register(config: Any) -> None:
     """Spool this pool worker's reports when the orchestrator asked for it."""
@@ -69,9 +79,22 @@ def maybe_register(config: Any) -> None:
     spool = env.replay_spool
     if not spool or env.worker_id is None:
         return
-    if not any(name in sys.modules for name in PLUGINS):
+    if not any(name in sys.modules for name in (*PLUGINS, PROFILING)):
         return
     config.pluginmanager.register(Spool(spool, config), "rstest-report-spool")
+
+
+class _SpooledProfs(list):
+    """A worker's stand-in for pytest-profiling's `profs`: spools each path
+    and stays empty, so the plugin's sessionfinish has nothing to combine and
+    its summary nothing to print. Per test, so a crash loses only its own."""
+
+    def __init__(self, spool: Spool) -> None:
+        super().__init__()
+        self._spool = spool
+
+    def append(self, path: str) -> None:
+        self._spool._write("prof", os.path.abspath(path))
 
 
 class Spool:
@@ -93,6 +116,10 @@ class Spool:
         self._write(
             "report", hook.pytest_report_to_serializable(config=self._config, report=report)
         )
+
+    def pytest_sessionstart(self, session: Any) -> None:
+        for plugin in profiling_plugins(session.config):
+            plugin.profs = _SpooledProfs(self)
 
     def pytest_runtest_logreport(self, report: Any) -> None:
         self._report(report)
@@ -117,15 +144,17 @@ class Spool:
         )
 
 
-def load(spool: str) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+def load(spool: str) -> tuple[list[dict], list[dict], list[dict], list[dict], list[str]]:
     """The spooled events, as (collect reports, test reports, crashes,
-    warnings). Every pool worker collects the whole suite, so a collect report
+    warnings, profile paths). Every pool worker collects the whole suite, so a collect report
     or a collection warning arrives once per worker: keep the first. Test
-    reports are ordered by when they finished, across workers."""
+    reports are ordered by when they finished, across workers. A profile path
+    comes once: a rerun or a same-named test overwrote the file."""
     collect: dict[str, dict] = {}
     tests: list[dict] = []
     crashes: list[dict] = []
     seen_warnings: dict[str, dict] = {}
+    profs: dict[str, None] = {}
     for name in sorted(os.listdir(spool)):
         if not name.endswith(".jsonl"):
             continue
@@ -140,13 +169,32 @@ def load(spool: str) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
                     crashes.append(data)
                 elif kind == "warning":
                     seen_warnings.setdefault(json.dumps(data, sort_keys=True), data)
+                elif kind == "prof":
+                    profs[data] = None
                 elif data.get("$report_type") == "CollectReport":
                     collect.setdefault(data.get("nodeid", ""), data)
                 else:
                     tests.append(data)
     tests.sort(key=lambda d: d.get("stop") or 0.0)
     _mark_reruns(tests)
-    return list(collect.values()), tests, crashes, list(seen_warnings.values())
+    return list(collect.values()), tests, crashes, list(seen_warnings.values()), list(profs)
+
+
+def _merge_profiles(paths: list[str], out: str) -> bool:
+    """Sum the `.prof` files into `out`; False when none was readable. A
+    worker killed while writing leaves a torn file: skip it with a warning."""
+    import pstats
+
+    merged: Any = pstats.Stats()
+    for path in paths:
+        try:
+            merged.add(path)
+        except (OSError, EOFError, ValueError, TypeError) as e:
+            print(f"rstest: warning: skipped unreadable profile {path}: {e}", file=sys.stderr)
+    if not merged.stats:
+        return False
+    merged.dump_stats(out)
+    return True
 
 
 def _mark_reruns(tests: list[dict]) -> None:
@@ -328,7 +376,12 @@ class Replay:
         if self._spool is None:
             return True
         hook = config.hook
-        collect, tests, crashes, recorded = load(self._spool)
+        collect, tests, crashes, recorded, profs = load(self._spool)
+        plugins = profiling_plugins(config) if profs else []
+        merged = os.path.join(self._spool, "merged.prof")
+        if plugins and _merge_profiles(profs, merged):
+            for plugin in plugins:
+                plugin.profs = [merged]  # its sessionfinish writes the rest
         session.testscollected = len({d["nodeid"] for d in tests} | {d["nodeid"] for d in crashes})
         for data in collect:
             report = hook.pytest_report_from_serializable(config=config, data=data)

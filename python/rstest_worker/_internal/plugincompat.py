@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import stat
 import sys
 import zlib
 from collections.abc import Callable, Iterator
@@ -372,13 +373,44 @@ def _patch_pytest_benchmark(config: Any) -> None:
     cls.__init__ = __init__
 
 
+def profiling_plugins(config: Any) -> list[Any]:
+    """pytest-profiling's registered `Profiling` objects (none without its
+    flags). It registers them in its own configure, after ours: call from
+    sessionstart or later."""
+    mod = sys.modules.get("pytest_profiling")
+    if mod is None:
+        return []
+    return [p for p in config.pluginmanager.get_plugins() if isinstance(p, mod.Profiling)]
+
+
+def _split_profiling_dir(config: Any) -> None:
+    """Give each pool worker its own pytest-profiling directory
+    (`<pstats-dir>/<workerid>`): files are named after the test alone, so
+    same-named tests on two workers would write one path. The replay session
+    merges them (`reportreplay`). The plugin creates the directory with the
+    first test's file."""
+    workerinput = getattr(config, "workerinput", None)
+    if not workerinput or workerinput["workercount"] < 2:
+        return
+    for plugin in profiling_plugins(config):
+        plugin.dir = os.path.join(plugin.dir, workerinput["workerid"])
+
+
 def stdout_is_null() -> bool:
     """Worker stdout is /dev/null outside passthrough and pytest-output mode."""
     try:
-        return os.path.samestat(os.fstat(1), os.stat(os.devnull))
+        out = os.fstat(1)
+        if not (stat.S_ISCHR(out.st_mode) and os.path.samestat(out, os.stat(os.devnull))):
+            return False
     except (OSError, AttributeError):
-        # ponytail: Windows NUL may not stat; no forwarding there yet.
         return False
+    # Windows zeroes st_dev and st_ino for every non-file, so `samestat` can't
+    # tell NUL from a pipe (ruled out above) or a console (it has a size).
+    try:
+        os.get_terminal_size(1)
+    except OSError:
+        return True
+    return False
 
 
 @contextlib.contextmanager

@@ -337,6 +337,11 @@ What the plugins see matches what xdist's controller hands them:
   counts collected items from it (pytest-html's "N tests took") reads 0.
 - Under `--shard`, each job writes its shard's file, as with xdist.
 
+pytest-profiling (`--profile`, `--profile-svg`) uses the same session: workers
+write the per-test `.prof` files to `prof/gwN/`, and the replay combines them
+into one `prof/combined.prof`, svg and table. A file left unreadable by a
+killed worker is skipped with a warning.
+
 Under Azure Pipelines (`TF_BUILD` set) the replay also runs with no report
 flag, for pytest-azurepipelines' `##vso` lines. The session's own output
 (each plugin's "generated ... file" line) follows rstest's summary, on stderr

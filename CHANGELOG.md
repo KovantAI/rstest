@@ -3,6 +3,23 @@
 All notable changes to rstest. Pre-1.0: minor behavior changes may occur
 between 0.x releases and are listed here.
 
+## Unreleased
+
+### Fixes
+
+- **pytest-profiling no longer turns a green parallel run red, and profiles
+  the whole suite.** At `-n 2` and above every worker wrote and read back the
+  same `prof/combined.prof`, so `--profile` often ended in
+  `ERROR <session: EOFError>`, and the file held one worker's tests. Per-test
+  files now go to `prof/gwN/` (under `--pstats-dir` when set), and after the
+  run rstest merges them into one `prof/combined.prof`, one `combined.svg`
+  with `--profile-svg`, and one summary table.
+  See [the plugin table](docs/reference/top-100-plugins.md).
+- **Windows: plugin summary sections are no longer lost in single-process
+  runs.** At `-n 0`, rstest took a piped stdout for `NUL` and dropped what
+  plugins print in `pytest_terminal_summary`, such as pytest-profiling's
+  table.
+
 ## 0.17.0 (2026-12-28)
 
 ### Features

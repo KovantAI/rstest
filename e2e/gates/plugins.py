@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import marshal
 import os
 import shutil
 import subprocess
@@ -1064,6 +1065,77 @@ def gate_pytest_metadata(g, args, binary):
     )
     r = gm.run("md", "-n", "2")
     check("metadata: plugin active on workers", "1 passed" in r.stdout, r.stdout[-300:])
+
+
+# Each test calls its own helper, so a profile's function names say which tests
+# it holds.
+_PROFILING_TESTS = 32
+_PROFILING_SUITE = "".join(
+    f"def helper_{i}():\n    return sum(range(100))\ndef test_{i}():\n    assert helper_{i}()\n"
+    for i in range(_PROFILING_TESTS)
+)
+
+
+def _profiled_helpers(prof):
+    """Calls per `helper_N` function in one .prof file (a marshalled dict keyed
+    by (file, line, function); the second value is the call count)."""
+    if not prof.exists():
+        return {}
+    stats = marshal.loads(prof.read_bytes())
+    return {key[2]: v[1] for key, v in stats.items() if key[2].startswith("helper_")}
+
+
+def gate_pytest_profiling_pool(g, args, binary):
+    print("== pytest-profiling (one merged profile) ==")
+    # Every worker wrote and read back the same prof/combined.prof: a torn read
+    # raised in the plugin's summary and turned a green run red. Now workers
+    # write per-test files only and the replay session combines them.
+    gp = _plugin_gate(binary, args, "-profiling", ["pytest-profiling"])
+    gp.write("pp/test_pp.py", _PROFILING_SUITE)
+    once = {f"helper_{i}": 1 for i in range(_PROFILING_TESTS)}
+    cwd = gp.tmp / "pp"
+    combined = cwd / "prof" / "combined.prof"
+    # Repeated in one directory: the race was intermittent, and an earlier
+    # run's files must not be counted again.
+    bad = []
+    for _ in range(5):
+        r = gp.run("-n", "4", "--profile", cwd=str(cwd))
+        if (
+            r.returncode != 0
+            or f"{_PROFILING_TESTS} passed" not in r.stdout
+            or r.stdout.count("Profiling (from ") != 1
+            or _profiled_helpers(combined) != once
+        ):
+            bad.append(f"rc={r.returncode} " + r.stdout[-300:] + r.stderr[-300:])
+    check(
+        "profiling: -n 4 --profile is green with one whole-suite profile and table, 5 of 5",
+        not bad,
+        "\n".join(bad),
+    )
+    workers = [p for p in (cwd / "prof").glob("gw*") if any(p.glob("test_*.prof"))]
+    check(
+        "profiling: per-test files are per worker, combined.prof is not",
+        len(workers) > 1 and not list((cwd / "prof").glob("gw*/combined.prof")),
+        str(workers),
+    )
+
+    # Without graphviz the plugin prints its own error: once either way.
+    r = gp.run("-n", "4", "--profile-svg", "--pstats-dir", "out", cwd=str(cwd))
+    svg = r.stdout.count("SVG profile created in ") + r.stdout.count("Error when executing: ")
+    check(
+        "profiling: --profile-svg and --pstats-dir produce one merged result",
+        r.returncode == 0 and svg == 1 and _profiled_helpers(cwd / "out" / "combined.prof") == once,
+        f"rc={r.returncode} svg={svg} " + r.stdout[-300:],
+    )
+
+    r = gp.run("-n", "0", "--profile", "--pstats-dir", "single", cwd=str(cwd))
+    check(
+        "profiling: -n 0 writes the same profile and prints its table",
+        r.returncode == 0
+        and r.stdout.count("Profiling (from ") == 1
+        and _profiled_helpers(cwd / "single" / "combined.prof") == once,
+        f"rc={r.returncode} " + r.stdout[-300:],
+    )
 
 
 def gate_pytest_icdiff(g, args, binary):
