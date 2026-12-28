@@ -54,6 +54,7 @@ fn queue(len: u64, cursor: usize, slow_count: usize, groups: bool) -> Dispatch {
         order: (0..len).collect(),
         slow_count,
         lead_ends: Vec::new(),
+        long: HashSet::new(),
         fixture_groups: Vec::new(),
         failfast: None,
         partners: Default::default(),

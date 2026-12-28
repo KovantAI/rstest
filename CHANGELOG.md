@@ -16,6 +16,16 @@ between 0.x releases and are listed here.
   and in order. See
   [when lazy doesn't win](docs/concepts/lazy-collection.md#when-it-doesnt).
 
+### Performance
+
+- **A slow test no longer waits behind a slower one.** A worker is sent the
+  test after the one it runs, and near the start of a `--dist load` run that
+  was the next slow test, which then waited out the first while other workers
+  went idle. It is a short test now, and slow tests stay queued for the next
+  free worker. Costly module groups and pytest-dependency chains count as
+  slow tests here. See
+  [Dispatch order](docs/concepts/scheduling.md#dispatch-order).
+
 ### Fixes
 
 - **Idle lazy workers no longer sit on their last test.** Under

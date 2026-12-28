@@ -778,6 +778,7 @@ impl<'a> EagerLoop<'a> {
                 order: (0..ctl.total_items as u64).collect(),
                 slow_count: 0,
                 lead_ends: Vec::new(),
+                long: HashSet::new(),
                 fixture_groups: Vec::new(),
                 failfast: None,
                 partners: Default::default(),
