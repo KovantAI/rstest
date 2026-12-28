@@ -122,6 +122,9 @@ testpaths = ["python/tests"]
 pythonpath = ["python"]
 
 [tool.fermut]
+# Auto picks rstest, whose worker is the code measured here, so every test
+# would be credited with the runner's own lines.
+coverage_runner = "pytest"
 # Without these, fermut looks for tests in ./tests, which doesn't exist here,
 # and pytest exits 4.
 source_root = "python/rstest_worker"
