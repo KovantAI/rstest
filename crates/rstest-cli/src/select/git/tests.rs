@@ -1,6 +1,6 @@
 use super::{
     changed_files_from_git, changed_line_ranges, changed_new_lines, detect_ci_base, nonempty,
-    parse_diff_hunks, parse_hunk_new_range, parse_hunk_old_range, CiBase, FileChange,
+    parse_diff_hunks, parse_hunk_new_range, parse_hunk_old_range, suspects, CiBase, FileChange,
 };
 use crate::test_env::{self, Held};
 use std::path::{Path, PathBuf};
@@ -481,4 +481,25 @@ diff --git a/pkg/mod.py b/pkg/mod.py
             has_new_code: false
         }
     );
+}
+
+#[test]
+fn suspects_parse_git_log_and_tolerate_git_errors() {
+    let git = |args: &[&str]| -> anyhow::Result<String> {
+        assert_eq!(args, ["log", "--format=%h%x1f%an%x1f%s", "aaa..bbb"]);
+        Ok("bbb\x1fAda\x1ffix: a \x1f in subject\nccc\x1fBo\x1finit\n".into())
+    };
+    let cs = suspects("aaa", "bbb", git).unwrap();
+    assert_eq!(cs.len(), 2);
+    // A dirty run's commit still resolves.
+    assert_eq!(suspects("aaa-dirty", "bbb-dirty", git).unwrap().len(), 2);
+    assert_eq!((cs[0].sha.as_str(), cs[0].author.as_str()), ("bbb", "Ada"));
+    assert_eq!(cs[0].subject, "fix: a \x1f in subject");
+    assert_eq!(cs[1].subject, "init");
+    // Unknown commit (shallow clone, CI-only sha): None, not an error.
+    assert!(suspects("a", "b", |_| anyhow::bail!("bad revision")).is_none());
+    // Same commit: an empty range.
+    assert!(suspects("a", "a", |_| Ok(String::new()))
+        .unwrap()
+        .is_empty());
 }

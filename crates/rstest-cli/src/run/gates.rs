@@ -191,12 +191,12 @@ pub(super) fn run_post_gates(
     // the orchestrator plays the xdist-master role, so combine and report.
     // Runs BEFORE the cache-push below so this run's coverage-index slice is
     // materialized (covtool overwrites the local index) in time to be published.
-    let has_cov = args.iter().any(|a| a == "--cov" || a.starts_with("--cov="));
+    let has_cov = crate::session_args::coverage_requested(args);
     if !passthrough {
         warn_cov_only_in_addopts(
             sink.err(),
             has_cov,
-            crate::incremental::coverage_skip::coverage_requested(
+            crate::session_args::coverage_requested(
                 &crate::incremental::cov_scope::effective_pytest_args(scope, args),
             ),
             cfg.path.is_pool(),

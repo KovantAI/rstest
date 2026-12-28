@@ -401,5 +401,46 @@ fn parse_hunk_new_range(hunk: &str) -> Option<(u32, u32)> {
     (count > 0).then_some((start, count))
 }
 
+/// A commit in a suspect range (`git log <good>..<bad>`).
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub(crate) struct SuspectCommit {
+    /// Abbreviated commit hash.
+    pub(crate) sha: String,
+    /// Author name.
+    pub(crate) author: String,
+    /// First line of the commit message.
+    pub(crate) subject: String,
+}
+
+/// A history commit without its `-dirty` marker: the sha git knows.
+pub(crate) fn bare_sha(c: &str) -> &str {
+    c.strip_suffix("-dirty").unwrap_or(c)
+}
+
+/// The commits that could have broken the test: `git log last..first`.
+/// `None` when git fails (not a checkout, or a commit this clone lacks).
+/// A `-dirty` marker is dropped: git only knows the bare sha.
+pub(crate) fn suspects(
+    last: &str,
+    first: &str,
+    git: impl Fn(&[&str]) -> Result<String>,
+) -> Option<Vec<SuspectCommit>> {
+    let range = format!("{}..{}", bare_sha(last), bare_sha(first));
+    let out = git(&["log", "--format=%h%x1f%an%x1f%s", &range]).ok()?;
+    Some(
+        out.lines()
+            .filter_map(|l| {
+                let mut f = l.splitn(3, '\x1f');
+                Some(SuspectCommit {
+                    sha: f.next()?.to_string(),
+                    author: f.next()?.to_string(),
+                    subject: f.next()?.to_string(),
+                })
+            })
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests;

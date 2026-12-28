@@ -3,15 +3,16 @@
 //!
 //! A text scan, outside comments and `#[cfg(test)]` code.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// Every top-level module, lowest layer first. Each may only import modules
 /// listed above it.
 const LAYERS: &[&str] = &[
+    "text",
+    "session_args",
     "time",
     "cache",
-    "text",
     "scratch",
     "proto",
     "reporting",
@@ -28,7 +29,6 @@ const LAYERS: &[&str] = &[
     "triage",
     "migrate",
     "vendor",
-    "watch",
     "mono",
     "incremental",
     "explain",
@@ -36,29 +36,11 @@ const LAYERS: &[&str] = &[
     "skills",
     "mcp",
     "remote",
-    "fleet",
     "dashboard",
+    "fleet",
     "shardverify",
     "run",
-];
-
-/// Upward imports that predate this test, as (module, import). Only remove
-/// from this list: move the shared code to a lower module instead of adding.
-const KNOWN_UPWARD: &[(&str, &str)] = &[
-    ("cache", "scratch"),
-    ("config", "cli"),
-    ("config", "run"),
-    ("fleet", "dashboard"),
-    ("incremental", "explain"),
-    ("mono", "run"),
-    ("replay", "remote"),
-    ("replay", "run"),
-    ("replay", "timeline"),
-    ("scheduling", "incremental"),
-    ("scheduling", "select"),
-    ("select", "incremental"),
-    ("triage", "migrate"),
-    ("triage", "run"),
+    "watch",
 ];
 
 #[test]
@@ -68,10 +50,7 @@ fn modules_only_import_downwards() {
     let declared = modules(&lib);
     let listed: BTreeSet<&str> = LAYERS.iter().copied().collect();
     assert_eq!(declared, listed, "modules in lib.rs vs LAYERS");
-    let layer = |module: &str| LAYERS.iter().position(|m| *m == module).unwrap();
 
-    // Upward (module, import) -> every place it's imported.
-    let mut upward: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
     let mut problems = Vec::new();
     for file in rust_files(&src) {
         let rel = file.strip_prefix(&src).unwrap().with_extension("");
@@ -85,39 +64,45 @@ fn modules_only_import_downwards() {
         }
         let source = std::fs::read_to_string(&file).unwrap();
         for (line, import) in imports(&source, path.len()) {
-            let at = format!("src/{}.rs:{line}", rel.display());
-            if declared.contains(import.as_str()) {
-                if layer(&import) > layer(path[0]) {
-                    upward
-                        .entry((path[0].to_owned(), import))
-                        .or_default()
-                        .push(at);
-                }
-            } else if import.is_empty() || import == "super" {
-                problems.push(format!(
-                    "{at}: write the path out as `crate::<module>::...`, so this test can read it"
-                ));
+            if let Some(problem) = violation(path[0], &import) {
+                problems.push(format!("src/{}.rs:{line}: {problem}", rel.display()));
             }
         }
     }
-
-    for ((module, import), at) in &upward {
-        if !KNOWN_UPWARD.contains(&(module.as_str(), import.as_str())) {
-            problems.push(format!(
-                "`{module}` may not import `{import}`, a higher layer. Move the shared code to \
-                 a lower module:\n    {}",
-                at.join("\n    ")
-            ));
-        }
-    }
-    for (module, import) in KNOWN_UPWARD {
-        if !upward.contains_key(&(module.to_string(), import.to_string())) {
-            problems.push(format!(
-                "`{module}` no longer imports `{import}` upwards: remove it from KNOWN_UPWARD"
-            ));
-        }
-    }
     assert!(problems.is_empty(), "\n{}\n", problems.join("\n"));
+}
+
+/// Why `module` may not import `crate::<import>`, if it may not.
+fn violation(module: &str, import: &str) -> Option<String> {
+    let layer = |name: &str| LAYERS.iter().position(|m| *m == name);
+    match layer(import) {
+        // A glob, a `super::` chain, or a re-export at the crate root, which
+        // would hide the module it comes from.
+        None => Some(
+            "write the path out as `crate::<module>::...`, so this test can read it".to_owned(),
+        ),
+        Some(i) if i > layer(module).unwrap() => Some(format!(
+            "`{module}` may not import `{import}`, a higher layer. Move the shared code to a \
+             lower module"
+        )),
+        Some(_) => None,
+    }
+}
+
+#[test]
+fn upward_and_unreadable_imports_are_violations() {
+    let (low, high) = (LAYERS[0], LAYERS[LAYERS.len() - 1]);
+    assert_eq!(violation(high, low), None);
+    assert_eq!(violation(low, low), None);
+    assert!(violation(low, high).unwrap().contains("a higher layer"));
+    // A glob, a `super::` chain, and root re-exports (`crate::execute`).
+    for import in ["", "super", "execute", "Cli"] {
+        let problem = violation(high, import).unwrap();
+        assert!(
+            problem.contains("write the path out"),
+            "{import}: {problem}"
+        );
+    }
 }
 
 #[test]

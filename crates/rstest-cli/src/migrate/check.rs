@@ -17,11 +17,11 @@ use std::path::Path;
 use anyhow::Result;
 use serde::Serialize;
 
-use super::classify::{
-    bisect_polluter, classify, classify_failures, split_param, Kind, Polluter, Verdict,
-};
 use crate::reporting::sink::Sink;
 use crate::triage::bisect::MAXFAIL_LIFT;
+use crate::triage::classify::{
+    bisect_polluter, classify, classify_failures, split_param, Kind, Polluter, Verdict,
+};
 use crate::triage::{collect_ids, run_session_capture};
 
 /// The `--migrate-check-json` document (schema 1). Field order is alphabetical

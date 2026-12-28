@@ -205,7 +205,7 @@ pub(super) fn apply_selection(
                 let mut selected = select::targets_as_args(&project.rootdir, &cwd, &tests);
                 // Keep the user's flags; drop any explicit path args in
                 // favor of the selection.
-                selected.extend(crate::cli::without_path_args(&args));
+                selected.extend(crate::session_args::without_path_args(&args));
                 args = selected;
             }
         }

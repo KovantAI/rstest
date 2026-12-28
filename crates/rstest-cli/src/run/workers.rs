@@ -144,7 +144,7 @@ impl Timed {
 impl Selection {
     pub(super) fn from_args(cwd: &std::path::Path, args: &[String]) -> Self {
         let mut sel = Self::default();
-        for (a, pos) in args.iter().zip(crate::cli::positional_mask(args)) {
+        for (a, pos) in args.iter().zip(crate::session_args::positional_mask(args)) {
             if !pos || a.starts_with('@') {
                 continue;
             }
@@ -222,24 +222,6 @@ impl Selection {
     }
 }
 
-/// Worker count for a parallel-safety check (`audit`, `migrate-check`): like
-/// `auto`, but never capped by the duration cache and never below 2. A check
-/// pass that resolves to one worker runs serially, so parallel-only failures
-/// can't show and the suite would be called parallel-safe untested.
-pub(crate) fn check_workers() -> usize {
-    let cores = std::thread::available_parallelism()
-        .map(|p| p.get())
-        .unwrap_or(4);
-    let mut n = cores;
-    if let Ok(cwd) = std::env::current_dir() {
-        let project = config::discover(&cwd, &mut std::io::stderr());
-        if let Ok(files) = collect::collect_test_files(&[], &project) {
-            n = cap_workers_by_files(n, files.len());
-        }
-    }
-    n.max(2)
-}
-
 /// Whether the args select something on disk: a path, or a nodeid
 /// (`file.py::test`) whose file exists. `--pyargs` counts too: its positionals
 /// are import paths the walk never sees, so an empty walk proves nothing.
@@ -247,21 +229,11 @@ pub(crate) fn check_workers() -> usize {
 /// direction.
 pub(super) fn names_existing_path(args: &[String]) -> bool {
     args.iter().any(|a| a == "--pyargs")
-        || !crate::cli::path_args(args).is_empty()
+        || !crate::session_args::path_args(args).is_empty()
         || args.iter().any(|a| {
             a.split_once("::")
                 .is_some_and(|(file, _)| std::path::Path::new(file).exists())
         })
-}
-
-/// Cap the worker count by test-file count: never more workers than files. An
-/// empty walk (count 0) leaves `n` unchanged — the other signals still apply.
-pub(super) fn cap_workers_by_files(n: usize, file_count: usize) -> usize {
-    if file_count > 0 {
-        n.min(file_count)
-    } else {
-        n
-    }
 }
 
 /// Per-test framework cost the duration cache doesn't see (it times the test,

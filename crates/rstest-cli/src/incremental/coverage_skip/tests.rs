@@ -50,16 +50,6 @@ pub(super) fn base(ids: &[&str], tf_hash: &str) -> Baseline {
     }
 }
 
-#[test]
-fn coverage_requested_detects_cov_flag_only() {
-    assert!(coverage_requested(&["--cov=.".to_string()]));
-    assert!(coverage_requested(&["--cov".to_string()]));
-    assert!(!coverage_requested(&["-n".to_string(), "2".to_string()]));
-    // Coverage sub-options alone don't enable coverage collection.
-    assert!(!coverage_requested(&["--cov-report=".to_string()]));
-    assert!(!coverage_requested(&["--cov-context=test".to_string()]));
-}
-
 pub(super) fn key(module: &str, a: &str, b: &str) -> ModuleKey {
     ModuleKey {
         hash: module.to_string(),

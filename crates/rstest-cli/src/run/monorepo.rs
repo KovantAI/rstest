@@ -6,11 +6,12 @@ use std::time::Instant;
 
 use anyhow::Result;
 
-use crate::cli::{needs_passthrough_io, Cli};
+use super::gates::build_run_meta;
+use super::{head_to_none, parse_numprocesses, resolve_changed_base};
+use crate::cli::Cli;
 use crate::reporting::sink::Sink;
-use crate::run::gates::build_run_meta;
-use crate::run::{head_to_none, parse_numprocesses, resolve_changed_base};
 use crate::scheduling::pool;
+use crate::session_args::needs_passthrough_io;
 use crate::{doctor, mono, select};
 
 /// Sequential session groups, one per subproject (monorepo P0).

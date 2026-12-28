@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 
 use anyhow::Result;
 
-use super::cache::{self, preflight_cache, pull_shared_cache};
+use super::cache::{preflight_cache, pull_shared_cache};
 use super::{gates, matrix};
 use crate::cli::Cli;
 use crate::reporting::sink::Sink;
@@ -78,7 +78,7 @@ fn deadline_secs(spec: &str, watch: bool) -> Result<u64> {
     if watch {
         anyhow::bail!("--deadline is not supported with --watch (it bounds one run)");
     }
-    match anyhow::Context::context(cache::parse_duration_secs(spec), "--deadline")? {
+    match anyhow::Context::context(crate::time::parse_duration_secs(spec), "--deadline")? {
         0 => anyhow::bail!("--deadline must be more than 0"),
         secs => Ok(secs),
     }
@@ -137,7 +137,8 @@ fn maybe_dispatch_monorepo(
              one project"
         );
     }
-    mono::run::execute_monorepo(cli, args, &cwd, projects, run_uid, sink).map(ControlFlow::Break)
+    super::monorepo::execute_monorepo(cli, args, &cwd, projects, run_uid, sink)
+        .map(ControlFlow::Break)
 }
 
 /// Do the session args name tests explicitly? An existing path does, and so
@@ -145,7 +146,7 @@ fn maybe_dispatch_monorepo(
 /// child runs): either keeps the run single-project instead of fanning out
 /// over every subproject and ignoring what was asked for.
 pub(super) fn names_a_selection(args: &[String]) -> bool {
-    !crate::cli::path_args(args).is_empty()
+    !crate::session_args::path_args(args).is_empty()
 }
 
 /// pytest-xdist's `--looponfail` / `-f` (alone or clustered, e.g. `-fv`)
@@ -155,9 +156,9 @@ pub(super) fn names_a_selection(args: &[String]) -> bool {
 fn reject_looponfail(args: &[String]) -> Result<()> {
     let flagged = args
         .iter()
-        .zip(crate::cli::positional_mask(args))
+        .zip(crate::session_args::positional_mask(args))
         .find(|(a, positional)| {
-            !positional && (a.as_str() == "--looponfail" || crate::cli::has_short(a, 'f'))
+            !positional && (a.as_str() == "--looponfail" || crate::session_args::has_short(a, 'f'))
         });
     if let Some((a, _)) = flagged {
         anyhow::bail!(

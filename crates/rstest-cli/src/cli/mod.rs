@@ -1,6 +1,6 @@
 //! CLI surface: the `Cli` clap struct, the pre-scan that partitions
 //! rstest-owned flags from pytest session args (clap can't mirror pytest's
-//! plugin-extensible flag surface), and the session-arg parsers.
+//! plugin-extensible flag surface).
 
 use std::path::{Path, PathBuf};
 
@@ -809,10 +809,6 @@ fn numprocesses_arg(s: &str) -> Result<String, String> {
         Err(format!("expected {}", crate::config::NUMPROCESSES_EXPECTED))
     }
 }
-
-/// `--auto-quarantine` / `--auto-quarantine-max` defaults.
-pub(crate) const AUTO_QUARANTINE: u32 = 3;
-pub(crate) const AUTO_QUARANTINE_MAX: u32 = 5;
 
 #[cfg(test)]
 mod tests;

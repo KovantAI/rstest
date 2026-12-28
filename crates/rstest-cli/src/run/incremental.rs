@@ -5,13 +5,13 @@ use std::io::Write;
 
 use anyhow::Result;
 
-use super::cache::parse_duration_secs;
 use super::dispatch::{check_order_shuffle, resolve_shard, resolve_shuffle_seed};
 use super::lazy::{collect_lazy, DurationCache};
 use super::RunConfig;
 use crate::cli::Cli;
 use crate::incremental::{cov_scope, coverage_skip};
 use crate::reporting::sink::Sink;
+use crate::time::parse_duration_secs;
 use crate::{remote, select};
 
 /// Resolved dispatch selection (`--shuffle`/`--shard`) plus the `--incremental`
@@ -59,10 +59,10 @@ pub(super) fn incremental_config(
     // --cov now, rebuild that run's scope from its recorded args and start
     // dir, so files it never measured still fold (see
     // ConfigState::index_cov_args).
-    let (index_cov_args, index_cov_cwd) = if coverage_skip::coverage_requested(&effective) {
+    let (index_cov_args, index_cov_cwd) = if crate::session_args::coverage_requested(&effective) {
         let here =
             crate::cache::relative_to(scope, root).map(|p| p.to_string_lossy().replace('\\', "/"));
-        (Some(cov_scope::coverage_args(&effective)), here)
+        (Some(crate::session_args::coverage_args(&effective)), here)
     } else {
         match coverage_skip::stored_index_cov(scope) {
             Some((a, cwd)) => (Some(a), cwd),
@@ -160,7 +160,8 @@ pub(super) fn resolve_incremental(
     // --incremental relies on the coverage index advancing every run; without
     // --cov this run covtool never rewrites it, so a changed test re-runs on
     // every invocation until a coverage run refreshes the index.
-    if active && !coverage_skip::coverage_requested(&cov_scope::effective_pytest_args(scope, args))
+    if active
+        && !crate::session_args::coverage_requested(&cov_scope::effective_pytest_args(scope, args))
     {
         sink.warn(
             "rstest: --incremental without --cov: the coverage index won't be \

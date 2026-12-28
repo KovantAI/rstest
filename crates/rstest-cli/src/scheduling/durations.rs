@@ -129,7 +129,7 @@ fn content_hash(path: &Path) -> Option<String> {
             return Some(hash.clone());
         }
     }
-    let hash = crate::select::current_sha256(path)?;
+    let hash = crate::cache::current_sha256(path)?;
     if let Ok(mut m) = memo.lock() {
         m.insert(path.to_path_buf(), (key.0, key.1, hash.clone()));
     }

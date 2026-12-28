@@ -12,8 +12,8 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::cache;
-use crate::explain::SuspectCommit;
 use crate::reporting::sink::Sink;
+use crate::select::SuspectCommit;
 
 pub const FILE: &str = "green_env.json";
 const SCHEMA: u32 = 1;
@@ -269,7 +269,7 @@ fn compare(
         };
     };
     let commits = match (&g.commit, &now.commit) {
-        (Some(a), Some(b)) => crate::explain::suspects(a, b, git),
+        (Some(a), Some(b)) => crate::select::suspects(a, b, git),
         _ => None,
     };
     SinceGreen {
@@ -324,7 +324,7 @@ fn render(sink: &mut Sink, d: &SinceGreen, now_epoch: u64, red: bool) {
         &format!(
             "rstest: changed since the last green run ({}, {}):",
             short(&d.green_commit),
-            crate::explain::ago(d.green_epoch.unwrap_or(0), now_epoch)
+            crate::time::ago(d.green_epoch.unwrap_or(0), now_epoch)
         ),
     );
     if d.dirty {
@@ -429,18 +429,18 @@ pub fn narrows_selection(
 ) -> bool {
     let flag_or_nodeid = args
         .iter()
-        .zip(crate::cli::positional_mask(args))
+        .zip(crate::session_args::positional_mask(args))
         .any(|(a, pos)| {
             (pos && a.contains("::"))
                 || SELECTION_FLAGS
                     .iter()
                     .any(|f| a == f || a.strip_prefix(f).is_some_and(|r| r.starts_with('=')))
-                || crate::cli::has_short(a, 'k')
-                || crate::cli::has_short(a, 'm')
+                || crate::session_args::has_short(a, 'k')
+                || crate::session_args::has_short(a, 'm')
         });
     let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let root = canon(&project.rootdir);
-    let mut paths: Vec<std::path::PathBuf> = crate::cli::path_args(args)
+    let mut paths: Vec<std::path::PathBuf> = crate::session_args::path_args(args)
         .iter()
         .map(|p| canon(&cwd.join(p)))
         .collect();

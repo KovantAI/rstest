@@ -7,27 +7,12 @@ use std::path::Path;
 use std::time::Instant;
 
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use crate::replay::Journal;
+use crate::replay::{Journal, Timeline};
 use crate::reporting::sink::Sink;
 
 const SCHEMA: u32 = 1;
-
-/// Busy spans of one pool run, in ms since the pool spawned.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Timeline {
-    /// Pool wall time: spawn to journal write.
-    pub pool_ms: u32,
-    /// Per worker: its first event (imported and collecting).
-    pub ready_ms: Vec<u32>,
-    /// Per worker: `[start, stop]` of each test, 1:1 with `assignment`.
-    pub spans: Vec<Vec<[u32; 2]>>,
-    /// Item starts not drawn: rerun attempts and tests redistributed after a
-    /// crash (the journal keeps the first attempt only).
-    #[serde(default, skip_serializing_if = "crate::text::is_zero")]
-    pub untracked: u32,
-}
 
 /// Records the journal's per-worker order and the matching spans. An empty
 /// recorder (journaling off) ignores every call.

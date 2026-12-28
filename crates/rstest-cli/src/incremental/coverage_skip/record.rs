@@ -10,7 +10,8 @@ use super::{
     read_outcomes, test_file_of, ConfigState, ModuleHash, Outcomes, RecordedInputs, FILE, SCHEMA,
 };
 use crate::cache;
-use crate::select::{current_sha256, ModuleKey};
+use crate::cache::current_sha256;
+use crate::select::ModuleKey;
 
 /// Persist the green set + per-test-file hashes + per-nodeid def lines + config
 /// fingerprint after a run. Best-effort: a cache-write failure never fails the
@@ -390,7 +391,7 @@ fn lines_digest(lines: &[u32]) -> String {
     let mut sorted = lines.to_vec();
     sorted.sort_unstable();
     let joined: Vec<String> = sorted.iter().map(u32::to_string).collect();
-    crate::incremental::hex_encode(&Sha256::digest(joined.join(",").as_bytes()))
+    crate::text::hex_encode(&Sha256::digest(joined.join(",").as_bytes()))
 }
 
 /// What the `modhash` helper is asked for one file.

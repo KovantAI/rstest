@@ -1,6 +1,4 @@
-use super::{
-    parse_duration_secs, resolve_retention_policy, run_cache_compact, validate_cache_flags,
-};
+use super::{resolve_retention_policy, run_cache_compact, validate_cache_flags};
 use crate::cli::Cli;
 use crate::remote;
 use crate::reporting::sink::Sink;
@@ -22,18 +20,6 @@ fn validate_cache_flags_requires_remote() {
         .unwrap_err()
         .to_string();
     assert!(err.contains("need --cache-remote"), "got {err}");
-}
-
-#[test]
-fn parse_duration_secs_units_and_errors() {
-    assert_eq!(parse_duration_secs("45").unwrap(), 45); // bare = seconds
-    assert_eq!(parse_duration_secs("30s").unwrap(), 30);
-    assert_eq!(parse_duration_secs("5m").unwrap(), 300);
-    assert_eq!(parse_duration_secs("2h").unwrap(), 7200);
-    assert_eq!(parse_duration_secs("30d").unwrap(), 30 * 86400);
-    assert_eq!(parse_duration_secs("1w").unwrap(), 7 * 86400);
-    assert!(parse_duration_secs("10y").is_err()); // unknown unit
-    assert!(parse_duration_secs("abc").is_err()); // no number
 }
 
 fn compact_segment(id: &str, generated_at: u64) -> remote::Segment {

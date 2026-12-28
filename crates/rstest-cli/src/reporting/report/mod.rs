@@ -98,7 +98,7 @@ pub fn report_chars<'a>(opts: impl IntoIterator<Item = &'a str>) -> String {
             Some(v)
         } else {
             // `-r X`, `-rX` or a cluster ending in it (`-vrA`).
-            let switches = crate::text::short_switches(a);
+            let switches = crate::session_args::short_switches(a);
             if switches.last() == Some(&'r') {
                 let rest = &a[1 + switches.len()..];
                 if rest.is_empty() {

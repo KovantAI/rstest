@@ -1,12 +1,12 @@
 //! Run orchestration: the single-project pipeline (`execute`) and its helpers.
 //! `execute` is the entry point `main` and `watch` call. The monorepo driver
-//! lives in [`crate::mono::run`], the post-run gates/reports in [`gates`]
+//! lives in [`monorepo`], the post-run gates/reports in [`gates`]
 //! (coverage plumbing in [`coverage`], persistence in [`record`]), the closing
 //! terminal output in [`summary`], and the `--collect-only` discovery doc in
 //! [`discovery`]. Worker-count sizing is in [`workers`], `--incremental` in
 //! [`incremental`], the lazy-collection choice in [`lazy`], cache maintenance
 //! in [`cache`], the hand-off of a resolved run to its execution path in
-//! [`dispatch`], and `--quarantine` in [`quarantine`]. Subcommands are routed in
+//! [`dispatch`], `--quarantine` in [`quarantine`], and `rstest replay` in [`replay`]. Subcommands are routed in
 //! [`command`]; before a run's config is resolved ([`resolve`]) comes
 //! [`preflight`]; `--changed` selection is in [`changed`], and the notes about
 //! how a run was asked for in [`warnings`].
@@ -21,10 +21,12 @@ pub(crate) mod gates;
 mod incremental;
 mod lazy;
 mod matrix;
+mod monorepo;
 mod plugin_reports;
 mod preflight;
 mod quarantine;
 mod record;
+mod replay;
 mod resolve;
 mod summary;
 mod warnings;
@@ -36,11 +38,12 @@ use std::time::Instant;
 
 use anyhow::Result;
 
-use crate::cli::{is_collect_only, passthrough_trigger, Cli};
+use crate::cli::Cli;
 use crate::incremental::coverage_skip;
 use crate::reporting::sink::Sink;
 use crate::reporting::{color, progress, report};
 use crate::scheduling::{durations, pool, warm, worker};
+use crate::session_args::{is_collect_only, passthrough_trigger};
 use crate::{config, doctor, select};
 use changed::apply_selection;
 pub(crate) use changed::{head_to_none, resolve_changed_base};
@@ -51,7 +54,6 @@ use lazy::DurationCache;
 use preflight::preflight;
 use resolve::resolve_run_config;
 use warnings::{interpreter_hint, passthrough_n_warning, warn_run_modes};
-pub(crate) use workers::check_workers;
 pub(crate) use workers::parse_numprocesses;
 
 /// Run-time context threaded into [`run_post_gates`]: the timing/cache/selection
@@ -263,15 +265,13 @@ pub fn execute(cli: &Cli, args: &[String]) -> Result<i32> {
     execute_inner(cli, args, None)
 }
 
-pub(crate) use cache::parse_duration_secs;
-
 /// pytest counts every -v, clustered (`-sv`) or repeated (`-v -v`).
 fn verbosity<'a>(opts: impl Iterator<Item = &'a str>) -> usize {
     opts.map(|a| {
         if a == "--verbose" {
             1
         } else {
-            crate::cli::short_switches(a)
+            crate::session_args::short_switches(a)
                 .iter()
                 .filter(|&&c| c == 'v')
                 .count()
@@ -497,10 +497,11 @@ fn run_pipeline(
             if pinned.is_some() {
                 0
             } else {
-                cli.auto_quarantine.unwrap_or(crate::cli::AUTO_QUARANTINE)
+                cli.auto_quarantine
+                    .unwrap_or(crate::config::AUTO_QUARANTINE)
             },
             cli.auto_quarantine_max
-                .unwrap_or(crate::cli::AUTO_QUARANTINE_MAX),
+                .unwrap_or(crate::config::AUTO_QUARANTINE_MAX),
             &mut history,
             sink,
         )?

@@ -13,6 +13,8 @@ mod graph;
 
 use std::path::{Path, PathBuf};
 
+use crate::scheduling::ordering::{NEAR_AFFECTED, NEAR_DIRTY_TEST, NEAR_TEST};
+
 pub use coverage::{
     affected_with_coverage, load_coverage_index, mapped_test_count, CoverageFile, CoverageIndex,
     ModuleKey, COVERAGE_INDEX_FILE, COVERAGE_INDEX_SCHEMA,
@@ -22,8 +24,7 @@ pub use git::{
 };
 pub use graph::{affected_tests_cached, CollectionCache};
 // pub(crate) helpers reused elsewhere in the crate (not part of the public API).
-pub(crate) use coverage::current_sha256;
-pub(crate) use git::{git_stdout, git_stdout_in};
+pub(crate) use git::{bare_sha, git_stdout, git_stdout_in, suspects, SuspectCommit};
 pub(crate) use graph::{import_closures, imports_of};
 
 /// Why a full run is required instead of a selection.
@@ -57,13 +58,6 @@ pub fn targets_as_args(rootdir: &Path, cwd: &Path, targets: &[PathBuf]) -> Vec<S
         })
         .collect()
 }
-
-/// [`near_changes`] tiers, closest first: a test file edited in the working
-/// tree, a test file changed since the base, a test that reaches a changed
-/// source file (coverage index, else import graph).
-pub const NEAR_DIRTY_TEST: u8 = 0;
-pub const NEAR_TEST: u8 = 1;
-pub const NEAR_AFFECTED: u8 = 2;
 
 /// How close each test is to the code that changed since `base` (`None` =
 /// HEAD; the working tree is always included), for `--order fail-fast`. Keys

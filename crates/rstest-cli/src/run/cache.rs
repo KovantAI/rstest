@@ -61,30 +61,10 @@ pub(super) fn resolve_retention_policy(
             .filter(|s| !s.is_empty())
     });
     let max_age = match max_age_raw {
-        Some(s) => Some(parse_duration_secs(&s)?),
+        Some(s) => Some(crate::time::parse_duration_secs(&s)?),
         None => None,
     };
     Ok(remote::RetentionPolicy { keep_last, max_age })
-}
-
-/// Parse a duration: a bare integer is seconds; a trailing `s`/`m`/`h`/`d`/`w`
-/// scales it. Used by `cache-compact --max-age` and `--deadline`.
-pub(crate) fn parse_duration_secs(s: &str) -> Result<u64> {
-    let s = s.trim();
-    let split = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
-    let (num, unit) = s.split_at(split);
-    let n: u64 = num.parse().with_context(|| {
-        format!("invalid duration {s:?} (expected a number, optional s/m/h/d/w)")
-    })?;
-    let mult = match unit {
-        "" | "s" => 1,
-        "m" => 60,
-        "h" => 60 * 60,
-        "d" => 24 * 60 * 60,
-        "w" => 7 * 24 * 60 * 60,
-        other => anyhow::bail!("invalid duration unit {other:?} in {s:?} (use s/m/h/d/w)"),
-    };
-    Ok(n.saturating_mul(mult))
 }
 
 /// Warm the local cache from the remote (`--cache-pull`) BEFORE anything reads

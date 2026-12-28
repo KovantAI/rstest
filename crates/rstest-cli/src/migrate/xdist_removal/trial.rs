@@ -129,7 +129,7 @@ fn confirm_regressions(
 ) -> Result<Vec<String>> {
     let options: Vec<String> = hidden_args
         .iter()
-        .zip(crate::cli::positional_mask(hidden_args))
+        .zip(crate::session_args::positional_mask(hidden_args))
         .filter(|(_, positional)| !positional)
         .map(|(a, _)| a.clone())
         .collect();

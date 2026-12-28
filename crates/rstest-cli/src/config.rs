@@ -104,7 +104,7 @@ pub fn normalize(path: &Path) -> PathBuf {
 /// `@argsfile`.
 pub fn selected_paths(invocation_dir: &Path, args: &[String]) -> Vec<PathBuf> {
     args.iter()
-        .zip(crate::cli::positional_mask(args))
+        .zip(crate::session_args::positional_mask(args))
         .filter(|(a, pos)| *pos && !a.starts_with('@'))
         .map(|(a, _)| normalize(&invocation_dir.join(crate::text::nodeid_file(a))))
         .filter(|p| p.exists())
@@ -723,12 +723,16 @@ pub(crate) fn settings_pyproject(
     None
 }
 
+/// `--auto-quarantine` / `--auto-quarantine-max` defaults.
+pub(crate) const AUTO_QUARANTINE: u32 = 3;
+pub(crate) const AUTO_QUARANTINE_MAX: u32 = 5;
+
 /// The `auto-quarantine` flip threshold the read-only history views
 /// (`explain`, `flaky`, `report`) show: the configured value, else the default.
 pub(crate) fn auto_quarantine_at(start: &Path, err: &mut dyn Write) -> u32 {
     rstest_settings(start, err)
         .auto_quarantine
-        .unwrap_or(crate::cli::AUTO_QUARANTINE)
+        .unwrap_or(AUTO_QUARANTINE)
 }
 
 pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
@@ -783,7 +787,7 @@ pub fn rstest_settings(start: &Path, err: &mut dyn Write) -> RstestSettings {
                     _ => None,
                 };
                 match spec {
-                    Some(spec) if crate::run::parse_duration_secs(&spec).is_ok_and(|n| n > 0) => {
+                    Some(spec) if crate::time::parse_duration_secs(&spec).is_ok_and(|n| n > 0) => {
                         Some(spec)
                     }
                     _ => check.invalid(

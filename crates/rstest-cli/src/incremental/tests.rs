@@ -164,26 +164,6 @@ fn green_baseline_advances_only_on_a_clean_tree() {
 }
 
 #[test]
-fn hex_encode_pads_and_orders() {
-    assert_eq!(hex_encode(&[]), "");
-    assert_eq!(hex_encode(&[0x00]), "00");
-    assert_eq!(hex_encode(&[0x0f]), "0f");
-    assert_eq!(hex_encode(&[0xff]), "ff");
-    assert_eq!(hex_encode(&[0xde, 0xad, 0xbe, 0xef]), "deadbeef");
-}
-
-#[test]
-fn hex_encode_matches_sha256_empty() {
-    // Known SHA-256 of the empty input — guards the digest→hex path.
-    let mut h = Sha256::new();
-    h.update(b"");
-    assert_eq!(
-        hex_encode(&h.finalize()),
-        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    );
-}
-
-#[test]
 fn baseline_absent_before_any_green_run() {
     let scope = tmp("absent");
     assert_eq!(baseline(&scope, FP), None);

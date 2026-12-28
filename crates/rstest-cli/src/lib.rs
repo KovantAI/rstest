@@ -34,6 +34,7 @@ mod scheduling;
 mod schema;
 mod scratch;
 mod select;
+mod session_args;
 mod shardverify;
 mod skills;
 #[cfg(test)]
@@ -86,7 +87,7 @@ pub fn run() -> Result<i32> {
         .map(|cwd| incremental::cov_scope::effective_pytest_args(&cwd, &args))
         .is_some_and(|eff| cache::cacheprovider_disabled(&eff))
     {
-        cache::disable_for_run();
+        cache::disable_for_run(scratch::dir().join("nocache"));
     }
     if cli.watch {
         if cli.deadline.is_some() {
