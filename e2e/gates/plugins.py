@@ -2255,13 +2255,16 @@ else:
         "TEST": {"NAME": os.path.abspath("test.sqlite3")}}}
 """
 
-# Each run of this migration appends a line: the count of `migrate` runs.
+# Each run of this migration appends a line: the count of `migrate` runs. With
+# MIGRATE_KILL set it then kills its worker, 0001 already applied.
 _DJ_COUNT = """\
 import os
 from django.db import migrations
 def count(apps, schema_editor):
     with open(os.environ["MIGRATE_LOG"], "a") as f:
         f.write("x\\n")
+    if os.environ.get("MIGRATE_KILL"):
+        os.kill(os.getpid(), 9)
 class Migration(migrations.Migration):
     dependencies = [("app", "0001_initial")]
     operations = [migrations.RunPython(count)]
@@ -2310,14 +2313,15 @@ def _django_project(gd, sub):
     )
 
 
-def _django_clone_checks(gd, sub, label, env=None):
+def _django_clone_checks(gd, sub, label, databases, env=None):
+    """`databases()`: the names of the test databases that exist now."""
     root = gd.tmp / sub
     log = root / "migrate.log"
     env = {"MIGRATE_LOG": str(log), **(env or {})}
 
-    def run():
+    def run(**extra):
         log.unlink(missing_ok=True)
-        r = gd.run("-n", "4", "test_db.py", cwd=str(root), env_extra=env, timeout=180)
+        r = gd.run("-n", "4", "test_db.py", cwd=str(root), env_extra={**env, **extra}, timeout=180)
         runs = len(log.read_text().splitlines()) if log.exists() else 0
         return r, runs
 
@@ -2344,6 +2348,28 @@ def _django_clone_checks(gd, sub, label, env=None):
         "8 passed" in r.stdout and runs == 1,
         f"{runs} runs\n{r.stdout[-400:]}",
     )
+    # Every worker that builds the template is killed mid-migrate. The edit
+    # gives it a new hash, so the rerun looks for the template the crash was
+    # building and finds the half-migrated `_building` database in its way.
+    count.write_text(count.read_text() + "# edited again\n")
+    before = databases()
+    r, runs = run(MIGRATE_KILL="1")
+    left = databases() - before
+    check(
+        f"django-db-clone {label}: a worker killed mid-migrate leaves no template",
+        r.returncode != 0
+        and runs >= 1
+        and bool(left)
+        and all("_building" in name for name in left),
+        f"exit {r.returncode}, {runs} runs, left {sorted(left)}\n{r.stdout[-400:]}",
+    )
+    r, runs = run()
+    left = {name for name in databases() if "_building" in name}
+    check(
+        f"django-db-clone {label}: the run after the kill migrates once and passes",
+        "8 passed" in r.stdout and runs == 1 and not left,
+        f"{runs} runs, left {sorted(left)}\n{r.stdout[-400:]}",
+    )
 
 
 def gate_django_db_clone(g, args, binary):
@@ -2354,7 +2380,10 @@ def gate_django_db_clone(g, args, binary):
     print("== django_db_setup in shared-fixtures (migrate once, clone per worker) ==")
     gd = _plugin_gate(binary, args, "-django", ["django", "pytest-django", "psycopg[binary]"])
     _django_project(gd, "sqlite")
-    _django_clone_checks(gd, "sqlite", "sqlite")
+    # `test_tpl<hash>.sqlite3`, `..._building` and a killed writer's `-journal`.
+    _django_clone_checks(
+        gd, "sqlite", "sqlite", lambda: {p.name for p in (gd.tmp / "sqlite").glob("test_tpl*")}
+    )
     if not _services_enabled():
         print("  skip postgres: set RSTEST_GATE_SERVICES=1 to run (needs a postgres install)")
         return
@@ -2387,9 +2416,15 @@ def gate_django_db_clone(g, args, binary):
         check=True,
         capture_output=True,
     )
+
+    def pg_databases():
+        sql = "SELECT datname FROM pg_database WHERE starts_with(datname, 'test_app_tpl')"
+        psql = ["psql", "-h", "127.0.0.1", "-p", port, "-U", "postgres", "-Atc", sql]
+        return set(subprocess.run(psql, check=True, capture_output=True, text=True).stdout.split())
+
     try:
         _django_project(gd, "pg")
-        _django_clone_checks(gd, "pg", "postgres", {"PG_PORT": port})
+        _django_clone_checks(gd, "pg", "postgres", pg_databases, {"PG_PORT": port})
     finally:
         subprocess.run(["pg_ctl", "-D", str(data), "-m", "fast", "stop"], capture_output=True)
 
