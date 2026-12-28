@@ -121,6 +121,12 @@ extra-paths = ["corpus"]
 testpaths = ["python/tests"]
 pythonpath = ["python"]
 
+[tool.fermut]
+# Without these, fermut looks for tests in ./tests, which doesn't exist here,
+# and pytest exits 4.
+source_root = "python/rstest_worker"
+tests = "python/tests"
+
 [tool.coverage.run]
 source = ["rstest_worker"]
 # The vendored pytest core is third-party; only our worker code is measured.

@@ -37,15 +37,26 @@ def pytest_collection_finish(session):
     open(f"{LOG}-arrived-{os.environ['WORKER']}", "w").close()
 
 
+def wait_for_others_to_hold_it():
+    # Called by a test once it has the value: nobody lets go before every
+    # worker has it, or a slow worker finds it torn down and sets up its own.
+    open(f"{LOG}-holding-{os.environ['WORKER']}", "w").close()
+    wait_for("holding")
+
+
 def wait_for_others():
     # The other workers arrive while this one sets up: wait until they have
     # collected (their next step is to request this fixture), however slow
     # their interpreter start is.
+    wait_for("arrived")
+    time.sleep(0.3)
+
+
+def wait_for(state):
     deadline = time.monotonic() + 30
     for w in os.environ["OTHERS"].split():
-        while not os.path.exists(f"{LOG}-arrived-{w}") and time.monotonic() < deadline:
+        while not os.path.exists(f"{LOG}-{state}-{w}") and time.monotonic() < deadline:
             time.sleep(0.01)
-    time.sleep(0.3)
 
 
 @pytest.fixture(scope="session")
@@ -122,17 +133,19 @@ TESTS = """
 import os
 import time
 
-from conftest import log
+from conftest import log, wait_for_others_to_hold_it
 
 
 def test_uses_stack(stack):
     log(f"test {stack['pid']}")
+    wait_for_others_to_hold_it()
     time.sleep(float(os.environ["HOLD"]))
     log("test done")
 
 
 def test_containers(containers):
     log(f"test {containers['pid']}")
+    wait_for_others_to_hold_it()
     time.sleep(float(os.environ["HOLD"]))
     log("test done")
 
@@ -159,6 +172,7 @@ def test_narrow(narrow):
 
 def test_tc_url(tc_url):
     log(f"test {tc_url}")
+    wait_for_others_to_hold_it()
 
 
 def test_tc_client(tc_client):
