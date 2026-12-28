@@ -390,6 +390,9 @@ def test_erase_coverage_data_warns_when_lock_persists(monkeypatch, tmp_path, cap
 
 def test_erase_coverage_data_removes_stale_file(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
+    # Set by an outer coverage session (`fermut coverage`), it would redirect
+    # the erase to that session's live data file.
+    monkeypatch.delenv("COVERAGE_FILE", raising=False)
     (tmp_path / ".coverage").write_bytes(b"stale")
     runner_pytest._erase_coverage_data(".coveragerc")
     assert not (tmp_path / ".coverage").exists()

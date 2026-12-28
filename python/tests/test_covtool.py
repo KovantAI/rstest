@@ -385,6 +385,9 @@ def _project(tmp_path, monkeypatch, rc=None):
     if rc is not None:
         (tmp_path / ".coveragerc").write_text(rc)
     monkeypatch.chdir(tmp_path)
+    # An outer coverage session may point this at its own live data file, which
+    # main()'s combine would then consume (`fermut coverage` sets it).
+    monkeypatch.delenv("COVERAGE_FILE", raising=False)
     return tmp_path
 
 
@@ -401,6 +404,21 @@ def test_main_combines_worker_files_and_reports(tmp_path, monkeypatch, capsys):
     # combined into the plain data file; the worker files are gone
     assert (p / ".coverage").exists()
     assert not list(p.glob(".coverage.*"))
+
+
+def test_project_leaves_an_outer_coverage_file_alone(tmp_path, monkeypatch):
+    outer = tmp_path / "outer.db"
+    outer_worker = tmp_path / "outer.db.worker"
+    outer_worker.write_bytes(b"outer session")
+    monkeypatch.setenv("COVERAGE_FILE", str(outer))
+    project = tmp_path / "project"
+    project.mkdir()
+    p = _project(project, monkeypatch)
+    _measure(p)
+    assert covtool.main(["--cov-report=term"]) == 0
+    assert (p / ".coverage").exists()
+    assert not outer.exists()
+    assert outer_worker.read_bytes() == b"outer session"
 
 
 def test_main_fail_under_gates_once_with_two_reports(tmp_path, monkeypatch, capsys):

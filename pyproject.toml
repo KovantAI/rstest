@@ -68,6 +68,8 @@ include = [{ path = "plugins/rstest/skills/*/SKILL.md", format = "sdist" },
 dev = [
     "msgpack>=1.0",
     "coverage>=7",
+    # `fermut coverage` (mutation testing) runs pytest with --cov-context=test.
+    "pytest-cov>=7",
     # ty resolves the worker's `import pytest` / `from _pytest ...` against the
     # project .venv (it can't follow the runtime _vendor sys.path shim). Pin to
     # the vendored version (python/VENDOR.md) so pre-commit's ty matches CI's
@@ -118,6 +120,17 @@ extra-paths = ["corpus"]
 # (`python e2e/gate.py`, which drives the built rstest binary).
 testpaths = ["python/tests"]
 pythonpath = ["python"]
+
+[tool.fermut]
+# Auto picks rstest, whose worker is the code measured here, so every test
+# would be credited with the runner's own lines.
+coverage_runner = "pytest"
+# Without these, fermut looks for tests in ./tests, which doesn't exist here,
+# and pytest exits 4.
+source_root = "python/rstest_worker"
+tests = "python/tests"
+# The vendored pytest core is third-party; only mutate our worker code.
+exclude = ["_vendor/**"]
 
 [tool.coverage.run]
 source = ["rstest_worker"]

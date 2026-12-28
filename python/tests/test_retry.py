@@ -75,8 +75,20 @@ def _session(tmp_path, monkeypatch, source, *args, plugins, quarantine=None, aut
         def pytest_runtest_logreport(self, report):
             seen.append((report.nodeid.split("::", 1)[1], report.when, report.outcome))
 
+    # Pin the rootdir: nodeids are matched as `<file>::<test>`, but when cwd and
+    # TMPDIR share a parent (fermut's sandbox) pytest would root there instead.
     status = runner_pytest._pytest_main(
-        [str(tmp_path / name), "-q", "-p", "no:cacheprovider", "-p", "no:randomly", *args],
+        [
+            str(tmp_path / name),
+            "--rootdir",
+            str(tmp_path),
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            "no:randomly",
+            *args,
+        ],
         plugins=[*plugins(), Recorder()],
     )
     return int(status), seen

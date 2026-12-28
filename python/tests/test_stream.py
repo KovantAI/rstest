@@ -1700,20 +1700,23 @@ def test_wider_scope_fixture_setups_are_costed_per_scope_node(monkeypatch):
         # The function-scoped setup: per-fixture timing only.
         + [60.0, 60.125]
     )
-    monkeypatch.setattr("time.perf_counter", lambda: next(clock))
-    p = _plugin()  # doctor off: only wider scopes are timed
-    mod = SimpleNamespace(node=SimpleNamespace(nodeid="t.py"))
-    _drive_fixture_setup(p, _fd(argname="db", scope="module"), mod)
-    _drive_fixture_setup(p, _fd(argname="db", scope="module"), mod)
-    _drive_fixture_setup(p, _fd(argname="cfg", scope="class"), mod)
-    sess = SimpleNamespace(node=SimpleNamespace(nodeid=""))
-    _drive_fixture_setup(p, _fd(argname="env", scope="session"), sess)
-    pkg = SimpleNamespace(node=SimpleNamespace(nodeid="tests/pkg"))
-    _drive_fixture_setup(p, _fd(argname="srv", scope="package"), pkg)
-    # No scope cost: function scope, and a scope with no node to charge
-    # (fixture_times still times `f`, below).
-    _drive_fixture_setup(p, _fd(argname="f", scope="function"), mod)
-    p._add_scope_cost(_fd(argname="x", scope="module"), SimpleNamespace(), 1.0)
+    # Only around the setups: under rstest the outer worker reads the same clock
+    # to time this test's own teardown.
+    with monkeypatch.context() as patched:
+        patched.setattr("time.perf_counter", lambda: next(clock))
+        p = _plugin()  # doctor off: only wider scopes are timed
+        mod = SimpleNamespace(node=SimpleNamespace(nodeid="t.py"))
+        _drive_fixture_setup(p, _fd(argname="db", scope="module"), mod)
+        _drive_fixture_setup(p, _fd(argname="db", scope="module"), mod)
+        _drive_fixture_setup(p, _fd(argname="cfg", scope="class"), mod)
+        sess = SimpleNamespace(node=SimpleNamespace(nodeid=""))
+        _drive_fixture_setup(p, _fd(argname="env", scope="session"), sess)
+        pkg = SimpleNamespace(node=SimpleNamespace(nodeid="tests/pkg"))
+        _drive_fixture_setup(p, _fd(argname="srv", scope="package"), pkg)
+        # No scope cost: function scope, and a scope with no node to charge
+        # (fixture_times still times `f`, below).
+        _drive_fixture_setup(p, _fd(argname="f", scope="function"), mod)
+        p._add_scope_cost(_fd(argname="x", scope="module"), SimpleNamespace(), 1.0)
     assert p._scope_costs == {
         "t.py": {"db": [2, 0.75], "cfg": [1, 1.0]},
         "": {"env": [1, 2.0]},
