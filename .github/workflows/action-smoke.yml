@@ -439,10 +439,11 @@ jobs:
               assert 1 + 1 == 2
           EOF
 
-      # Cold start: no prior successful run on warm-from-branch, so the warm
-      # resolve returns empty and the pull is skipped — the run must still be
-      # green and seed a segment. Proves the resolve/no-prior path degrades
-      # gracefully and the push-stage layout is correct.
+      # Cold start: warm-from-branch names a branch that never has a run (main's
+      # runs do upload segments), so the warm resolve returns empty and the pull
+      # is skipped — the run must still be green and seed a segment. Proves the
+      # resolve/no-prior path degrades gracefully and the push-stage layout is
+      # correct.
       - uses: ./.github/actions/rstest
         id: cold
         with:
@@ -451,6 +452,7 @@ jobs:
           working-directory: smoke
           args: "-n 2"
           cache-backend: artifact
+          warm-from-branch: smoke-cold-start-no-such-branch
           durations-regress: "2.0"
       - name: assert a new segment materialized under segments/
         run: |

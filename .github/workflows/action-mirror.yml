@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to mirror, e.g. v0.16.0"
+        description: "Release tag to mirror, e.g. v0.17.0"
         required: true
 
 permissions:

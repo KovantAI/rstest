@@ -880,6 +880,7 @@ runs:
       with:
         name: rstest-seg-${{ steps.cfg.outputs.artifact-suffix }}--${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.shard != '' && inputs.shard || '1' }}
         path: ${{ inputs.working-directory }}/${{ inputs.artifact-cache-dir }}/.push/seg-*.json
+        include-hidden-files: true    # .push is a dot-dir, skipped otherwise
         if-no-files-found: ignore
         retention-days: 7
 
