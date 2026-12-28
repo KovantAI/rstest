@@ -211,6 +211,16 @@ inputs:
     description: "When tests fail, upload the replay journal (.rstest_cache/replay/latest.json) as artifact rstest-replay-<artifact-suffix>, for `rstest replay --ci <run>`. Skipped under shard (sharded runs record no journal)."
     required: false
     default: "true"
+  upload-history:
+    description: >-
+      On a push to the repo's default branch with the 'actions-cache' backend,
+      upload this run's history segment (durations, outcomes, wall) as artifact
+      rstest-seg-<artifact-suffix>--*, so `rstest report --fleet gh:ORG` can
+      read this repo. Needs rstest 0.16 or later; skipped when args hold a
+      --cache-* flag or a --python list. The 'artifact' backend already uploads
+      its segments; 'remote' and cache:false never do.
+    required: false
+    default: "true"
 
 outputs:
   exit-code:
@@ -255,6 +265,8 @@ runs:
         IN_CACHE_PUSH: ${{ inputs.cache-push }}
         IN_WARM_BRANCH: ${{ inputs.warm-from-branch }}
         IN_PUSH_BEFORE: ${{ github.event.before }}
+        IN_UPLOAD_HISTORY: ${{ inputs.upload-history }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
         set -euo pipefail
         # Resolve runner mode.
@@ -341,6 +353,16 @@ runs:
           *) echo "::error::cache-push must be auto, true or false (got '$IN_CACHE_PUSH')"; exit 2 ;;
         esac
         echo "cache-push=$push" >>"$GITHUB_OUTPUT"
+
+        # Whether to upload this run's history segment for `report --fleet
+        # gh:ORG`, which only reads push runs on the default branch.
+        history=false
+        if [ "$IN_UPLOAD_HISTORY" = "true" ] && [ "$backend" = "actions-cache" ] \
+           && [ "$event" = "push" ] && [ "${GITHUB_REF_TYPE:-}" = "branch" ] \
+           && [ -n "$DEFAULT_BRANCH" ] && [ "${GITHUB_REF_NAME:-}" = "$DEFAULT_BRANCH" ]; then
+          history=true
+        fi
+        echo "history=$history" >>"$GITHUB_OUTPUT"
 
         # Resolve the --changed base ref: explicit base-ref wins; else infer the
         # PR base from $GITHUB_BASE_REF (set on pull_request events); else, on a
@@ -524,6 +546,7 @@ runs:
         echo "rev=$ref" >>"$GITHUB_OUTPUT"
 
     - name: Install rstest
+      id: install
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
@@ -550,7 +573,9 @@ runs:
         # Echo the resolved rstest version for reproducibility/debugging.
         prefix=""
         [ "$MODE" = "uv" ] && prefix="uv run"
-        $prefix rstest --version || echo "rstest: --version unavailable"
+        ver="$($prefix rstest --version || true)"
+        echo "${ver:-rstest: --version unavailable}"
+        echo "version=${ver##* }" >>"$GITHUB_OUTPUT"
 
     - name: Run rstest
       id: run
@@ -581,6 +606,8 @@ runs:
         IN_SHARD_TOTAL: ${{ inputs.shard-total }}
         IN_CACHE_COMPACT_THRESHOLD: ${{ inputs.cache-compact-threshold }}
         CACHE_PUSH: ${{ steps.cfg.outputs.cache-push }}
+        HISTORY: ${{ steps.cfg.outputs.history }}
+        RSTEST_VERSION_INSTALLED: ${{ steps.install.outputs.version }}
         IN_FAIL_UNDER_RATIO: ${{ inputs.fail-under-ratio }}
       run: |
         set -uo pipefail
@@ -724,6 +751,35 @@ runs:
             set +f
           fi
         fi
+
+        # History segment for `rstest report --fleet gh:ORG`: push into a
+        # scratch dir and upload it below. Extra to the run, so leave it out
+        # wherever the flags could change or break one: args that set up their
+        # own cache remote, a --python list (it refuses --cache-push), and
+        # rstest before 0.16 (no run metrics; before 0.4 no such flag).
+        hist=""
+        if [ "${HISTORY:-}" = "true" ]; then
+          hist="$RUNNER_TEMP/rstest-history"
+          case "$RSTEST_VERSION_INSTALLED" in
+            [1-9]*.*|0.1[6-9]*|0.[2-9][0-9]*) ;;
+            *) hist="" ;;
+          esac
+          prev=""
+          for a in ${extra[@]+"${extra[@]}"}; do
+            [ "$a" = "--" ] && break
+            case "$a" in --cache-*|--python=*,*) hist="" ;; esac
+            case "$prev $a" in "--python "*,*) hist="" ;; esac
+            prev="$a"
+          done
+        fi
+        if [ -n "$hist" ]; then
+          rm -rf "$hist"; mkdir -p "$hist"
+          cmd+=(--cache-remote "$hist" --cache-push)
+          # --cache-push without --cov drops the local coverage index, which
+          # the cache save below would then lose for later --changed runs.
+          cov_index=.rstest_cache/coverage_index.json
+          if [ -f "$cov_index" ]; then cp "$cov_index" "$hist/"; fi
+        fi
         [ ${#extra[@]} -gt 0 ] && cmd+=("${extra[@]}")
 
         echo "+ ${cmd[*]}"
@@ -738,6 +794,19 @@ runs:
         fi
         unset tok
         echo "exit-code=$code" >>"$GITHUB_OUTPUT"
+        if [ -n "$hist" ]; then
+          if [ ! -f "$cov_index" ] && [ -f "$hist/coverage_index.json" ]; then
+            cp "$hist/coverage_index.json" "$cov_index"
+          fi
+          # The segment id is unique per run, so two jobs or steps that share
+          # an artifact-suffix never collide on the artifact name.
+          for f in "$hist"/segments/seg-*.json; do
+            [ -f "$f" ] || continue
+            id="${f##*/seg-}"
+            echo "history-segment=$f" >>"$GITHUB_OUTPUT"
+            echo "history-id=${id%.json}" >>"$GITHUB_OUTPUT"
+          done
+        fi
 
         # When a fail-ratio gate is active, defer the pass/fail decision to it.
         # The gate still fails the job on any exit code that isn't a plain test
@@ -813,6 +882,18 @@ runs:
         path: ${{ inputs.working-directory }}/${{ inputs.artifact-cache-dir }}/.push/seg-*.json
         if-no-files-found: ignore
         retention-days: 7
+
+    # actions-cache backend: this run's history, for `report --fleet gh:ORG`.
+    # Reporting only, so a failed upload never fails the job.
+    - name: Upload history segment
+      if: always() && steps.run.outputs.history-segment != ''
+      continue-on-error: true
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: rstest-seg-${{ steps.cfg.outputs.artifact-suffix }}--${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.run.outputs.history-id }}
+        path: ${{ steps.run.outputs.history-segment }}
+        if-no-files-found: ignore
+        retention-days: 30
 
     - name: Upload JUnit
       if: always() && inputs.upload-junit == 'true' && inputs.junit != ''

@@ -737,6 +737,47 @@ Feature: CI / platform engineer
       Then the run succeeds
       And rstest received "--only-rerun" values "timeout{1,3}|429|500|502|503|504|Too Many Requests|ServerBusy"
 
+    Scenario Outline: CI-10 upload-history: rstest <version> pushes a segment to a scratch remote
+      Given the action step environment:
+        """
+        HISTORY=true
+        RUNNER_TEMP=ci_runner_temp
+        RSTEST_VERSION_INSTALLED=<version>
+        IN_ARGS=-n 2 -k "a,b"
+        """
+      When I run the action step
+      Then the run succeeds
+      And rstest received "--cache-remote" followed by "ci_runner_temp/rstest-history"
+      And rstest received the argument "--cache-push"
+
+      Examples:
+        | version |
+        | 0.16.0  |
+        | 0.20.1  |
+        | 1.0.0   |
+
+    Scenario Outline: CI-10 upload-history stays out of the run: history=<history>, rstest <version>, args <args>
+      Given the action step environment:
+        """
+        HISTORY=<history>
+        RUNNER_TEMP=ci_runner_temp
+        RSTEST_VERSION_INSTALLED=<version>
+        IN_ARGS=<args>
+        """
+      When I run the action step
+      Then the run succeeds
+      And the output does not contain "rstest-history"
+
+      Examples:
+        | history | version | args                     |
+        | false   | 0.16.0  | -n 2                     |
+        | true    | 0.15.0  | -n 2                     |
+        | true    | 0.2.1   | -n 2                     |
+        | true    |         | -n 2                     |
+        | true    | 0.16.0  | --cache-remote x         |
+        | true    | 0.16.0  | --python 3.12,3.13       |
+        | true    | 0.16.0  | --python=3.12,3.13       |
+
   Rule: CI logs are non-interactive and honour the color switches (CI-12)
 
     Background:

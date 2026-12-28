@@ -459,7 +459,8 @@ credential needs only list and read. A remote that can't be read gets an
 newest run against the median of the 10 before it (wall, parallel
 efficiency, long pole); `--sort regress` puts the largest wall rise first.
 
-With the GitHub artifact backend, name the org instead of remotes:
+On GitHub, with the bundled action's `actions-cache` (default) or `artifact`
+backend, name the org instead of remotes:
 `rstest report --fleet gh:acme` reads every repo's `rstest-seg-*`
 artifacts from default-branch push runs, one suite per repo and scope,
 through the `gh` CLI. Plain `rstest report --fleet` uses this job's or

@@ -1166,13 +1166,14 @@ rstest: report: 12 repo(s) without rstest-seg-* artifacts from default-branch pu
 ```
 
 Each repo's `rstest-seg-<scope>--*` artifacts (what the bundled action
-uploads with `cache-backend: artifact`, or the
+uploads on default-branch pushes, by default or with
+`cache-backend: artifact`, or the
 [artifact recipe](../guides/ci-shared-cache.md#github-native-no-external-cloud-no-secrets))
 become one suite per scope, named `repo/scope`, pulled from the newest 20
 runs that uploaded them. Only artifacts of `push` runs on the repo's
 default branch are read, so a pull request's or a fork's never are.
-Artifacts expire (90 days by default), which caps how far back the history
-reaches.
+Artifacts expire (GitHub's default is 90 days; the action keeps them 30, or 7
+with `cache-backend: artifact`), which caps how far back the history reaches.
 
 rstest drives the [`gh` CLI](https://cli.github.com/), which owns auth
 and pagination: without `gh` on `PATH` the command exits `2` naming
