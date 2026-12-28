@@ -372,22 +372,27 @@ def _patch_pytest_benchmark(config: Any) -> None:
     cls.__init__ = __init__
 
 
+def profiling_plugins(config: Any) -> list[Any]:
+    """pytest-profiling's registered `Profiling` objects (none without its
+    flags). It registers them in its own configure, after ours: call from
+    sessionstart or later."""
+    mod = sys.modules.get("pytest_profiling")
+    if mod is None:
+        return []
+    return [p for p in config.pluginmanager.get_plugins() if isinstance(p, mod.Profiling)]
+
+
 def _split_profiling_dir(config: Any) -> None:
     """Give each pool worker its own pytest-profiling directory
-    (`<pstats-dir>/<workerid>`).
-
-    Every worker's sessionfinish writes `combined.prof` and its terminal
-    summary reads it back; on one shared path a worker reads a file another is
-    still writing (EOFError, a red run) or another worker's data. Call from
-    sessionstart: the plugin registers its `Profiling` object in its own
-    configure, after ours. It creates the directory with the first test's file."""
-    mod = sys.modules.get("pytest_profiling")
+    (`<pstats-dir>/<workerid>`): files are named after the test alone, so
+    same-named tests on two workers would write one path. The replay session
+    merges them (`reportreplay`). The plugin creates the directory with the
+    first test's file."""
     workerinput = getattr(config, "workerinput", None)
-    if mod is None or not workerinput or workerinput["workercount"] < 2:
+    if not workerinput or workerinput["workercount"] < 2:
         return
-    for plugin in config.pluginmanager.get_plugins():
-        if isinstance(plugin, mod.Profiling):
-            plugin.dir = os.path.join(plugin.dir, workerinput["workerid"])
+    for plugin in profiling_plugins(config):
+        plugin.dir = os.path.join(plugin.dir, workerinput["workerid"])
 
 
 def stdout_is_null() -> bool:

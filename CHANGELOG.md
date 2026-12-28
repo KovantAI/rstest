@@ -7,12 +7,13 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
-- **pytest-profiling no longer turns a green parallel run red.** At
-  `-n 2` and above every worker wrote and read back the same
-  `prof/combined.prof`, so `--profile` often ended in
-  `ERROR <session: EOFError>`. Each worker now writes to its own
-  `prof/gwN/` (under `--pstats-dir` when set), and a parallel run no longer
-  writes `prof/combined.prof`: run at `-n 0` for one whole-suite profile.
+- **pytest-profiling no longer turns a green parallel run red, and profiles
+  the whole suite.** At `-n 2` and above every worker wrote and read back the
+  same `prof/combined.prof`, so `--profile` often ended in
+  `ERROR <session: EOFError>`, and the file held one worker's tests. Per-test
+  files now go to `prof/gwN/` (under `--pstats-dir` when set), and after the
+  run rstest merges them into one `prof/combined.prof`, one `combined.svg`
+  with `--profile-svg`, and one summary table.
   See [the plugin table](docs/reference/top-100-plugins.md).
 
 ## 0.17.0 (2026-12-28)

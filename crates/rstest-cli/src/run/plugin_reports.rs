@@ -3,7 +3,8 @@
 //! pytest-nunit, pytest-csv, pytest-azurepipelines). Under the pool each worker
 //! spools its reports (`rstest_worker._internal.reportreplay`); once the
 //! workers are gone, one controller-side session replays them, so each plugin
-//! writes its whole-suite file as it does under xdist.
+//! writes its whole-suite file as it does under xdist. pytest-profiling's
+//! per-test profiles are merged there too.
 //!
 //! pytest-reportportal needs the controller alive before the workers start
 //! ([`Controller`]): that session also does the replay.
@@ -29,6 +30,8 @@ const FLAGS: &[&str] = &[
     "--md",
     "--csv",
     "--html",
+    "--profile",
+    "--profile-svg",
 ];
 
 /// The run's spool folder, emptied, when this pool run needs a replay: the
@@ -342,6 +345,9 @@ mod tests {
         assert!(wanted(&sv(&["--report-log", "r.jsonl"]), false));
         // pytest-html's flag from ini addopts (rstest's own never gets here).
         assert!(wanted(&sv(&["--html=plugin.html"]), false));
+        // pytest-profiling: either flag alone turns it on.
+        assert!(wanted(&sv(&["--profile"]), false));
+        assert!(wanted(&sv(&["--profile-svg"]), false));
         assert!(wanted(&sv(&["tests"]), true));
         assert!(!wanted(&sv(&["tests", "-v"]), false));
         assert!(!wanted(&sv(&["--mdx"]), false));
