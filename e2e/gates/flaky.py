@@ -673,18 +673,36 @@ def gate_quarantine(g, args, binary):
     # importing it (AQ_SLOW) and the other collects test_flap.py and runs its
     # flappers meanwhile: their failures are held. 3 held of 11 tests at 5%
     # (cap 1): the last collect settles the cap and must stop the run before
-    # test_0's tests start.
+    # test_0's tests start. test_a and test_0's import wait for each other:
+    # when the second worker booted late, the first took both files and held
+    # test_c behind the import, so only 2 failed (slow CI runners).
+    g.write(
+        "autoq_lazy/meet.py",
+        "import os, pathlib, time\n\n"
+        "def meet(me, other):\n"
+        "    if not os.environ.get('AQ_SLOW'): return\n"
+        "    d = pathlib.Path(os.environ['AQ_COUNT']).parent\n"
+        "    (d / f'autoq_meet_{me}').touch()\n"
+        "    end = time.monotonic() + 30\n"
+        "    while not (d / f'autoq_meet_{other}').exists() and time.monotonic() < end:\n"
+        "        time.sleep(0.01)\n",
+    )
     g.write(
         "autoq_lazy/test_flap.py",
         "import os, pathlib\n"
+        "from meet import meet\n"
         "N = pathlib.Path(os.environ['AQ_COUNT'])\n\n"
-        "def test_a(): assert int(N.read_text()) % 2 == 0\n\n"
+        "def test_a():\n"
+        "    meet('flap', 'slow')\n"
+        "    assert int(N.read_text()) % 2 == 0\n\n"
         "def test_b(): assert int(N.read_text()) % 2 == 0\n\n"
         "def test_c(): assert int(N.read_text()) % 2 == 0\n",
     )
     g.write(
         "autoq_lazy/test_0.py",
         "import os, time\n"
+        "from meet import meet\n"
+        "meet('slow', 'flap')\n"
         "if os.environ.get('AQ_SLOW'): time.sleep(3)\n\n"
         + "".join(f"def test_ok{i}(): pass\n\n" for i in range(8)),
     )

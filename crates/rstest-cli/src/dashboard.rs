@@ -442,7 +442,22 @@ fn render(
         caught,
     );
 
-    // ---- Charts ----------------------------------------------------------
+    render_charts(&mut html, &runs);
+    render_flaky(&mut html, &flaky, now);
+    render_slowest(&mut html, h);
+    render_drift(&mut html, h);
+    render_fixtures(&mut html, h);
+    render_runs(&mut html, &runs, hidden, cap, now);
+    let _ = write!(
+        html,
+        "<div id=\"tip\" role=\"tooltip\" hidden></div>\n<script>\n{DASH_JS}\n</script>\n</body>\n</html>\n"
+    );
+    html
+}
+
+/// The per-run column charts.
+#[allow(clippy::write_with_newline)]
+fn render_charts(html: &mut String, runs: &[RunStat]) {
     let fail_cols: Vec<Column> = runs
         .iter()
         .map(|r| Column {
@@ -558,8 +573,11 @@ fn render(
             false
         )
     );
+}
 
-    // ---- Flaky -----------------------------------------------------------
+/// The flaky ranking.
+#[allow(clippy::write_with_newline)]
+fn render_flaky(html: &mut String, flaky: &crate::flaky::FlakyReport, now: u64) {
     html.push_str("<section>\n<h2>Flaky tests</h2>\n");
     if flaky.tests.is_empty() {
         html.push_str("<p class=\"muted\">No test flipped between pass and fail.</p>\n");
@@ -604,8 +622,11 @@ fn render(
         }
     }
     html.push_str("</section>\n");
+}
 
-    // ---- Slowest ---------------------------------------------------------
+/// The slowest tests; nothing when no test has a call time.
+#[allow(clippy::write_with_newline)]
+fn render_slowest(html: &mut String, h: &History) {
     let slow = slowest(h);
     if !slow.is_empty() {
         html.push_str(
@@ -623,8 +644,11 @@ fn render(
         }
         html.push_str("</tbody></table>\n</section>\n");
     }
+}
 
-    // ---- Drift -----------------------------------------------------------
+/// Tests creeping slower; nothing when none do.
+#[allow(clippy::write_with_newline)]
+fn render_drift(html: &mut String, h: &History) {
     let drift = drifting(h);
     if !drift.is_empty() {
         html.push_str(
@@ -644,8 +668,11 @@ fn render(
         }
         html.push_str("</tbody></table>\n</section>\n");
     }
+}
 
-    // ---- Fixtures --------------------------------------------------------
+/// The slowest and the drifting fixtures; nothing when there are none.
+#[allow(clippy::write_with_newline)]
+fn render_fixtures(html: &mut String, h: &History) {
     let fixtures = slowest_fixtures(h);
     if !fixtures.is_empty() {
         html.push_str(
@@ -691,8 +718,11 @@ fn render(
         }
         html.push_str("</tbody></table>\n</section>\n");
     }
+}
 
-    // ---- Runs (the charts' table view) -----------------------------------
+/// The runs, newest first: the charts' table view.
+#[allow(clippy::write_with_newline)]
+fn render_runs(html: &mut String, runs: &[RunStat], hidden: usize, cap: usize, now: u64) {
     html.push_str(
         "<section>\n<h2>Runs</h2>\n<table><thead><tr><th>when</th><th>commit</th>\
          <th class=\"num\">tests</th><th class=\"num\">failed</th>\
@@ -730,11 +760,6 @@ fn render(
         );
     }
     html.push_str("</section>\n");
-    let _ = write!(
-        html,
-        "<div id=\"tip\" role=\"tooltip\" hidden></div>\n<script>\n{DASH_JS}\n</script>\n</body>\n</html>\n"
-    );
-    html
 }
 
 /// `rstest report [--out PATH]`.

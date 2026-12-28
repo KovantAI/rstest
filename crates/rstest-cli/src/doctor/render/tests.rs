@@ -405,7 +405,8 @@ fn render_truncates_long_lists_after_eight() {
 
 #[test]
 fn terminal_report_frames_and_tails_every_overflowing_section() {
-    use super::super::{DriftTest, GroupEntry};
+    use super::super::drift::DriftTest;
+    use super::super::GroupEntry;
     let mut r = report(12);
     let g = r.fixture_grouping.as_mut().unwrap();
     g.groups = (0..9)
@@ -584,7 +585,7 @@ fn ci_summary_pipes_markdown_to_buildkite_agent() {
 
 #[test]
 fn coverage_waste_terminal_tail_counts_every_unshown_test() {
-    use super::super::WasteTest;
+    use super::super::waste::WasteTest;
     let mut r = report(12);
     let cw = r.coverage_waste.as_mut().unwrap();
     // 12 redundant tests found, only the 10 slowest kept: the terminal shows

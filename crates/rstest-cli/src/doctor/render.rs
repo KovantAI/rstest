@@ -2,10 +2,12 @@
 //! job summary, and the CI summary sinks (GitHub step summary, Buildkite
 //! annotation). All read-only over a `DoctorReport`.
 
+use super::drift::{Drift, DriftFixture, DriftTest};
+use super::waste::{CoverageWaste, WasteTest};
 use super::{
-    CoverageWaste, DoctorReport, Drift, DriftFixture, DriftTest, FileEntry, FixtureEntry,
-    FixtureGrouping, GateTest, GroupEntry, Leak, NetworkAccess, NetworkTest, ParallelEfficiency,
-    ParallelFloor, TimeoutAdvice, TimeoutOverride, WaitBound, WaitTest, WasteTest, WorkerLoad,
+    DoctorReport, FileEntry, FixtureEntry, FixtureGrouping, GateTest, GroupEntry, Leak,
+    NetworkAccess, NetworkTest, ParallelEfficiency, ParallelFloor, TimeoutAdvice, TimeoutOverride,
+    WaitBound, WaitTest, WorkerLoad,
 };
 use crate::reporting::absorbed::AbsorbedWait;
 use crate::reporting::sink::Sink;

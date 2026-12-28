@@ -417,3 +417,6 @@ pub(super) fn lazy_steal(dist: Option<&str>) -> Steal {
         _ => Steal::OverShare,
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1174,3 +1174,17 @@ fn report_fleet_takes_many_specs_and_out() {
         );
     }
 }
+
+#[test]
+fn passthrough_trigger_names_the_first_forcing_flag() {
+    let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        crate::cli::passthrough_trigger(&args(&["-k", "x", "-s"])),
+        Some("-s")
+    );
+    assert_eq!(
+        crate::cli::passthrough_trigger(&args(&["--capture=no", "--pdb"])),
+        Some("--capture=no")
+    );
+    assert_eq!(crate::cli::passthrough_trigger(&args(&["-q", "-x"])), None);
+}
