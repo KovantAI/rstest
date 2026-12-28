@@ -2,19 +2,26 @@
 //! from runner timing data (sleep/wait-bound tests, repeated fixtures). One
 //! pass feeds the terminal report and a versioned JSON doc (`--doctor-json`).
 //!
-//! Split across the module: this file owns the report types and the [`analyze`]
-//! pass; [`gate`] owns the `--doctor-fail-on` threshold gate; [`render`] owns
-//! the terminal / markdown / CI-summary output. Sub-report structs stay private
-//! here and are read by the child modules via descendant visibility.
+//! Split across the module: this file owns the [`DoctorReport`] and the
+//! [`analyze`] pass; [`drift`], [`waste`] and [`leaks`] own one analysis each,
+//! with its report types; [`gate`] owns the `--doctor-fail-on` threshold gate;
+//! [`render`] owns the terminal / markdown / CI-summary output. The other
+//! sub-report structs stay private here and are read by the child modules via
+//! descendant visibility.
 
+mod drift;
 mod gate;
+mod leaks;
 mod render;
+mod waste;
 
+pub(crate) use drift::drift_of;
 pub use gate::{evaluate, parse_conditions, GateCondition};
+pub use leaks::{apply_xleak_patterns, detect_leaks, stale_xleaks};
 pub(crate) use render::leak_delta;
 pub use render::{append_ci_summary, render, write_markdown};
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
 
@@ -23,14 +30,12 @@ use crate::proto::FixtureStat;
 pub use crate::reporting::report::Leak;
 use crate::reporting::report::Run;
 use crate::scheduling::pool::FixtureGroup;
-use crate::select::{CoverageFile, CoverageIndex};
+use crate::select::CoverageIndex;
+use drift::{drift, Drift};
+use waste::{coverage_waste_of, CoverageWaste};
 
 /// Bump when the JSON shape changes incompatibly.
 const SCHEMA_VERSION: u32 = 4;
-
-/// Only tests at least this slow are worth flagging as coverage waste: deleting
-/// a fast redundant test frees no meaningful time.
-const WASTE_MIN_SECONDS: f64 = 0.5;
 
 /// A test is a parallel floor only when it outlasts a worker's ideal share by
 /// more than this factor (10%), so a balanced pool is not flagged on jitter.
@@ -120,34 +125,6 @@ pub struct DoctorReport {
     pub leaks: Vec<Leak>,
 }
 
-/// Slow tests that add no unique coverage: every line each one executes is also
-/// executed by some other test, so it can be deleted or merged without dropping
-/// any covered line. Pure suite bloat on the time axis.
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct CoverageWaste {
-    /// Sum of the durations of every redundant slow test (not just the shown
-    /// ones) - the time reclaimable by pruning them.
-    wasted_seconds: f64,
-    /// Count of redundant slow tests found (`tests` shows the slowest of them).
-    redundant_tests: usize,
-    /// The slowest redundant tests, worst first (capped).
-    tests: Vec<WasteTest>,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct WasteTest {
-    /// The redundant test.
-    nodeid: String,
-    /// Its whole-protocol time (setup + call + teardown), in seconds.
-    duration: f64,
-    /// Lines this test covered, all shared with at least one other test.
-    covered_lines: u64,
-    /// Distinct OTHER tests that between them also cover those lines.
-    also_covered_by: u64,
-}
-
 /// Timeouts that catch a hang without killing a slow-but-healthy test. Each
 /// test's own limit is the larger of 3x its slowest recorded passing run and
 /// that run plus 1s, rounded up to whole seconds.
@@ -185,58 +162,6 @@ struct TimeoutOverride {
     /// it has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     current: Option<f64>,
-}
-
-/// Slow creep: a test whose median call time rose from the older third of
-/// its recorded passing runs to the middle third to the newest, by at least
-/// 1.5x and 0.2s overall.
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct Drift {
-    /// Tests in this run that drift.
-    drifting_tests: usize,
-    /// The largest rises, worst first (top 10).
-    tests: Vec<DriftTest>,
-    /// Fixtures set up in this run that drift, per setup.
-    drifting_fixtures: usize,
-    /// The largest fixture rises, worst first (top 10).
-    fixtures: Vec<DriftFixture>,
-}
-
-/// A fixture whose time per setup (setup and teardown) rose across the runs
-/// that set it up, like [`DriftTest`].
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct DriftFixture {
-    /// The fixture: `baseid::argname`, or the bare argname for a plugin or
-    /// root-conftest fixture.
-    fixture: String,
-    /// Its scope.
-    scope: String,
-    /// Median seconds per setup (setup and teardown) over the oldest third of
-    /// the runs that set it up.
-    older_median: f64,
-    /// Median over the middle third.
-    middle_median: f64,
-    /// Median over the newest third.
-    newer_median: f64,
-    /// Runs the medians come from.
-    runs: usize,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct DriftTest {
-    /// The test.
-    nodeid: String,
-    /// Median call-phase seconds over the oldest third of its passing runs.
-    older_median: f64,
-    /// Median over the middle third.
-    middle_median: f64,
-    /// Median over the newest third.
-    newer_median: f64,
-    /// Passing runs the medians come from.
-    runs: usize,
 }
 
 /// What fixture-cost-aware dispatch saved: each module or class it kept on
@@ -344,98 +269,6 @@ fn network_access(run: &Run) -> Option<NetworkAccess> {
     })
 }
 
-/// Passing runs a test needs before its trend is judged (three per window).
-const DRIFT_MIN_RUNS: usize = 9;
-const DRIFT_SHOWN: usize = 10;
-
-/// Older/middle/newer medians of `calls` (oldest first) when they rise step
-/// by step, at least 1.5x and 0.2s overall.
-pub(crate) fn drift_of(calls: &[f64]) -> Option<(f64, f64, f64)> {
-    if calls.len() < DRIFT_MIN_RUNS {
-        return None;
-    }
-    let third = calls.len() / 3;
-    let med = |w: &[f64]| {
-        let mut w = w.to_vec();
-        w.sort_by(f64::total_cmp);
-        crate::reporting::history::median(&w)
-    };
-    let (a, b, c) = (
-        med(&calls[..third])?,
-        med(&calls[third..2 * third])?,
-        med(&calls[2 * third..])?,
-    );
-    (a < b && b < c && c >= a * 1.5 && c - a >= 0.2).then_some((a, b, c))
-}
-
-fn drift(run: &Run, history: &crate::reporting::history::History) -> Option<Drift> {
-    let round = |x: f64| (x * 1e4).round() / 1e4;
-    let mut tests: Vec<DriftTest> = run
-        .tests()
-        .keys()
-        .filter_map(|id| {
-            let calls: Vec<f64> = history
-                .series(id)
-                .iter()
-                .filter(|(_, e)| crate::reporting::history::is_pass(e.outcome_name()))
-                .filter_map(|(_, e)| e.call.map(f64::from))
-                .collect();
-            let (a, b, c) = drift_of(&calls)?;
-            Some(DriftTest {
-                nodeid: id.clone(),
-                older_median: round(a),
-                middle_median: round(b),
-                newer_median: round(c),
-                runs: calls.len(),
-            })
-        })
-        .collect();
-    let series = history.fixture_series();
-    let mut fixtures: Vec<DriftFixture> = run
-        .fixture_times
-        .keys()
-        .filter_map(|(id, scope)| {
-            let per_setup: Vec<f64> = series
-                .get(&(id.as_str(), scope.as_str()))?
-                .iter()
-                .map(|(_, f)| f.per_setup())
-                .collect();
-            let (a, b, c) = drift_of(&per_setup)?;
-            Some(DriftFixture {
-                fixture: id.clone(),
-                scope: scope.clone(),
-                older_median: round(a),
-                middle_median: round(b),
-                newer_median: round(c),
-                runs: per_setup.len(),
-            })
-        })
-        .collect();
-    if tests.is_empty() && fixtures.is_empty() {
-        return None;
-    }
-    tests.sort_by(|x, y| {
-        (y.newer_median - y.older_median)
-            .total_cmp(&(x.newer_median - x.older_median))
-            .then_with(|| x.nodeid.cmp(&y.nodeid))
-    });
-    fixtures.sort_by(|x, y| {
-        (y.newer_median - y.older_median)
-            .total_cmp(&(x.newer_median - x.older_median))
-            .then_with(|| x.fixture.cmp(&y.fixture))
-    });
-    let drifting_tests = tests.len();
-    let drifting_fixtures = fixtures.len();
-    tests.truncate(DRIFT_SHOWN);
-    fixtures.truncate(DRIFT_SHOWN);
-    Some(Drift {
-        drifting_tests,
-        tests,
-        drifting_fixtures,
-        fixtures,
-    })
-}
-
 /// Overrides listed in a report (`override_count` has the total).
 const TIMEOUT_OVERRIDES_SHOWN: usize = 20;
 
@@ -529,21 +362,6 @@ impl DoctorReport {
     pub fn with_fixture_groups(mut self, run: &Run, groups: &[FixtureGroup]) -> Self {
         self.fixture_grouping = fixture_grouping(run, groups);
         self
-    }
-}
-
-impl Leak {
-    /// The nodeid, or `[module fixture] tests::server` for a fixture leak,
-    /// with `(xleaked, <why>)` appended for an expected one.
-    pub fn label(&self) -> String {
-        let label = match &self.scope {
-            Some(scope) => format!("[{scope} fixture] {}", self.nodeid),
-            None => self.nodeid.clone(),
-        };
-        match &self.allowed {
-            Some(why) => format!("{label}  (xleaked, {why})"),
-            None => label,
-        }
     }
 }
 
@@ -917,227 +735,6 @@ fn slowest_files(durations: &[(&String, f64, Option<f64>)], test_time: f64) -> V
     files.sort_by(|a, b| b.total_seconds.total_cmp(&a.total_seconds));
     files.truncate(20);
     files
-}
-
-/// Coverage waste: slow tests adding no unique coverage.
-/// `coverage` is this run's own per-test index (see run_post_gates), so its
-/// nodeids and line numbers describe the code as it is now. Only PASSED tests
-/// count: a skipped or failed test's call time says nothing about what it
-/// covers, and it is no stand-in for a test that did run.
-fn coverage_waste_of(
-    run: &Run,
-    durations: &[(&String, f64, Option<f64>)],
-    coverage: Option<(&CoverageIndex, &ProjectConfig)>,
-) -> Option<CoverageWaste> {
-    coverage.and_then(|(index, project)| {
-        let passed = run.green_nodeids();
-        let duration_of: HashMap<&str, f64> = durations
-            .iter()
-            .filter(|(id, _, _)| passed.contains(id.as_str()))
-            .map(|(id, d, _)| (id.as_str(), *d))
-            .collect();
-        coverage_waste(&duration_of, index, WASTE_MIN_SECONDS, |file| {
-            crate::collect::is_test_file(std::path::Path::new(file), project)
-        })
-    })
-}
-
-/// Slow tests that can be deleted TOGETHER without losing any covered line -
-/// pure redundant suite cost. `duration_of` maps nodeid -> protocol time of the
-/// tests eligible to count (passed this run); only tests at least `min_seconds`
-/// slow qualify, and a nodeid absent from it is not counted as a coverer.
-/// `is_test_file` tells test code (excluded) from product code. `None` when the
-/// index is empty or nothing qualifies.
-///
-/// Candidates are picked greedily, slowest first: one is accepted only while
-/// every line it covers is still covered by some other test that is kept. Two
-/// slow tests with the same coverage give one candidate, not two.
-fn coverage_waste(
-    duration_of: &HashMap<&str, f64>,
-    index: &CoverageIndex,
-    min_seconds: f64,
-    is_test_file: impl Fn(&str) -> bool,
-) -> Option<CoverageWaste> {
-    // Measure redundancy over PRODUCT code only. Under `--cov=.` the index also
-    // records each test's OWN file, whose body lines only that test executes -
-    // counting them would make every test trivially "unique" and hide real
-    // waste. Test files are decided by the project's `python_files` patterns,
-    // not by "some nodeid lives here": a doctest nodeid (`pkg/mod.py::pkg.mod.f`
-    // under `--doctest-modules`) lives in a product module.
-    let source: Vec<(&str, &CoverageFile)> = index
-        .files
-        .iter()
-        .filter(|(file, _)| !is_test_file(file))
-        .map(|(file, cov)| (file.as_str(), cov))
-        .collect();
-    let live = |id: &str| duration_of.contains_key(id);
-
-    // Pass 1, O(total coverage entries): per live test, covered PRODUCT lines
-    // and whether it ALONE covers any (a line's live coverers are exactly the
-    // current-run tests that hit it).
-    let mut total: HashMap<&str, u64> = HashMap::new();
-    let mut has_unique: HashSet<&str> = HashSet::new();
-    for (_, cov) in &source {
-        for ids in cov.lines.values() {
-            let coverers: Vec<&str> = ids.iter().map(String::as_str).filter(|i| live(i)).collect();
-            for id in &coverers {
-                *total.entry(id).or_default() += 1;
-            }
-            if let [solo] = coverers[..] {
-                has_unique.insert(solo);
-            }
-        }
-    }
-    let dur = |id: &str| duration_of.get(id).copied().unwrap_or(0.0);
-    // Individually redundant: covers >= 1 line, none alone, slow enough.
-    let mut pool: Vec<&str> = total
-        .keys()
-        .copied()
-        .filter(|id| !has_unique.contains(id))
-        .filter(|id| dur(id) >= min_seconds)
-        .collect();
-    if pool.is_empty() {
-        return None;
-    }
-    // Slowest first (then nodeid for stability): greedy maximizes reclaimed time.
-    pool.sort_by(|a, b| dur(b).total_cmp(&dur(a)).then(a.cmp(b)));
-    let in_pool: HashSet<&str> = pool.iter().copied().collect();
-
-    // Pass 2: each pool test's lines, the live coverer count per line, and the
-    // distinct OTHER tests sharing its lines ("shared with N other tests").
-    let mut lines_of: HashMap<&str, Vec<(&str, u32)>> = HashMap::new();
-    let mut remaining: HashMap<(&str, u32), usize> = HashMap::new();
-    let mut co: HashMap<&str, HashSet<&str>> = HashMap::new();
-    for (file, cov) in &source {
-        for (line, ids) in &cov.lines {
-            let coverers: Vec<&str> = ids.iter().map(String::as_str).filter(|i| live(i)).collect();
-            let mut pooled = coverers.iter().filter(|i| in_pool.contains(**i)).peekable();
-            if pooled.peek().is_none() {
-                continue;
-            }
-            remaining.insert((file, *line), coverers.len());
-            for id in pooled {
-                lines_of.entry(id).or_default().push((file, *line));
-                co.entry(id)
-                    .or_default()
-                    .extend(coverers.iter().filter(|o| *o != id));
-            }
-        }
-    }
-
-    // Greedy: accept a test only if every one of its lines keeps another coverer.
-    let mut picked: Vec<&str> = Vec::new();
-    for id in pool {
-        let lines = &lines_of[id];
-        if lines.iter().all(|l| remaining[l] >= 2) {
-            for l in lines {
-                *remaining.get_mut(l).expect("counted in pass 2") -= 1;
-            }
-            picked.push(id);
-        }
-    }
-    let redundant_tests = picked.len();
-    // Headline reclaimable time spans ALL picked tests, not just the shown ones.
-    let wasted_seconds: f64 = picked.iter().map(|id| dur(id)).sum();
-    // Already slowest first; keep the slowest for the detail table.
-    picked.truncate(20);
-    let tests = picked
-        .iter()
-        .map(|id| WasteTest {
-            nodeid: (*id).to_string(),
-            duration: dur(id),
-            covered_lines: total.get(id).copied().unwrap_or(0),
-            also_covered_by: co.get(id).map_or(0, |s| s.len() as u64),
-        })
-        .collect();
-    Some(CoverageWaste {
-        wasted_seconds,
-        redundant_tests,
-        tests,
-    })
-}
-
-/// `xfail: <reason>`, or the bare `xfail` when it gave none.
-fn why(kind: &str, reason: Option<&str>) -> String {
-    match reason {
-        Some(r) if !r.is_empty() => format!("{kind}: {r}"),
-        _ => kind.to_string(),
-    }
-}
-
-/// Marks the leaks an `xleak` pattern (`--xleak`, `[tool.rstest] xleak`)
-/// matches as expected, unless an xfail or marker already explained them.
-/// A test matches on its nodeid, a fixture on `baseid::name`; `*` matches any
-/// run of characters, `?` one.
-pub fn apply_xleak_patterns(leaks: &mut [Leak], patterns: &[String]) {
-    for l in leaks.iter_mut().filter(|l| l.allowed.is_none()) {
-        if let Some(p) = patterns
-            .iter()
-            .find(|p| crate::collect::glob_match(p, &l.nodeid))
-        {
-            l.allowed = Some(format!("xleak pattern: {p}"));
-        }
-    }
-}
-
-/// Tests marked `@pytest.mark.xleak` that leaked nothing: the marker is stale
-/// and can go (an XPASS for leaks). Sorted by nodeid.
-pub fn stale_xleaks(run: &Run) -> Vec<String> {
-    run.tests()
-        .iter()
-        .filter(|(_, e)| {
-            e.xleak.is_some() && e.thread_delta.unwrap_or(0) <= 0 && e.fd_delta.unwrap_or(0) <= 0
-        })
-        .map(|(id, _)| id.clone())
-        .collect()
-}
-
-/// Tests that leaked threads/fds (created by the test, still open after its
-/// teardown) and wide fixtures that leaked past their scope end, worst first.
-/// A resource the test opened and never released — its own teardown included.
-/// Empty unless leak-check instrumentation ran. Shared by the doctor report and
-/// the `--fail-on-leak` gate. An xfailed test's leak is expected (`allowed`):
-/// it usually raised before its own cleanup ran. An xpassed one is not. So is
-/// one an `@pytest.mark.xleak` covers (the worker checked its caps).
-pub fn detect_leaks(run: &Run) -> Vec<Leak> {
-    let mut leaks: Vec<Leak> = run
-        .tests()
-        .iter()
-        .filter_map(|(id, e)| {
-            let threads = e.thread_delta.unwrap_or(0).max(0);
-            let fds = e.fd_delta.unwrap_or(0).max(0);
-            (threads > 0 || fds > 0).then(|| Leak {
-                nodeid: id.clone(),
-                scope: None,
-                threads,
-                fds,
-                allowed: if e.outcome() == "xfailed" {
-                    Some(why("xfail", e.xfail_reason.as_deref()))
-                } else {
-                    e.xleak.as_deref().map(|r| why("xleak", Some(r)))
-                },
-            })
-        })
-        .collect();
-    leaks.extend(
-        run.fixture_leaks
-            .iter()
-            .map(|((fixture, scope), &(threads, fds))| Leak {
-                nodeid: fixture.clone(),
-                scope: Some(scope.clone()),
-                threads,
-                fds,
-                allowed: None,
-            }),
-    );
-    // Worst first: total leaked resources, then threads, then name for stability.
-    leaks.sort_by(|a, b| {
-        (b.threads + b.fds)
-            .cmp(&(a.threads + a.fds))
-            .then(b.threads.cmp(&a.threads))
-            .then(a.nodeid.cmp(&b.nodeid))
-    });
-    leaks
 }
 
 pub fn write_json(path: &std::path::Path, report: &DoctorReport) -> anyhow::Result<()> {
