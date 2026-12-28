@@ -68,6 +68,8 @@ include = [{ path = "plugins/rstest/skills/*/SKILL.md", format = "sdist" },
 dev = [
     "msgpack>=1.0",
     "coverage>=7",
+    # `fermut coverage` (mutation testing) runs pytest with --cov-context=test.
+    "pytest-cov>=7",
     # ty resolves the worker's `import pytest` / `from _pytest ...` against the
     # project .venv (it can't follow the runtime _vendor sys.path shim). Pin to
     # the vendored version (python/VENDOR.md) so pre-commit's ty matches CI's
