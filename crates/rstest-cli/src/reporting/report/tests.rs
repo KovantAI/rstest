@@ -696,3 +696,30 @@ fn session_exit_banner_is_pytests() {
         "!!!!!!!!!! _pytest.outcomes.Exit: bye !!!!!!!!!!"
     );
 }
+
+#[test]
+fn work_counts_calls_and_fixtures_whatever_the_worker_count() {
+    let fixture = |scope: &str, count: u64, setup: f64, teardown: f64| proto::FixtureTime {
+        fixture: format!("{scope}_fixture"),
+        scope: scope.into(),
+        count,
+        setup,
+        teardown,
+    };
+    let run_on = |workers: u64| {
+        let mut run = Run::default();
+        // Failed in setup: no call, and its time only shows in the fixture's.
+        run.record(None, report("t.py::a", "setup", "failed"));
+        run.record(None, report("t.py::b", "call", "passed"));
+        run.add_fixture_times(vec![
+            fixture("function", 2, 8.0, 4.0),
+            fixture("session", workers, 3.0 * workers as f64, 0.0),
+        ]);
+        run.work_seconds()
+    };
+    let want = 0.1235 + 12.0 + 3.0; // the report keeps 4 decimals
+    for workers in [1, 5] {
+        let got = run_on(workers);
+        assert!((got - want).abs() < 1e-9, "-n {workers}: {got}");
+    }
+}

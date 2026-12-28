@@ -34,9 +34,9 @@ is ignored and rebuilt by the next run, as if it were missing.
   runs (and of single-worker runs `-n auto` chose), which caps the next
   `-n auto` by memory ([`-n`](../reference/cli.md#-n-numprocesses-nauto)).
   Safe to delete; `-n auto` is then CPU-sized until the next run records it.
-- `wall.json`: the whole suite's last wall-clock time for this project
-  (fixture setup and teardown included), used by the monorepo planner to weight
-  a fixture-bound project by its real cost. It carries no per-test source to
+- `wall.json`: the whole suite's last wall-clock time and its work (test calls
+  plus fixture setup and teardown, summed over the workers) for this project.
+  The monorepo planner weights projects by the work. It carries no per-test source to
   fingerprint, so it ages out on time instead: entries older than
   `RSTEST_WALL_TTL_DAYS` (default 30, `0` disables) are ignored on read.
 - `collect.json`: how long one worker spends collecting the whole suite, from

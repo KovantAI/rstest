@@ -315,11 +315,11 @@ fn save_run_records(
     }
     durations::save(&outcome.run, &outcome.sources);
     scope_costs::save_scope_costs(&outcome.run);
-    // Whole-suite wall (fixtures included) for the monorepo planner: a
-    // fixture-bound project has near-zero call time in durations.json but
-    // real elapsed cost here, so weighting by call time alone starves it
-    // to one worker on the warm run. See `mono::project_cost`.
-    walls::save_wall(start.elapsed().as_secs_f64());
+    // Whole-suite wall and work (fixtures included) for the monorepo planner:
+    // a fixture-bound project has near-zero call time in durations.json but
+    // real cost here, so weighting by call time alone starves it to one
+    // worker on the warm run. See `mono::project_cost`.
+    walls::save_wall(start.elapsed().as_secs_f64(), outcome.run.work_seconds());
     // Per-worker whole-suite collection, auto-lazy's long-pole budget.
     if let Some(secs) = outcome.collect_seconds {
         walls::save_collect(secs);

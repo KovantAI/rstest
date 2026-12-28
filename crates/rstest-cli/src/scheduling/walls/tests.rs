@@ -33,13 +33,23 @@ fn stamped_walls_round_trip_and_unstamped_ones_read_unrecorded() {
         schema: SCHEMA,
         secs: 9.0,
         epoch: now,
+        work: None,
     };
     cache::store_versioned(&dir.join(WALL_FILE), &wall).unwrap();
-    assert_eq!(load_wall_in(&dir), Some(9.0));
+    assert_eq!(load_work_in(&dir), Some(9.0));
+    // Work wins over the wall, but never drops under it.
+    for (work, want) in [(40.0, 40.0), (0.1, 9.0)] {
+        let w = Wall {
+            work: Some(work),
+            ..wall
+        };
+        cache::store_versioned(&dir.join(WALL_FILE), &w).unwrap();
+        assert_eq!(load_work_in(&dir), Some(want));
+    }
     // The pre-schema shapes: a bare float, an unstamped object.
     for old in [&b"12.5"[..], br#"{"secs":9.0,"epoch":5}"#] {
         std::fs::write(dir.join(WALL_FILE), old).unwrap();
-        assert_eq!(load_wall_in(&dir), None);
+        assert_eq!(load_work_in(&dir), None);
     }
 
     let path = dir.join(MODE_WALL_FILE);

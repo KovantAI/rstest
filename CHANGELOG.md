@@ -53,6 +53,13 @@ between 0.x releases and are listed here.
 
 ### Behavior changes
 
+- **A monorepo's worker split no longer swings from run to run.** Projects
+  were weighted by their last wall time, which depends on the workers they
+  got: a big share made a project look cheap and cost it workers on the next
+  run. They are now weighted by work (test calls plus fixture setup and
+  teardown), recorded in `wall.json`. The first run after the upgrade still
+  uses the old weight. See
+  [Worker budget and scheduling](docs/concepts/monorepo.md#worker-budget-and-scheduling).
 - **The corpus bench gate warns on noise instead of failing.**
   `corpus/bench.py` re-measures slow outlier runs on the gated points, keeps
   every raw wall in `bench.json`, and warns (job green) when the best speedup
