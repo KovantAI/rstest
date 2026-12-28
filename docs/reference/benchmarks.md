@@ -12,8 +12,8 @@ measured under the [methodology](#methodology) below.
 | Machine | Apple M4 Max, 10 performance + 4 efficiency cores, 14 logical CPUs |
 | OS | macOS 26.6.1 (arm64) |
 | Python | CPython 3.13.13 (langgraph: CPython 3.12.12) |
-| Runners | rstest 0.14.0, pytest 9.2.0, pytest-xdist 3.8.0 |
-| Date | 2026-12-12 (result files are named `2026-12-11-*`, the day the run queue started) |
+| Runners | rstest 0.14.0 (langgraph: 0.17.0), pytest 9.2.0, pytest-xdist 3.8.0 |
+| Date | 2026-12-12 (result files are named `2026-12-11-*`, the day the run queue started); langgraph 2026-12-28 |
 
 Suite versions: pandas 3.0.5 (wheel), aiohttp `12ea5a58`, django-allauth
 `d7d5d39a`, rich `46cebbb0`, sympy `d701e594`, scikit-learn 1.9.1 (wheel),
@@ -28,9 +28,10 @@ xdist `--dist` mode, and, per suite venv, the Python, pytest, pytest-xdist and
 rstest worker versions (`suite_runtimes`). Per point it stores the median and
 min-max of the timed walls and the parity counts. Recorded load at the start:
 2.19 (suite table), 2.35 (aiohttp worksteal), 1.71 (aiohttp cold), 1.02
-(sympy and scikit-learn sweep), 2.17 (scikit-learn BLAS grid), 2.46
+(sympy and scikit-learn sweep), 2.17 (scikit-learn BLAS grid), 12.12
 (langgraph), 1.67 (scikit-learn memory), 2.89 (cpu-bench). rstest commit:
-`4730283` (the 0.14.0 release commit) for every file, plus the worker
+`4730283` (the 0.14.0 release commit) for every file except langgraph
+(`50706764`, 0.17.0), plus the worker
 event-stream change committed next in `1d2f91e`
 (`python/rstest_worker/_internal/stream.py`). The Python running
 the bench is 3.14.6, except 3.13.13 for the memory run (it needs psutil);
@@ -218,14 +219,20 @@ python3 corpus/bench.py --only langgraph --sweep '' --repeat 5
 
 | | tests | wall | outcome parity |
 |---|---|---|---|
-| pytest, 5 serial invocations | 838 | 180.8s (174.9-186.4) | (baseline) |
-| rstest at the root, `-n auto` | 838 | **24.9s** (23.4-26.6), 7.3x | 100% |
+| pytest, 5 serial invocations | 838 | 192.9s (188.0-198.4) | (baseline) |
+| rstest at the root, `-n auto` | 838 | **20.5s** (18.4-25.4), about 9x | 100% |
 
 Median of 5 timed runs after one warm-up, min-max in parentheses, rstest warm
 (the [methodology](#methodology) below). The pytest wall is the sum of the
 five invocations, what a developer waits through running them one after
 another. The packages' venv runs CPython 3.12.12. Raw result:
-[`2026-12-11-langgraph.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results).
+[`2026-12-28-langgraph.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results).
+
+The machine was busier than for the other tables (start load 12.12), so the
+rstest wall varies more. Five more rstest runs right after gave a median of
+23.4s (18.5-30.5); over all ten the median is 20.8s, 9.3x. The `libs/cli`
+tests call the `docker` CLI, so a Docker daemon that is installed but not
+responding slows both runners down.
 
 `libs/sdk-py` contributes no tests to either side: its 10 test modules fail
 to import in the prepared venv (`starlette` is not installed by its test
