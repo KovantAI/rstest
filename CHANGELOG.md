@@ -15,6 +15,10 @@ between 0.x releases and are listed here.
   run rstest merges them into one `prof/combined.prof`, one `combined.svg`
   with `--profile-svg`, and one summary table.
   See [the plugin table](docs/reference/top-100-plugins.md).
+- **Windows: plugin summary sections are no longer lost in single-process
+  runs.** At `-n 0`, rstest took a piped stdout for `NUL` and dropped what
+  plugins print in `pytest_terminal_summary`, such as pytest-profiling's
+  table.
 
 ## 0.17.0 (2026-12-28)
 

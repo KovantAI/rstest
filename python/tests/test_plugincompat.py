@@ -2,6 +2,7 @@
 
 import zlib
 
+import pytest
 from rstest_worker._internal import plugincompat
 from rstest_worker._internal.plugincompat import (
     _is_dist_internal,
@@ -445,8 +446,6 @@ def _fake_benchmark_module(monkeypatch):
     import sys
     import types
 
-    import pytest
-
     class BenchmarkSession:
         def __init__(self, config):
             self.disabled = bool(os.environ.get("PYTEST_XDIST_WORKER"))
@@ -572,8 +571,42 @@ def test_benchmark_measuring_false_when_disabled_or_skipped():
 def test_stdout_is_null_true_when_fd1_is_devnull(monkeypatch):
     import os
 
+    def no_console(fd):
+        raise OSError
+
     monkeypatch.setattr(os, "fstat", lambda fd: os.stat(os.devnull))
+    monkeypatch.setattr(os, "get_terminal_size", no_console)
     assert plugincompat.stdout_is_null() is True
+
+
+@pytest.mark.parametrize(
+    ("kind", "console", "null"),
+    [("S_IFIFO", False, False), ("S_IFCHR", True, False), ("S_IFCHR", False, True)],
+    ids=["pipe", "console", "nul"],
+)
+def test_stdout_is_null_with_windows_zeroed_stats(monkeypatch, kind, console, null):
+    """Windows reports st_dev = st_ino = 0 for pipes, consoles and NUL alike, so
+    `samestat` calls all three the same file."""
+    import os
+    import stat
+
+    def terminal_size(fd):
+        if not console:
+            raise OSError
+        return os.terminal_size((80, 24))
+
+    def zeroed(mode):
+        return os.stat_result((mode, *[0] * 9))
+
+    real_stat = os.stat
+    monkeypatch.setattr(os, "fstat", lambda fd: zeroed(getattr(stat, kind)))
+    monkeypatch.setattr(
+        os,
+        "stat",
+        lambda p, *a, **kw: zeroed(stat.S_IFCHR) if p == os.devnull else real_stat(p, *a, **kw),
+    )
+    monkeypatch.setattr(os, "get_terminal_size", terminal_size)
+    assert plugincompat.stdout_is_null() is null
 
 
 def test_stdout_is_null_false_for_a_real_stdout(monkeypatch, tmp_path):
@@ -612,8 +645,6 @@ def test_captured_stdout_sends_nothing_for_blank_output():
 
 
 def test_captured_stdout_sends_even_when_block_raises():
-    import pytest
-
     sent = []
     with pytest.raises(RuntimeError), plugincompat.captured_stdout(sent.append):
         print("partial")
@@ -660,8 +691,6 @@ def test_forward_terminal_summaries_sends_plugin_output(monkeypatch):
 
 
 def test_forward_terminal_summaries_restores_writer_when_impl_raises(monkeypatch):
-    import pytest
-
     class Bad:
         def pytest_terminal_summary(self, terminalreporter):
             terminalreporter._tw.line("before")

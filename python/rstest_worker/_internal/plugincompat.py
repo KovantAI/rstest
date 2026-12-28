@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import stat
 import sys
 import zlib
 from collections.abc import Callable, Iterator
@@ -398,10 +399,18 @@ def _split_profiling_dir(config: Any) -> None:
 def stdout_is_null() -> bool:
     """Worker stdout is /dev/null outside passthrough and pytest-output mode."""
     try:
-        return os.path.samestat(os.fstat(1), os.stat(os.devnull))
+        out = os.fstat(1)
+        if not (stat.S_ISCHR(out.st_mode) and os.path.samestat(out, os.stat(os.devnull))):
+            return False
     except (OSError, AttributeError):
-        # ponytail: Windows NUL may not stat; no forwarding there yet.
         return False
+    # Windows zeroes st_dev and st_ino for every non-file, so `samestat` can't
+    # tell NUL from a pipe (ruled out above) or a console (it has a size).
+    try:
+        os.get_terminal_size(1)
+    except OSError:
+        return True
+    return False
 
 
 @contextlib.contextmanager
