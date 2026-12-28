@@ -280,3 +280,6 @@ pub(super) fn cap_workers_by_time(n: usize, total_secs: f64, tests: usize) -> us
     let by_time = (work / SECS_PER_WORKER).ceil() as usize;
     n.min(by_time.max(1))
 }
+
+#[cfg(test)]
+mod tests;

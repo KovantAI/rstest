@@ -141,3 +141,6 @@ pub(super) fn preflight_cache(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

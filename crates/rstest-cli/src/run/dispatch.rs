@@ -462,3 +462,6 @@ pub(super) fn resolve_shard(
     }
     Ok(Some((k, total)))
 }
+
+#[cfg(test)]
+mod tests;

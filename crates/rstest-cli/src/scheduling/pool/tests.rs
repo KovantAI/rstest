@@ -222,3 +222,10 @@ fn a_budget_keeps_a_whole_chain() {
     close_chains(&mut keep, &chains, |i| i != 2);
     assert_eq!(keep, [7].into());
 }
+
+#[test]
+fn dist_name_round_trips() {
+    for name in ["load", "loadfile", "loadscope", "loadgroup", "each"] {
+        assert_eq!(name.parse::<Dist>().unwrap().name(), name);
+    }
+}

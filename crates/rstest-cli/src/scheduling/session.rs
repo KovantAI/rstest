@@ -408,3 +408,6 @@ pub(crate) fn fold_run_event(
         proto::Event::Done { exitstatus, .. } => Some(exitstatus),
     }
 }
+
+#[cfg(test)]
+mod tests;

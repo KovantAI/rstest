@@ -288,3 +288,6 @@ pub(super) fn warn_incremental_conflicts(
         );
     }
 }
+
+#[cfg(test)]
+mod tests;
