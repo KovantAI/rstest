@@ -134,7 +134,7 @@ def test_load_merges_workers_by_stop_time_and_dedups_collection(tmp_path):
         + _line("warning", warning)
         + _line("report", _report("t.py::b", "call", "passed", 1.0))
     )
-    collects, tests, crashes, recorded = reportreplay.load(str(tmp_path))
+    collects, tests, crashes, recorded, _ = reportreplay.load(str(tmp_path))
     assert [c["nodeid"] for c in collects] == ["t_bad.py"]
     assert [t["nodeid"] for t in tests] == ["t.py::b", "t.py::a"]
     assert crashes == []
@@ -149,7 +149,7 @@ def test_failures_before_the_last_attempt_become_reruns(tmp_path):
     ]
     lines = [*attempt("failed", 1.0), *attempt("failed", 2.0), *attempt("passed", 3.0)]
     (tmp_path / "gw0-1.jsonl").write_text("".join(_line("report", r) for r in lines))
-    _, tests, _, _ = reportreplay.load(str(tmp_path))
+    _, tests, _, _, _ = reportreplay.load(str(tmp_path))
     calls = [t["outcome"] for t in tests if t["when"] == "call"]
     assert calls == ["rerun", "rerun", "passed"]
 
@@ -278,3 +278,47 @@ def test_controller_hands_every_worker_the_pytestrail_run(tmp_path):
         w: pickle.loads(base64.b64decode(k["pytestrail_test_run"])) for w, k in per_worker.items()
     }
     assert runs == {"gw0": 101, "gw1": 101}
+
+
+def _profile(path, func):
+    import cProfile
+
+    prof = cProfile.Profile()
+    prof.runcall(func)
+    prof.dump_stats(str(path))
+
+
+def _helper_a():
+    pass
+
+
+def _helper_b():
+    pass
+
+
+def _calls(path):
+    import pstats
+
+    stats = pstats.Stats(str(path)).stats  # ty: ignore[unresolved-attribute]
+    return {f[2]: v[1] for f, v in stats.items() if f[2].startswith("_helper")}
+
+
+def test_worker_profiles_are_spooled_and_merged_once(tmp_path, capsys):
+    a, b, torn = (tmp_path / f"{n}.prof" for n in ("a", "b", "torn"))
+    _profile(a, _helper_a)
+    _profile(b, _helper_b)
+    torn.write_bytes(a.read_bytes()[:40])
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    profs = reportreplay._SpooledProfs(reportreplay.Spool(str(spool), None))
+    for path in (a, b, a, torn):  # `a` twice: a rerun overwrote its file
+        profs.append(str(path))
+    assert not profs  # the worker's plugin has nothing to combine
+
+    *_, paths = reportreplay.load(str(spool))
+    assert paths == [str(a), str(b), str(torn)]
+    out = tmp_path / "merged.prof"
+    assert reportreplay._merge_profiles(paths, str(out))
+    assert _calls(out) == {"_helper_a": 1, "_helper_b": 1}
+    assert f"skipped unreadable profile {torn}" in capsys.readouterr().err
+    assert not reportreplay._merge_profiles([str(torn)], str(tmp_path / "none.prof"))
