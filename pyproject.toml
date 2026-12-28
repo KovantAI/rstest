@@ -126,6 +126,8 @@ pythonpath = ["python"]
 # and pytest exits 4.
 source_root = "python/rstest_worker"
 tests = "python/tests"
+# The vendored pytest core is third-party; only mutate our worker code.
+exclude = ["_vendor/**"]
 
 [tool.coverage.run]
 source = ["rstest_worker"]

@@ -61,8 +61,12 @@ def _session(tmp_path, monkeypatch, *, env: bool = True, extra_files=(), args=()
         monkeypatch.delenv(junit.ENV, raising=False)
     monkeypatch.syspath_prepend(str(tmp_path))
     conn = FakeConn()
+    # Pin the rootdir: nodeids are matched as `<file>::<test>`, but when cwd and
+    # TMPDIR share a parent (fermut's sandbox) pytest would root there instead.
     runner_pytest._pytest_main(
         [
+            str(tmp_path),
+            "--rootdir",
             str(tmp_path),
             "-q",
             "-p",
