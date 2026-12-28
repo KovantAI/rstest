@@ -216,6 +216,49 @@ jobs:
           test "${{ steps.run.outputs.exit-code }}" = "1" || { echo "expected exit 1"; exit 1; }
           python -c "import json; j = json.load(open('got/latest.json')); assert j['workers'] >= 2, j"
 
+  history-upload:
+    name: history segment uploaded on a default-branch push
+    runs-on: ubuntu-latest
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: scaffold suite
+        run: |
+          mkdir -p smoke
+          printf '[pytest]\n' > smoke/pytest.ini
+          printf 'def test_a():\n    pass\n\n\ndef test_b():\n    pass\n' > smoke/test_h.py
+          # --cache-push drops this index on a run without --cov; the action
+          # must put it back, or the cache save loses it for --changed.
+          mkdir -p smoke/.rstest_cache
+          echo '{}' > smoke/.rstest_cache/coverage_index.json
+      - uses: ./.github/actions/rstest
+        with:
+          python-version: "3.13"
+          runner: plain
+          working-directory: smoke
+          args: "-n 2"
+          artifact-suffix: history-upload
+      # A pull request must not upload; a push to main must, under the name
+      # `rstest report --fleet gh:ORG` looks for. Retried as in replay-upload.
+      - name: assert the segment was uploaded on push only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
+            n="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              --paginate --jq '.artifacts[].name' | grep -c '^rstest-seg-history-upload--' || true)"
+            test "$n" = 0 || { echo "a $GITHUB_EVENT_NAME run uploaded $n segment(s)"; exit 1; }
+            exit 0
+          fi
+          test -f smoke/.rstest_cache/coverage_index.json || { echo "coverage index lost"; exit 1; }
+          for delay in 2 4 8 16 0; do
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" \
+              -p 'rstest-seg-history-upload--*' -D got && break
+            sleep "$delay"
+          done
+          python -c "import glob, json; [f] = glob.glob('got/*/seg-*.json'); s = json.load(open(f)); assert s['history'] and len(s['durations']) == 2, s"
+
   doctor-gate:
     name: doctor-metric gate
     runs-on: ubuntu-latest

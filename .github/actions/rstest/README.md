@@ -221,6 +221,24 @@ Keep those default-branch runs **full** (not `changed: true`): the artifact
 backend warms from exactly one prior run, so a `--changed` main run leaves a
 warm cache that only covers the tests it selected.
 
+### Org-wide report
+
+[`rstest report --fleet gh:<org>`](https://python-rstest.readthedocs.io/en/stable/reference/cli-commands/#a-github-org-as-the-source)
+compares every repo in an org from the `rstest-seg-*` artifacts of
+default-branch pushes. The action uploads them with no setup:
+
+- `actions-cache` (default): one segment per push to the default branch, kept
+  30 days. The upload is for the report only: no run reads it back, and a
+  failed upload never fails the job. It needs rstest 0.16 or later and is
+  skipped when `args` holds a `--cache-*` flag or a `--python` list. Turn it
+  off with `upload-history: false`.
+- `artifact`: its segments already serve the report. They are kept 7 days.
+- `remote` and `cache: false`: nothing is uploaded. Pass the remote itself to
+  `--fleet` instead.
+
+A segment holds test ids, outcomes, timings and fixture names. On a public
+repository anyone can download it.
+
 ### Object store (S3 / GCS / HTTP): OIDC, no secrets in the URL
 
 `cache-remote` drives the `aws` / `gcloud` CLI already on the runner (creds from
@@ -317,6 +335,7 @@ covers GCS / Azure / HTTP.
 | `hard-fail-on` | `""` | regex; matching failures fail immediately, bypassing the ratio |
 | `upload-junit` | `false` | upload JUnit as an artifact |
 | `upload-replay` | `true` | when tests fail, upload the replay journal as `rstest-replay-<artifact-suffix>` for `rstest replay --ci <run>` (not under `shard`) |
+| `upload-history` | `true` | on a push to the default branch with the `actions-cache` backend, upload the run's history segment for `rstest report --fleet gh:<org>`: see [Org-wide report](#org-wide-report) |
 
 ## Outputs
 
@@ -364,7 +383,8 @@ job; for a shard matrix use the `artifact` backend (see [Sharding](#sharding)).
   `doctor-fail-on` fired, or rstest refused the run). When tests failed *and* a
   gating flag fired, the gate can't tell them apart and judges by the ratio.
 - **Each matrix leg gets its own artifact names.** Segments are named
-  `rstest-seg-<suffix>--<run_id>-<attempt>-<shard>`, JUnit artifacts
+  `rstest-seg-<suffix>--<run_id>-<attempt>-<shard>` (`upload-history` segments
+  end in the segment's id instead of the shard), JUnit artifacts
   `rstest-junit-<suffix>[-shard-K]` and replay journals
   `rstest-replay-<suffix>`, where `<suffix>` is `artifact-suffix`
   (default: runner OS, Python version and `working-directory`, e.g.

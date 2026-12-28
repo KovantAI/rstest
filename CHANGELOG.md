@@ -44,6 +44,12 @@ between 0.x releases and are listed here.
   efficiency and long pole against the median of the 10 runs before it,
   and `--sort regress` ranks suites by wall rise. See
   [a GitHub org as the source](docs/reference/cli-commands.md#a-github-org-as-the-source).
+- **The bundled action uploads each default-branch push's history by
+  default.** With the default `actions-cache` backend it now publishes one
+  `rstest-seg-*` artifact per push to the default branch (kept 30 days), so
+  `rstest report --fleet gh:ORG` sees the repo with no setup. It needs
+  rstest 0.16 or later; `upload-history: false` turns it off. See
+  [Org-wide report](.github/actions/rstest/README.md#org-wide-report).
 
 ### Behavior changes
 
