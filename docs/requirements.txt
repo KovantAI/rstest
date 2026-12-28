@@ -12,7 +12,7 @@ markdown==3.11.5 \
     --hash=sha256:4bf779938bcae68e41a4dafe94d1162e15ceb29ef2812d2507642c82bc608151 \
     --hash=sha256:83f67474e06186dd2e60ff10c324dcdb90342479a83d9d16413b39ab3e4899d8
     # via
-    #   -r requirements.in
+    #   -r docs/requirements.in
     #   pymdown-extensions
     #   zensical
 markupsafe==3.0.4 \
@@ -176,13 +176,13 @@ pygments==2.21.1 \
     --hash=sha256:25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6 \
     --hash=sha256:53c6f74de0141a082ac434e208b3f467b4698804b75b40e5e1570f331b04243d
     # via
-    #   -r requirements.in
+    #   -r docs/requirements.in
     #   zensical
 pymdown-extensions==14.0.1 \
     --hash=sha256:1b55d280bae14180ff4f1322202419b21c9d3e3884a61685cbba3ccb16983c83 \
     --hash=sha256:5fd246a805a10c0e79f3ef3b9348c06d6554800d02e782b3434c28b7df892331
     # via
-    #   -r requirements.in
+    #   -r docs/requirements.in
     #   zensical
 pyyaml==6.0.3 \
     --hash=sha256:00c4bdeba853cc34e7dd471f16b4114f4162dc03e6b7afcc2128711f0eca823c \
@@ -347,7 +347,7 @@ zensical==0.1.8 \
     --hash=sha256:d1153dc85337dd050b3de772f8b7cb8e8a3a9a33761a8f50aa96d896a6cd7204 \
     --hash=sha256:f15fe726fd24910142ec4b98e6087ecb75f32cacf7e02a81e6e5e28de44170cb \
     --hash=sha256:f15fe726fd24910142ec4b98e6087ecb75f32cacf7e02a81e6e5e28de44170cb
-    # via -r requirements.in
+    # via -r docs/requirements.in
 zensical-ui==0.0.47 \
     --hash=sha256:a5c27fec1f7e26040f59621121afbea857bf0a836a47bee650a02701ec60c6ec \
     --hash=sha256:a5c27fec1f7e26040f59621121afbea857bf0a836a47bee650a02701ec60c6ec \
