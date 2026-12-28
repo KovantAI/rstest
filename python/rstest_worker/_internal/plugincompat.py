@@ -372,6 +372,24 @@ def _patch_pytest_benchmark(config: Any) -> None:
     cls.__init__ = __init__
 
 
+def _split_profiling_dir(config: Any) -> None:
+    """Give each pool worker its own pytest-profiling directory
+    (`<pstats-dir>/<workerid>`).
+
+    Every worker's sessionfinish writes `combined.prof` and its terminal
+    summary reads it back; on one shared path a worker reads a file another is
+    still writing (EOFError, a red run) or another worker's data. Call from
+    sessionstart: the plugin registers its `Profiling` object in its own
+    configure, after ours. It creates the directory with the first test's file."""
+    mod = sys.modules.get("pytest_profiling")
+    workerinput = getattr(config, "workerinput", None)
+    if mod is None or not workerinput or workerinput["workercount"] < 2:
+        return
+    for plugin in config.pluginmanager.get_plugins():
+        if isinstance(plugin, mod.Profiling):
+            plugin.dir = os.path.join(plugin.dir, workerinput["workerid"])
+
+
 def stdout_is_null() -> bool:
     """Worker stdout is /dev/null outside passthrough and pytest-output mode."""
     try:

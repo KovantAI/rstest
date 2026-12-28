@@ -3,6 +3,18 @@
 All notable changes to rstest. Pre-1.0: minor behavior changes may occur
 between 0.x releases and are listed here.
 
+## Unreleased
+
+### Fixes
+
+- **pytest-profiling no longer turns a green parallel run red.** At
+  `-n 2` and above every worker wrote and read back the same
+  `prof/combined.prof`, so `--profile` often ended in
+  `ERROR <session: EOFError>`. Each worker now writes to its own
+  `prof/gwN/` (under `--pstats-dir` when set), and a parallel run no longer
+  writes `prof/combined.prof`: run at `-n 0` for one whole-suite profile.
+  See [the plugin table](docs/reference/top-100-plugins.md).
+
 ## 0.17.0 (2026-12-28)
 
 ### Features

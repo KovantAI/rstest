@@ -86,7 +86,7 @@ plugin's row from its own test suite
 | 52 | pytest-vcr | 2.3M | ✅ Works | V | Per-test VCR cassette files; record/replay parallel-safe (same class as pytest-recording #32). Own suite: 21 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
 | 53 | pytest-lazy-fixtures | 2.2M | ➖ N/A | V | Resolves fixture *values* inside `parametrize`; no parallel interaction. Own suite: 43 tests identical to pytest at `-n 4` ([plugin sweep](#plugin-sweep)). |
 | 54 | pytest-flakefinder | 2.1M | ✅ Works | V | Multiplies each item N× at collection; the copies distribute across workers like any parametrization. Own suite: 16 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
-| 55 | pytest-profiling | 1.9M | 🔶 `-n 0` | i | Per-test `.prof` files written per worker; the combined svg/call graph + summary are terminal/aggregate: read at `-n 0`. |
+| 55 | pytest-profiling | 1.9M | ⚠️ Caveat | V | At `-n ≥ 2` each worker writes its own `prof/gwN/` (`<pstats-dir>/gwN/`): per-test `.prof` files plus a `combined.prof` / `combined.svg` of that worker's tests, and prints its own table (e2e gate). For one whole-suite profile run at `-n 0`. A `prof/combined.prof` left by an earlier `-n 0` run is not updated by a parallel run. |
 | 56 | pytest-celery | 1.9M | ⚠️ Caveat | i | Its broker, backend and worker containers are per test (function-scoped, parametrized), so there is nothing to share. celery's own `celery_session_app` / `celery_session_worker` run per worker and are refused in [`shared-fixtures`](../guides/parallel-safety.md#share-one-session-fixture-across-workers); for one broker per run, list your own session fixture that returns its URL. |
 | 57 | pytest-watcher | 1.8M | 🟦 Native | i | External file-watch rerun wrapper around the pytest process; rstest has native watch (`rstest --watch`). |
 | 58 | pytest-datadir | 1.8M | ✅ Works | V | Per-test copied data-dir fixture; isolated per test/worker. Own suite: 17 tests identical to pytest at `-n 3` ([plugin sweep](#plugin-sweep)). |
@@ -171,14 +171,15 @@ and owns the terminal and dispatch for the third.
 
 - **✅ Works, 33:** reportlog, md, nunit, azurepipelines, reportportal, pytestrail, csv, vcr, flakefinder, datadir, testinfra, flask, deadfixtures, freezegun, freezer, find-dependencies, alembic, opentelemetry, qt, describe, sftpserver, regressions, ansible, anyio, race, doctestplus, mpl, variables, pylint, examples, mypy, subprocess, flake8.
 - **🟦 Native, 4:** watcher, test-groups, watch, picked (rstest ships watch / sharding / changed-selection).
-- **🔶 `-n 0`, 3:** profiling, harvest, pretty.
-- **⚠️ Caveat, 3:** docker, celery, docker-tools.
+- **🔶 `-n 0`, 2:** harvest, pretty.
+- **⚠️ Caveat, 4:** profiling, docker, celery, docker-tools.
 - **➖ N/A, 7:** lazy-fixtures, cases, assume, cache, clarity, lazy-fixture, pylint-pytest.
 
 The fault line is the same as in the top 50: a plugin that reads
 xdist-**controller**-injected `workerinput` keys (pytest-mypy, closed by seeding),
 aggregates from a single controller (the reporters, replayed after the run),
-or paints the terminal (pretty, profiling). None crash.
+or paints the terminal (pretty). pytest-profiling's workers would share one
+output file, so rstest gives each its own directory. None crash.
 
 ## Report plugins under the pool
 

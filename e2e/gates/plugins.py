@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import marshal
 import os
 import shutil
 import subprocess
@@ -1064,6 +1065,63 @@ def gate_pytest_metadata(g, args, binary):
     )
     r = gm.run("md", "-n", "2")
     check("metadata: plugin active on workers", "1 passed" in r.stdout, r.stdout[-300:])
+
+
+# Each test calls its own helper, so a profile's function names say which tests
+# it holds.
+_PROFILING_TESTS = 32
+_PROFILING_SUITE = "".join(
+    f"def helper_{i}():\n    return sum(range(100))\ndef test_{i}():\n    assert helper_{i}()\n"
+    for i in range(_PROFILING_TESTS)
+)
+
+
+def _profiled_helpers(prof):
+    """The `helper_N` functions recorded in one .prof file (a marshalled dict
+    keyed by (file, line, function))."""
+    stats = marshal.loads(prof.read_bytes())
+    return {func for _file, _line, func in stats if func.startswith("helper_")}
+
+
+def gate_pytest_profiling_pool(g, args, binary):
+    print("== pytest-profiling (one profile dir per worker) ==")
+    # Every worker wrote and read back the same prof/combined.prof: a torn read
+    # raised in the plugin's summary and turned a green run red.
+    gp = _plugin_gate(binary, args, "-profiling", ["pytest-profiling"])
+    gp.write("pp/test_pp.py", _PROFILING_SUITE)
+    everything = {f"helper_{i}" for i in range(_PROFILING_TESTS)}
+    cwd = gp.tmp / "pp"
+    bad = []
+    for _ in range(5):
+        r = gp.run("-n", "4", "--profile", cwd=str(cwd))
+        if r.returncode != 0 or f"{_PROFILING_TESTS} passed" not in r.stdout:
+            bad.append(f"rc={r.returncode} " + r.stdout[-300:] + r.stderr[-300:])
+    check("profiling: -n 4 --profile is green 5 times of 5", not bad, "\n".join(bad))
+    check(
+        "profiling: no shared combined.prof at -n 4", not (cwd / "prof" / "combined.prof").exists()
+    )
+
+    # A fresh directory: the runs above leave other schedules' files behind.
+    r = gp.run("-n", "4", "--profile", "--pstats-dir", "out", cwd=str(cwd))
+    found = [_profiled_helpers(p) for p in sorted((cwd / "out").glob("gw*/combined.prof"))]
+    check(
+        "profiling: the per-worker combined.prof files cover every test",
+        r.returncode == 0 and len(found) > 1 and set().union(*found) == everything,
+        f"rc={r.returncode} files={len(found)} " + r.stdout[-300:],
+    )
+    check(
+        "profiling: per-worker tables name their own file",
+        r.stdout.count("Profiling (from ") == len(found) > 0,
+        r.stdout[-600:],
+    )
+
+    r = gp.run("-n", "0", "--profile", "--pstats-dir", "single", cwd=str(cwd))
+    single = cwd / "single" / "combined.prof"
+    check(
+        "profiling: -n 0 keeps one whole-suite combined.prof",
+        r.returncode == 0 and single.exists() and _profiled_helpers(single) == everything,
+        f"rc={r.returncode} " + r.stdout[-300:],
+    )
 
 
 def gate_pytest_icdiff(g, args, binary):

@@ -24,6 +24,7 @@ from rstest_worker._internal.plugincompat import (
     _patch_pytest_benchmark,
     _seed_pytest_mypy,
     _seed_pytest_retry,
+    _split_profiling_dir,
     _warn_pytest_pins,
     forward_terminal_summaries,
 )
@@ -380,6 +381,7 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
         # only ITS failures and the last writer would win. The orchestrator
         # writes merged truth. (sessionstart, not configure: cache exists by now.)
         config = session.config
+        _split_profiling_dir(config)
         if workerenv.get().worker_id is not None and getattr(config, "cache", None):
             real_set = config.cache.set
 

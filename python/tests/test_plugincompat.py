@@ -738,3 +738,36 @@ def test_forward_terminal_summaries_noop_when_stdout_is_real(monkeypatch):
     before = [i.function for i in config.hook.pytest_terminal_summary.get_hookimpls()]
     plugincompat.forward_terminal_summaries(config, lambda s: None)
     assert [i.function for i in config.hook.pytest_terminal_summary.get_hookimpls()] == before
+
+
+# --- pytest-profiling: one directory per worker ---
+
+
+def _profiling_dir(monkeypatch, workerinput):
+    import os
+    import sys
+    from types import ModuleType, SimpleNamespace
+
+    class Profiling:
+        dir = "prof"
+
+    mod = ModuleType("pytest_profiling")
+    setattr(mod, "Profiling", Profiling)  # noqa: B010
+    monkeypatch.setitem(sys.modules, "pytest_profiling", mod)
+    plugin = Profiling()
+    config = SimpleNamespace(
+        pluginmanager=SimpleNamespace(get_plugins=lambda: {object(), plugin}),
+    )
+    if workerinput is not None:
+        config.workerinput = workerinput
+    plugincompat._split_profiling_dir(config)
+    return plugin.dir.replace(os.sep, "/")
+
+
+def test_profiling_dir_is_per_worker_in_a_pool(monkeypatch):
+    assert _profiling_dir(monkeypatch, {"workerid": "gw1", "workercount": 2}) == "prof/gw1"
+
+
+def test_profiling_dir_unchanged_with_one_process(monkeypatch):
+    assert _profiling_dir(monkeypatch, {"workerid": "gw0", "workercount": 1}) == "prof"
+    assert _profiling_dir(monkeypatch, None) == "prof"
