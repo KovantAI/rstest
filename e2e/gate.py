@@ -101,18 +101,11 @@ from gates.monorepo import (
 )
 from gates.personas import gate_personas
 from gates.plugins import (
-    gate_azurepipelines_pool,
     gate_crash_handling,
-    gate_dead_master_path_warning,
-    gate_django_db_clone,
     gate_doctest_modules,
     gate_interpreter_probe_cache_heals_after_deps,
-    gate_looponfail_with_xdist,
     gate_multiprocessing_spawn_children,
-    gate_one_arg_pytest_testnodedown,
-    gate_pdb_with_addopts_n_and_xdist,
     gate_plugin_check,
-    gate_pytest_allure,
     gate_pytest_base_url,
     gate_pytest_bdd,
     gate_pytest_benchmark_pool,
@@ -120,47 +113,62 @@ from gates.plugins import (
     gate_pytest_codspeed_coexists,
     gate_pytest_custom_exit_code,
     gate_pytest_deadfixtures,
-    gate_pytest_dependency,
     gate_pytest_dotenv,
-    gate_pytest_durations,
     gate_pytest_env,
     gate_pytest_factoryboy,
     gate_pytest_forked,
-    gate_pytest_gh_annotate,
-    gate_pytest_homeassistant,
-    gate_pytest_html_real_plugin,
     gate_pytest_httpserver,
     gate_pytest_httpx,
+    gate_pytest_memray_limit_memory,
+    gate_pytest_mypy,
+    gate_pytest_pin_warning,
+    gate_pytest_profiling_pool,
+    gate_pytest_repeat,
+    gate_pytest_snapshot,
+    gate_pytest_socket,
+    gate_pytest_subtests,
+    gate_pytest_timeouts,
+    gate_pytest_unordered,
+)
+from gates.plugins_ordering import (
+    gate_pytest_dependency,
+    gate_pytest_order,
+    gate_pytest_ordering,
+    gate_pytest_random_order,
+    gate_pytest_randomly_real_plugin,
+    gate_pytest_split,
+    gate_pytest_testmon,
+)
+from gates.plugins_reporters import (
+    gate_azurepipelines_pool,
+    gate_pytest_allure,
+    gate_pytest_durations,
+    gate_pytest_gh_annotate,
+    gate_pytest_html_real_plugin,
     gate_pytest_icdiff,
     gate_pytest_instafail,
     gate_pytest_json_ctrf_pool,
     gate_pytest_json_report_pool,
-    gate_pytest_memray_limit_memory,
     gate_pytest_metadata,
-    gate_pytest_mypy,
-    gate_pytest_order,
-    gate_pytest_ordering,
-    gate_pytest_pin_warning,
+    gate_pytest_pytestrail_pool,
+    gate_pytest_reportportal_pool,
+    gate_report_aggregators_pool,
+)
+from gates.plugins_services import (
+    gate_django_db_clone,
+    gate_pytest_homeassistant,
     gate_pytest_playwright,
     gate_pytest_postgresql,
-    gate_pytest_profiling_pool,
-    gate_pytest_pytestrail_pool,
-    gate_pytest_random_order,
-    gate_pytest_randomly_real_plugin,
-    gate_pytest_repeat,
-    gate_pytest_reportportal_pool,
-    gate_pytest_rerunfailures_xdist_no_sock_port_,
-    gate_pytest_retry_xdist_server_port_self_prov,
-    gate_pytest_snapshot,
-    gate_pytest_socket,
-    gate_pytest_split,
-    gate_pytest_subtests,
-    gate_pytest_testmon,
-    gate_pytest_timeouts,
-    gate_pytest_unordered,
-    gate_report_aggregators_pool,
     gate_shared_fixtures_docker,
     gate_shared_fixtures_testcontainers,
+)
+from gates.plugins_xdist import (
+    gate_dead_master_path_warning,
+    gate_looponfail_with_xdist,
+    gate_one_arg_pytest_testnodedown,
+    gate_pdb_with_addopts_n_and_xdist,
+    gate_pytest_rerunfailures_xdist_no_sock_port_,
+    gate_pytest_retry_xdist_server_port_self_prov,
     gate_silent_master_warning,
     gate_testnodedown_for_crashed_workers,
     gate_xdist_master_side_hooks,
@@ -203,9 +211,10 @@ from gates.serve_watch import (
 # here (an unmapped module fails every run). Every section writes the fixtures
 # it reads, so any shard runs standalone.
 # Balanced by the section times CI prints (main, 2026-12-23, seconds,
-# ubuntu / windows / py3.10): plugins alone is 252 / 464 / 524, everything else
-# in `a` is 221 / 507 / 275, personas 193 / 215 / 219. plugins outweighs any
-# other group, so it gets `b` to itself; python-compat pairs `a,personas`.
+# ubuntu / windows / py3.10): the plugins modules together are 252 / 464 / 524,
+# everything else in `a` is 221 / 507 / 275, personas 193 / 215 / 219. plugins
+# outweighs any other group, so it gets `b` to itself; python-compat pairs
+# `a,personas`.
 SHARD_OF_MODULE = {
     "gates.misc": "a",
     "gates.reporting": "a",
@@ -218,6 +227,10 @@ SHARD_OF_MODULE = {
     "gates.coverage": "a",
     "gates.incremental": "a",
     "gates.plugins": "b",
+    "gates.plugins_ordering": "b",
+    "gates.plugins_reporters": "b",
+    "gates.plugins_services": "b",
+    "gates.plugins_xdist": "b",
     "gates.personas": "personas",
 }
 

@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 import pytest
-from gates.plugins import _wait_for_port
+from gates.plugins_reporters import _wait_for_port
 
 
 def _child(tmp_path, code):
