@@ -28,7 +28,7 @@ xdist `--dist` mode, and, per suite venv, the Python, pytest, pytest-xdist and
 rstest worker versions (`suite_runtimes`). Per point it stores the median and
 min-max of the timed walls and the parity counts. Recorded load at the start:
 2.19 (suite table), 2.35 (aiohttp worksteal), 1.71 (aiohttp cold), 1.02
-(sympy and scikit-learn sweep), 2.17 (scikit-learn BLAS grid), 12.12
+(sympy and scikit-learn sweep), 2.17 (scikit-learn BLAS grid), 5.82
 (langgraph), 1.67 (scikit-learn memory), 2.89 (cpu-bench). rstest commit:
 `4730283` (the 0.14.0 release commit) for every file except langgraph
 (`50706764`, 0.17.0), plus the worker
@@ -219,8 +219,8 @@ python3 corpus/bench.py --only langgraph --sweep '' --repeat 5
 
 | | tests | wall | outcome parity |
 |---|---|---|---|
-| pytest, 5 serial invocations | 838 | 192.9s (188.0-198.4) | (baseline) |
-| rstest at the root, `-n auto` | 838 | **20.5s** (18.4-25.4), about 9x | 100% |
+| pytest, 5 serial invocations | 838 | 189.2s (181.2-194.3) | (baseline) |
+| rstest at the root, `-n auto` | 838 | **19.8s** (17.7-25.7), 9.6x | 100% |
 
 Median of 5 timed runs after one warm-up, min-max in parentheses, rstest warm
 (the [methodology](#methodology) below). The pytest wall is the sum of the
@@ -228,11 +228,10 @@ five invocations, what a developer waits through running them one after
 another. The packages' venv runs CPython 3.12.12. Raw result:
 [`2026-12-28-langgraph.json`](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results).
 
-The machine was busier than for the other tables (start load 12.12), so the
-rstest wall varies more. Five more rstest runs right after gave a median of
-23.4s (18.5-30.5); over all ten the median is 20.8s, 9.3x. The `libs/cli`
-tests call the `docker` CLI, so a Docker daemon that is installed but not
-responding slows both runners down.
+The machine was busier than for the other tables (start load 5.82), and one of
+the five rstest runs was a slow outlier (25.7s; the other four took
+17.7-19.8s). The `libs/cli` tests call the `docker` CLI, so a Docker daemon
+that is installed but not responding slows both runners down.
 
 `libs/sdk-py` contributes no tests to either side: its 10 test modules fail
 to import in the prepared venv (`starlette` is not installed by its test

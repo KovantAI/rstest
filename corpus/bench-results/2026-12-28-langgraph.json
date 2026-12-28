@@ -3,7 +3,7 @@
   "date": "2026-12-28",
   "platform": "macOS-26.6.1-arm64-arm-64bit-Mach-O",
   "logical_cpus": 14,
-  "load_1m_at_start": 12.12,
+  "load_1m_at_start": 5.82,
   "rstest": "rstest 0.17.0",
   "rstest_commit": "50706764",
   "suite_commits": {
@@ -51,7 +51,7 @@
     "python": "3.12.12",
     "python_implementation": "CPython",
     "pytest": "9.2.0",
-    "pytest_xdist": "3.8.0",
+    "pytest_xdist": null,
     "rstest_worker": "0.17.0"
    }
   }
@@ -59,24 +59,24 @@
  "spectrum": [
   {
    "suite": "langgraph",
-   "pytest_wall": 192.9,
-   "pytest_band": "192.9 (188.0-198.4)",
+   "pytest_wall": 189.2,
+   "pytest_band": "189.2 (181.2-194.3)",
    "pytest_walls": [
-    188.77,
-    193.8,
-    188.02,
-    198.41,
-    192.92
+    181.16,
+    189.25,
+    192.11,
+    188.95,
+    194.31
    ],
-   "rstest_wall": 20.5,
-   "rstest_band": "20.5 (18.4-25.4)",
-   "speedup": 9.4,
+   "rstest_wall": 19.8,
+   "rstest_band": "19.8 (17.7-25.7)",
+   "speedup": 9.56,
    "walls": [
-    20.53,
-    21.03,
-    20.1,
-    18.37,
-    25.38
+    19.81,
+    17.71,
+    25.66,
+    19.79,
+    19.61
    ],
    "outliers": 1,
    "unsettled": true,

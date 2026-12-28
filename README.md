@@ -127,13 +127,13 @@ can't run from the root at all):
 <!-- SOURCE OF TRUTH: docs/reference/benchmarks.md, keep numbers in sync -->
 | | wall | parity |
 |---|---|---|
-| pytest: 5 serial invocations | 192.9s | baseline |
-| rstest at the root | **20.5s** (about 9×) | 100% |
+| pytest: 5 serial invocations | 189.2s | baseline |
+| rstest at the root | **19.8s** (9.6×) | 100% |
 
-Same method as above (median of 5, rstest `-n auto`), measured on rstest 0.17.0. One of the five
-packages, `libs/sdk-py`, collects no tests under either runner in the
-benchmark venv (a missing test dependency), so the 838 tests come from the
-other four.
+Same method as above (median of 5, rstest `-n auto`), measured on rstest
+0.17.0. One of the five packages, `libs/sdk-py`, collects no tests under
+either runner in the benchmark venv (a missing test dependency), so the 838
+tests come from the other four.
 
 Full methodology:
 [benchmarks](https://python-rstest.readthedocs.io/en/stable/reference/benchmarks/).
