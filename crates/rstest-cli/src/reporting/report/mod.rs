@@ -381,6 +381,28 @@ impl Run {
         by_worker
     }
 
+    /// Seconds of work the suite holds, however many workers shared it: every
+    /// call plus every fixture's setup and teardown. A session fixture counts
+    /// once, since each worker repeats it. Unlike the wall it does not depend
+    /// on the worker count, and unlike [`Run::busy_by_worker`] it sees the
+    /// setup of a test that failed or skipped there.
+    pub fn work_seconds(&self) -> f64 {
+        let calls: f64 = self.tests.values().filter_map(|e| e.duration).sum();
+        let fixtures: f64 = self
+            .fixture_times
+            .iter()
+            .map(|((_, scope), t)| {
+                let secs = t.setup + t.teardown;
+                if scope == "session" {
+                    secs / t.count.max(1) as f64
+                } else {
+                    secs
+                }
+            })
+            .sum();
+        calls + fixtures
+    }
+
     /// nodeid -> call duration as measured this run (the `--durations-regress`
     /// comparison). A test an interrupt stopped mid-run has no real duration
     /// and is left out.

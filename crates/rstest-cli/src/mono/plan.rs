@@ -43,7 +43,7 @@ pub fn project_fixed_n(project: &Path) -> Option<usize> {
 }
 
 /// Per-project worker shares for concurrent groups: weighted by each
-/// project's duration-cache total, minimum 1, summing to at most `budget`.
+/// project's cost ([`project_cost`]), minimum 1, summing to at most `budget`.
 /// Unknown projects get the average known weight (first runs split evenly).
 pub fn plan_shares(costs: &[Option<f64>], budget: usize) -> Vec<usize> {
     let n = costs.len();
@@ -81,15 +81,16 @@ pub fn plan_shares(costs: &[Option<f64>], budget: usize) -> Vec<usize> {
 }
 
 /// A project's last-run cost for worker-share weighting. Prefers the recorded
-/// whole-suite wall (fixture setup/teardown included), falling back to the sum
+/// whole-suite work (fixture setup/teardown included), falling back to the sum
 /// of call durations for caches written before wall tracking existed. Weighting
 /// by call time alone starves a fixture-bound project (near-zero call time, tens
-/// of seconds of fixtures) to a single worker on the warm run. `cache_dir` is
-/// the project's cache dir as its child run sees it (see
+/// of seconds of fixtures) to a single worker on the warm run. Weighting by the
+/// wall swings: a big share makes the wall short, which makes the next share
+/// small. `cache_dir` is the project's cache dir as its child run sees it (see
 /// [`crate::cache::mono_override`]).
 pub fn project_cost(cache_dir: &Path) -> Option<f64> {
-    if let Some(wall) = crate::scheduling::walls::load_wall_in(cache_dir) {
-        return Some(wall);
+    if let Some(work) = crate::scheduling::walls::load_work_in(cache_dir) {
+        return Some(work);
     }
     crate::scheduling::durations::sum_secs_in(cache_dir)
 }
@@ -158,6 +159,33 @@ mod cost_tests {
         .unwrap();
         assert_eq!(project_cost(&dir.join(".rstest_cache")), Some(35.3));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn shares_do_not_follow_the_split_the_last_run_got() {
+        // langgraph's checkpoint, sqlite and cli projects: the same work, with
+        // walls measured at two different splits. Weighted by wall, a big
+        // share made checkpoint look cheap and cost it a worker next run.
+        let next = |tag: &str, walls: [f64; 3]| {
+            let costs: Vec<Option<f64>> = walls
+                .iter()
+                .zip([127.0, 42.0, 24.0])
+                .enumerate()
+                .map(|(i, (secs, work))| {
+                    let dir = scratch(&format!("swing_{tag}_{i}"));
+                    let cache = dir.join(".rstest_cache");
+                    let doc = format!(r#"{{"schema":1,"secs":{secs},"epoch":0,"work":{work}}}"#);
+                    std::fs::write(cache.join("wall.json"), doc).unwrap();
+                    let cost = project_cost(&cache);
+                    std::fs::remove_dir_all(&dir).ok();
+                    cost
+                })
+                .collect();
+            super::plan_shares(&costs, 14)
+        };
+        let after_small_share = next("small", [49.3, 17.5, 12.7]);
+        let after_big_share = next("big", [24.5, 21.7, 12.5]);
+        assert_eq!(after_small_share, after_big_share);
     }
 
     #[test]

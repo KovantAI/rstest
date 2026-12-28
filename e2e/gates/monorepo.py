@@ -44,6 +44,23 @@ def gate_monorepo(g, args, binary):
         r.stdout[-400:],
     )
     check("mono: merged exit", r.returncode == 1)
+    # The planner's weight is work, not wall: setups that ran side by side on
+    # 4 workers still add up.
+    g.write(
+        "mono-work/libs/a/test_a.py",
+        "import time\nimport pytest\n\n\n@pytest.fixture\ndef slow():\n    time.sleep(1)\n\n\n"
+        '@pytest.mark.parametrize("i", range(4))\ndef test_a(slow, i): pass\n',
+    )
+    g.write("mono-work/libs/a/pytest.ini", "[pytest]\n")
+    g.write("mono-work/libs/b/pytest.ini", "[pytest]\n")
+    g.write("mono-work/libs/b/test_b.py", "def test_b(): pass\n")
+    r = g.run("-n", "8", cwd=g.tmp / "mono-work")
+    wall = json.loads((g.tmp / "mono-work/libs/a/.rstest_cache/wall.json").read_text())
+    check(
+        "mono: wall.json records fixture work across workers",
+        r.returncode == 0 and 4.0 <= wall.get("work", 0) < 8.0 and wall["secs"] < wall["work"],
+        f"{wall} " + r.stdout[-300:],
+    )
     rep = g.tmp / "mono-report.json"
     g.run("-n", "2", "--report-json", str(rep), cwd=mono)
     doc = json.loads(rep.read_text(encoding="utf-8"))

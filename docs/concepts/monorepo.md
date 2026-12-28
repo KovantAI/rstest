@@ -73,9 +73,10 @@ project, so a project with its own `pyproject.toml` uses only its own
 
 Projects run **concurrently** under one worker budget: your `-n` (or `auto`)
 is split across projects weighted by each project's last-known cost, minimum
-one worker each. The cost is the suite's last wall-clock time from the
-project's `wall.json` (fixture setup and teardown included), falling back to
-the sum of its per-test times in `durations.json` (see
+one worker each. The cost is the suite's last measured work from the
+project's `wall.json`: test calls plus fixture setup and teardown, summed over
+its workers, so it does not depend on the share the project got. It falls back
+to the sum of the per-test times in `durations.json` (see
 [Caching](caching.md)). A repo where one package dominates
 finishes in roughly that package's own wall time: the small ones ride along
 on spare workers.

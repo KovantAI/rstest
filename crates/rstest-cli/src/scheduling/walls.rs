@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::cache;
 
-/// Per-project wall-clock cache: `.rstest_cache/wall.json`. Unlike
-/// `durations.json` (call phase only), this captures the whole suite's elapsed
-/// time (fixture setup/teardown included), so the monorepo planner can weight a
+/// Per-project cost cache: `.rstest_cache/wall.json`. Unlike `durations.json`
+/// (call phase only), this captures the whole suite's elapsed time and work
+/// (fixture setup/teardown included), so the monorepo planner can weight a
 /// fixture-bound project by its real cost rather than its near-zero call time.
 /// See `mono::project_cost`.
 pub(crate) const WALL_FILE: &str = "wall.json";
@@ -19,8 +19,8 @@ pub(crate) const WALL_FILE: &str = "wall.json";
 /// Recorded wall time plus the epoch it was stamped at, for TTL aging. A whole
 /// suite aggregate has no per-file source to fingerprint the way durations do,
 /// so it ages out on time instead (issue #18).
-/// Stored as `{"schema": 1, "secs": .., "epoch": ..}`; an unversioned file
-/// from an older rstest reads as unrecorded.
+/// Stored as `{"schema": 1, "secs": .., "epoch": .., "work": ..}`; an
+/// unversioned file from an older rstest reads as unrecorded.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 struct Wall {
     schema: u32,
@@ -28,6 +28,12 @@ struct Wall {
     /// Unix epoch when recorded. A 0 epoch (clock-before-1970) is never aged
     /// out.
     epoch: u64,
+    /// `wall.json` only: the suite's work ([`Run::work_seconds`]). Absent in a
+    /// file written before it was tracked.
+    ///
+    /// [`Run::work_seconds`]: crate::reporting::report::Run::work_seconds
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    work: Option<f64>,
 }
 
 const SCHEMA: u32 = 1;
@@ -39,9 +45,9 @@ impl cache::Versioned for Wall {
     }
 }
 
-/// Record this run's total wall time for the project.
-pub(crate) fn save_wall(secs: f64) {
-    save_stamped(WALL_FILE, secs);
+/// Record this run's total wall time and work for the project.
+pub(crate) fn save_wall(secs: f64, work: f64) {
+    save_stamped(WALL_FILE, secs, Some(work));
 }
 
 /// Seconds one full-collection worker spends collecting the whole suite: what
@@ -53,12 +59,12 @@ pub(crate) const COLLECT_FILE: &str = "collect.json";
 
 /// Record this run's per-worker whole-suite collection seconds.
 pub(crate) fn save_collect(secs: f64) {
-    save_stamped(COLLECT_FILE, secs);
+    save_stamped(COLLECT_FILE, secs, None);
 }
 
 /// The last recorded per-worker collection seconds, if still within the TTL.
 pub(crate) fn load_collect() -> Option<f64> {
-    load_stamped_in(&cache::dir(), COLLECT_FILE)
+    load_stamped_in(&cache::dir(), COLLECT_FILE).map(|w| w.secs)
 }
 
 /// The last parallel run's wall time per collection mode, so the automatic
@@ -145,11 +151,12 @@ pub(crate) fn load_mode_walls() -> ModeWalls {
     }
     walls
 }
-fn save_stamped(name: &str, secs: f64) {
+fn save_stamped(name: &str, secs: f64, work: Option<f64>) {
     let w = Wall {
         schema: SCHEMA,
         secs,
         epoch: crate::time::now_epoch_secs(),
+        work,
     };
     let _ = cache::store_versioned(&cache::file(name), &w);
 }
@@ -176,15 +183,16 @@ fn wall_expired(epoch: u64, now: u64, max_age: u64) -> bool {
     max_age != 0 && epoch != 0 && now.saturating_sub(epoch) > max_age
 }
 
-/// Last run's wall seconds from a project's cache dir, if recorded and still
-/// within the TTL.
-pub(crate) fn load_wall_in(cache_dir: &Path) -> Option<f64> {
-    load_stamped_in(cache_dir, WALL_FILE)
+/// Last run's work seconds from a project's cache dir, if recorded and still
+/// within the TTL. Never under the wall: startup and collection are in no
+/// test's or fixture's time, and a file without `work` has only the wall.
+pub(crate) fn load_work_in(cache_dir: &Path) -> Option<f64> {
+    load_stamped_in(cache_dir, WALL_FILE).map(|w| w.work.map_or(w.secs, |work| work.max(w.secs)))
 }
 
-fn load_stamped_in(cache_dir: &Path, name: &str) -> Option<f64> {
+fn load_stamped_in(cache_dir: &Path, name: &str) -> Option<Wall> {
     let w = cache::load_versioned::<Wall>(&cache_dir.join(name))?;
-    (!wall_expired(w.epoch, crate::time::now_epoch_secs(), wall_ttl_secs())).then_some(w.secs)
+    (!wall_expired(w.epoch, crate::time::now_epoch_secs(), wall_ttl_secs())).then_some(w)
 }
 
 #[cfg(test)]
