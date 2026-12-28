@@ -11,10 +11,13 @@
 [![Docs](https://readthedocs.org/projects/python-rstest/badge/?version=stable)](https://python-rstest.readthedocs.io/en/stable/)
 [![GitHub stars](https://img.shields.io/github/stars/KovantAI/rstest)](https://github.com/KovantAI/rstest/stargazers)
 
-**Runs most pytest suites unchanged, in parallel.** Same fixtures, same
-plugins, parallel by default, with built-in suite diagnostics (`--doctor`)
-that tell you *where your test time actually goes*. How much faster depends
-on your suite's shape ([self-check below](#will-rstest-speed-up-your-suite)).
+**Runs most pytest suites unchanged, in parallel, and handles the work around
+them:** flaky tests, monorepos, and finding out why a suite is slow.
+Same fixtures, same plugins, parallel by default.
+
+On CPU-bound suites, expect about the same speed as pytest-xdist. rstest pulls
+ahead when xdist's controller is the bottleneck, as on pandas' 193,843 tests
+([self-check below](#will-rstest-speed-up-your-suite)).
 
 > **Note:** This is the Python test runner on PyPI (`pip install rstest`). It is
 > not related to the Rust fixture crate [`rstest`](https://crates.io/crates/rstest)
@@ -24,7 +27,7 @@ on your suite's shape ([self-check below](#will-rstest-speed-up-your-suite)).
   <img src="https://raw.githubusercontent.com/KovantAI/rstest/main/docs/assets/rstest-demo.gif" alt="Terminal recording: the aiohttp suite under pytest (193s), then rstest --doctor (67s, 14 parallel workers) pinpointing the wait-bound file that gates the suite" width="820">
 </p>
 
-<p align="center"><sub>aiohttp's suite: <b>pytest 193s → rstest 67s</b> on a warm cache, then <code>--doctor</code> shows <i>where the time goes</i>. Recorded at <code>-n auto</code> (14 workers); the suite gains nothing past 8, so the <a href="#benchmarks">tables below</a> use <code>-n 8</code>.</sub></p>
+<p align="center"><sub>aiohttp's suite: <b>pytest 193s → rstest 67s</b> on a warm cache, then <code>--doctor</code> shows <i>where the time goes</i>. xdist gets close on this suite with <code>--dist worksteal</code>. Recorded at <code>-n auto</code> (14 workers); the suite gains nothing past 8, so the <a href="#benchmarks">tables below</a> use <code>-n 8</code>.</sub></p>
 
 📚 **[Full documentation → python-rstest.readthedocs.io](https://python-rstest.readthedocs.io/en/stable/)**
 
@@ -74,9 +77,9 @@ The wins come from suite *shape*, not magic. Quick self-check:
 <!-- --8<-- [start:speed-table] -->
 | Your suite | What to expect |
 |---|---|
-| Wait-bound (IO, sleeps, network, timeouts) | **Biggest win**: xdist's default `--dist load` hands out consecutive batches in collection order with no timing data, so a file of slow tests clusters on a few workers and starts late; rstest's duration cache starts the slowest tests first, spread across workers. |
+| Very many tests (100k+; measured at 194k) | **Win over xdist**: xdist's single Python controller becomes the bottleneck; rstest's orchestrator is Rust (pandas `-n 8`: 34s vs 114s). |
+| Wait-bound (IO, sleeps, network, timeouts) | **Big win over serial pytest and xdist's default `--dist load`**, which hands out consecutive batches in collection order with no timing data, so a file of slow tests clusters on a few workers and starts late; rstest's duration cache starts the slowest tests first, spread across workers. **Close to parity with xdist's `--dist worksteal`**. |
 | CPU-bound, already splits well under xdist | **No win, xdist can be slightly ahead**: gain up to the [performance-core](https://python-rstest.readthedocs.io/en/stable/concepts/glossary/#performance-cores) count, same as xdist (sympy `-n 8`: rstest 15.4s vs xdist 14.6s). |
-| Very many tests (100k+) | **Win over xdist**: xdist's single Python controller becomes the bottleneck; rstest's orchestrator is Rust (pandas `-n 8`: 34s vs 114s). |
 | Gated by one long test | **No win beyond that test**: no worker count beats the [long pole](https://python-rstest.readthedocs.io/en/stable/concepts/glossary/#long-pole). `--doctor` names it. |
 | Small (< ~10s serial) | **Little wall-time change**: value is `--watch`, `--changed`, `--doctor`, not raw speed. |
 | Many tiny per-service suites | Speedup is per-suite; the aggregate CI win depends on your largest suites. |
@@ -144,6 +147,8 @@ Full methodology:
 | Duration-aware scheduling | plugin (pytest-split, across CI jobs) | ❌ | ✅ |
 | Crashed workers replaced mid-run | ❌ | ✅ | ✅ |
 | Crash pinned to the exact test | ❌ | inferred from queue | ✅ explicit per-test signal |
+| Flaky tests | plugin (pytest-rerunfailures: retries) | same plugin | ✅ retries, history, automatic quarantine |
+| Monorepo: many pytest configs, one command | ❌ | ❌ | ✅ |
 | Suite diagnostics | ❌ | ❌ | ✅ `--doctor` |
 | Watch mode | plugin (pytest-watch) | `--looponfail` (deprecated) | ✅ built-in |
 
@@ -154,24 +159,36 @@ Full methodology:
   does. Most pytest flags (`-k`, `-m`, `-x`, `--lf`, plugin flags) forward
   unchanged; a few, such as `--timeout`, `--reruns` and `--html`, are
   rstest's own with the same basic syntax as the plugins they replace.
-- **xdist semantics in parallel.** Session fixtures run
+  In parallel, session fixtures run
   [once per worker](https://python-rstest.readthedocs.io/en/stable/guides/parallel-safety/#session-scoped-fixtures-duplicate),
   as under pytest-xdist, plus a
-  [short list of differences](https://python-rstest.readthedocs.io/en/stable/guides/migrate-from-pytest/#what-changes).
-- **Parallel by design.** Work distribution across worker processes,
-  duration-aware scheduling that starts your slowest tests first (per test,
-  or per file when a large suite gets
-  [lazy collection](https://python-rstest.readthedocs.io/en/stable/concepts/lazy-collection/)), and safety rails for
-  tests that can't parallelize
-  (`@pytest.mark.serial`, `--dist loadfile`).
-- **Crash-safe.** A segfaulting test costs you one FAILED line: the worker
-  is replaced, its remaining tests redistribute, and the run completes.
+  [short list of differences](https://python-rstest.readthedocs.io/en/stable/guides/migrate-from-pytest/#what-changes);
+  `@pytest.mark.serial` and `--dist loadfile` cover tests that can't
+  parallelize.
+- **Flaky tests, contained.** `--reruns` retries failures, and the run history
+  remembers which tests keep flipping between pass and fail. Those are
+  [quarantined automatically](https://python-rstest.readthedocs.io/en/stable/guides/flaky-tests/#let-the-history-decide-auto-quarantine):
+  still run and reported, but not failing the run. A test that breaks and
+  stays broken drops out and fails the run again. On CI, persist
+  `.rstest_cache` so the history survives.
+- **Monorepos in one command.** Run `rstest` from a root that has no pytest
+  config of its own: every package runs under its own config, concurrently,
+  sharing one worker budget, with one merged exit code and `--report-json`
+  ([Monorepos](https://python-rstest.readthedocs.io/en/stable/guides/monorepo/)).
 - **`rstest --doctor`.** Tells you *why* the suite is slow: tests that wait
   instead of compute, the [long-pole](https://python-rstest.readthedocs.io/en/stable/concepts/glossary/#long-pole) tests that cap any parallelism, fixture
   hotspots, slowest files.
+- **Scales to very large suites.** pytest-xdist sends every result through one
+  Python controller, which becomes the bottleneck on a suite like pandas
+  (193,843 tests). rstest's orchestrator is Rust and finishes that suite about
+  3x sooner at the same worker count ([Benchmarks](https://python-rstest.readthedocs.io/en/stable/reference/benchmarks/)).
+  Duration-aware scheduling starts your slowest tests first (per test, or per
+  file when a large suite gets [lazy collection](https://python-rstest.readthedocs.io/en/stable/concepts/lazy-collection/)).
 - **`rstest --watch`.** Reruns on save; changed test files rerun
   alone, source changes rerun only the tests the import graph says are
   affected.
+- **Crash-safe.** A segfaulting test costs you one FAILED line: the worker
+  is replaced, its remaining tests redistribute, and the run completes.
 
 **Compatibility contract.** At `-n 0` (single-worker mode) per-test outcomes
 match pytest exactly, and any difference is a bug (except for the

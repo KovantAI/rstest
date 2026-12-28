@@ -326,8 +326,15 @@ pytest-xdist and drop it from your dependency lists. See
   duration cache and splits slow files across workers (when auto picks lazy
   collection it dispatches whole files, slowest first, and only does so when
   no file would be the long pole). On wait-heavy
-  suites this more than halves the wall time vs xdist (see
-  [Benchmarks](../reference/benchmarks.md)).
+  suites this can more than halve the wall time vs xdist's default
+  `--dist load`. If you already run `--dist worksteal`, expect a small win at
+  most (see [Benchmarks](../reference/benchmarks.md#reading-the-numbers)).
+- **Flaky tests**: retries are built in, and the run history quarantines
+  tests that keep flipping between pass and fail, with no list to maintain
+  ([Flaky tests](flaky-tests.md)).
+- **Monorepos**: one command at the root runs every package under its own
+  pytest config, with one worker budget and one merged exit code
+  ([Monorepos](monorepo.md)).
 - **One merged output**: summary, `--lf` cache, junitxml, and coverage, with
   no per-worker stitching.
 - **Pretty parallel output**: `--output bar` gives a pytest-sugar-style per-test
