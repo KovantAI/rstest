@@ -48,8 +48,8 @@ strategy automatically. rstest picks `lazy` when all of these hold, and
   recorded). pandas at `-n 14`: its heaviest file runs 7.8s past its share,
   inside the roughly 10s each worker saves, and lazy takes 28s against 55s.
   The check holds whatever `--dist` says: lazy can split such a file (see
-  [When it doesn't](#when-it-doesnt)), but the split still loses to full
-  collection (aiohttp at `-n 8`: 81s against 67s).
+  [When it doesn't](#when-it-doesnt)), but auto doesn't count on the split.
+  Pass `--collect lazy` to try it (aiohttp at `-n 8`: 57s against 67s full).
 - **Outcome:** the last lazy run here wasn't more than 5% slower than the
   last full one. rstest records each parallel run's wall time per mode
   (`.rstest_cache/mode_wall.json`), and once both modes have run at this
@@ -115,10 +115,12 @@ collection of the file. A file counts when its cached time, plus about
 than a second over `total / workers`. Every other file keeps strict file
 affinity: its tests run on one worker, in file order. One 4s file among
 twelve small ones at `-n 4` runs in 2.4s this way, against 4.4s whole;
-aiohttp's 153s proxy-test file at `-n 8`, 81s against 158s. Its tests go
-out one at a time, so the rest stay available to take.
+aiohttp's 153s proxy-test file at `-n 8`, 57s against 158s. Its tests go
+out one at a time, so the rest stay available to take. Tests cached at 1s or
+more go first, longest first, each followed by a shorter one, so a long test
+late in the file can't start late and end the run alone.
 
-The split file's tests no longer all run in order on one worker, and its
+The split file's tests no longer run in file order or all on one worker, and its
 module and class fixtures are set up once more on each worker that takes
 part of it. Three ways to choose differently:
 

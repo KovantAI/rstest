@@ -3,6 +3,27 @@
 All notable changes to rstest. Pre-1.0: minor behavior changes may occur
 between 0.x releases and are listed here.
 
+## Unreleased
+
+### Behavior changes
+
+- **Lazy collection runs a file over the fair share longest test first.** A
+  file whose cached time is more than a second over an even per-worker share
+  was already split across workers, but in file order, so a long test late in
+  the file could start late and end the run alone. Its tests cached at 1s or
+  more now go first, each followed by a shorter one. aiohttp at `-n 8`: 57s,
+  from 81s (full collection: 67s). `--dist loadfile` keeps every file whole
+  and in order. See
+  [when lazy doesn't win](docs/concepts/lazy-collection.md#when-it-doesnt).
+
+### Fixes
+
+- **Idle lazy workers no longer sit on their last test.** Under
+  `--collect lazy` a worker holds its last test until no more work can reach
+  it, and another worker's own queue or collection counted as such work even
+  when nothing could be taken from it. The held test, however long, waited for
+  that worker to get through its queue.
+
 ## 0.17.0 (2026-12-28)
 
 ### Features

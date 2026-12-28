@@ -1,4 +1,4 @@
-use super::{file_batch, order_files, wants_files};
+use super::{file_batch, longest_first, order_files, wants_files};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
@@ -228,4 +228,30 @@ fn order_files_never_splits_a_file_long_only_by_its_test_count() {
     cache.insert("test_b.py::t".into(), 0.3);
     let (_, _, over) = order_files(files, &cache, cwd, cwd, 4);
     assert!(over.is_empty(), "{over:?}");
+}
+
+#[test]
+fn longest_first_pairs_each_long_test_with_a_short_one() {
+    let ids = |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+    let durations = HashMap::from([
+        ("t::a".to_string(), 0.1),
+        ("t::mid".to_string(), 10.0),
+        ("t::b".to_string(), 0.2),
+        ("t::long".to_string(), 55.0),
+        ("t::c".to_string(), 0.3),
+    ]);
+    // "t::new" has no cached time: it counts as short.
+    let got = longest_first(
+        ids(&["t::a", "t::mid", "t::b", "t::long", "t::c", "t::new"]),
+        &durations,
+    );
+    assert_eq!(
+        got,
+        ids(&["t::long", "t::a", "t::mid", "t::b", "t::c", "t::new"])
+    );
+    // More long tests than short ones, and none at all.
+    let got = longest_first(ids(&["t::mid", "t::a", "t::long"]), &durations);
+    assert_eq!(got, ids(&["t::long", "t::a", "t::mid"]));
+    let short = ids(&["t::c", "t::a", "t::b"]);
+    assert_eq!(longest_first(short.clone(), &durations), short);
 }

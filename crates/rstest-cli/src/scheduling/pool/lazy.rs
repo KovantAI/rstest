@@ -25,6 +25,7 @@ use crate::proto::{self, Event};
 use crate::reporting::sink::Sink;
 use crate::scheduling::inflight::InFlight;
 use crate::scheduling::orchestrator::{self, Dedup, PoolCtl};
+use crate::scheduling::ordering::SLOW_THRESHOLD_SECS;
 use crate::scheduling::pool::PoolOutcome;
 use crate::scheduling::pool_run::{spawn_session, start_session, Next, PoolRun};
 use crate::scheduling::reruns::Reruns;
@@ -93,7 +94,7 @@ fn order_files(
     let share = by_key.iter().map(|(_, c)| c).sum::<f64>() / workers.max(1) as f64;
     let over_share = by_key
         .into_iter()
-        .filter(|&(_, t)| t - share >= OVER_SHARE_MIN_EXCESS_SECS)
+        .filter(|&(_, t)| is_over_share(t, share))
         .map(|(key, _)| key)
         .collect();
     let cut = weights.values().sum::<f64>() / (POLE_SHARE * workers.max(1)) as f64;
@@ -113,6 +114,33 @@ fn order_files(
 /// whole file again (packaging's 52k-test file at `-n 8`: 17s whole, 33s
 /// split, 5.6s under full collection).
 pub(crate) const OVER_SHARE_MIN_EXCESS_SECS: f64 = 1.0;
+
+/// Whether a file of `secs` cached call time is over the fair share `share`.
+fn is_over_share(secs: f64, share: f64) -> bool {
+    secs - share >= OVER_SHARE_MIN_EXCESS_SECS
+}
+
+/// An over-share file's ids for dispatch: its long tests first, longest
+/// first, each followed by one of the others; what is left keeps its order.
+/// In file order a long test late in the file started late and ended the run
+/// alone (aiohttp: a 55s test in a 150s file, lazy 81s against full 67s). The
+/// test in between is the worker's lookahead (see [`SINGLE_IN_FLIGHT`]): a
+/// second long test there would wait out the first while other workers idle.
+fn longest_first(ids: Vec<String>, durations: &HashMap<String, f64>) -> Vec<String> {
+    let secs = |id: &String| durations.get(id).copied().unwrap_or(0.0);
+    let (mut long, rest): (Vec<String>, Vec<String>) = ids
+        .into_iter()
+        .partition(|id| secs(id) >= SLOW_THRESHOLD_SECS);
+    long.sort_by(|a, b| secs(b).total_cmp(&secs(a)));
+    let mut rest = rest.into_iter();
+    let mut out = Vec::with_capacity(long.len() + rest.len());
+    for id in long {
+        out.push(id);
+        out.extend(rest.next());
+    }
+    out.extend(rest);
+    out
+}
 
 /// When an idle worker may take collected ids from another worker's queue
 /// (only once no files are left to assign). Taking ids moves part of a file
@@ -165,7 +193,8 @@ fn wants_files(uncollected: usize, own_queue: usize, outstanding: usize, chunk: 
 pub fn run_lazy_pool(
     cfg: &crate::scheduling::pool::PoolConfig,
     files: Vec<PathBuf>,
-    // The run's duration cache (orders files, longest first).
+    // The run's duration cache (orders files, and an over-share file's tests,
+    // longest first).
     duration_cache: &HashMap<String, f64>,
     // `--durations N` asked for: record per-phase timings for the report.
     track_durations: bool,
@@ -210,6 +239,7 @@ struct LazyLoop<'a> {
     file_queue: VecDeque<String>,
     file_weights: HashMap<String, f64>,
     over_share: HashSet<String>,
+    durations: &'a HashMap<String, f64>,
     continue_on_collect_errors: bool,
     requeued: VecDeque<String>,
     serial: VecDeque<String>,
@@ -235,7 +265,7 @@ impl<'a> LazyLoop<'a> {
     fn start(
         cfg: &'a crate::scheduling::pool::PoolConfig<'a>,
         files: Vec<PathBuf>,
-        duration_cache: &HashMap<String, f64>,
+        duration_cache: &'a HashMap<String, f64>,
         track_durations: bool,
         steal: Steal,
         journal_dist: Option<&'a str>,
@@ -267,6 +297,7 @@ impl<'a> LazyLoop<'a> {
             file_queue: file_order.into(),
             file_weights,
             over_share,
+            durations: duration_cache,
             continue_on_collect_errors: cfg
                 .args
                 .iter()
@@ -499,12 +530,23 @@ impl<'a> LazyLoop<'a> {
         // Serial items run on the designate, post-parallel; the
         // rest queue for dispatch (owner-preferred).
         let ser_set: HashSet<&String> = ser.iter().collect();
-        let queued = ids.iter().filter(|i| !ser_set.contains(i));
+        let mut queued: Vec<String> = ids
+            .iter()
+            .filter(|i| !ser_set.contains(i))
+            .cloned()
+            .collect();
         s.extra.stealable += queued
-            .clone()
+            .iter()
             .filter(|i| stealable(self.steal, &self.over_share, i))
             .count();
-        s.extra.own_queue.extend(queued.cloned());
+        // One file, so one id answers for all of them.
+        if queued
+            .first()
+            .is_some_and(|i| single(self.steal, &self.over_share, i))
+        {
+            queued = longest_first(queued, self.durations);
+        }
+        s.extra.own_queue.extend(queued);
         self.serial.extend(ser);
         self.retry.marked.extend(flaky);
         // Every file collected: the run's test count is final, so the
@@ -704,6 +746,13 @@ impl<'a> LazyLoop<'a> {
             );
         }
 
+        let more_may_come = work_may_move(
+            &self.states,
+            &self.requeued,
+            &self.file_queue,
+            self.steal,
+            &self.file_weights,
+        );
         release_or_end(
             &mut self.states,
             &self.ctl,
@@ -711,6 +760,7 @@ impl<'a> LazyLoop<'a> {
             &mut self.serial_active,
             &self.requeued,
             &self.file_queue,
+            more_may_come,
         );
     }
 
@@ -949,6 +999,41 @@ fn dispatch_ids(
     }
 }
 
+/// Whether a worker with nothing queued may still be handed work: files or
+/// requeued ids left, ids another worker may give up, or a file being
+/// collected whose ids it could steal.
+fn work_may_move(
+    states: &[WorkerState],
+    requeued: &VecDeque<String>,
+    file_queue: &VecDeque<String>,
+    steal: Steal,
+    file_weights: &HashMap<String, f64>,
+) -> bool {
+    if !file_queue.is_empty() || !requeued.is_empty() {
+        return true;
+    }
+    let live = || states.iter().filter(|s| !s.dead);
+    if live().any(|s| s.extra.stealable > 0) {
+        return true;
+    }
+    let mut collecting = live().flat_map(|s| &s.extra.uncollected_files).peekable();
+    if collecting.peek().is_none() {
+        return false;
+    }
+    match steal {
+        Steal::All => true,
+        Steal::OverShare => {
+            let share = file_weights.values().sum::<f64>() / states.len() as f64;
+            collecting.any(|f| {
+                file_weights
+                    .get(f)
+                    .is_some_and(|&t| is_over_share(t, share))
+            })
+        }
+        Steal::None => false,
+    }
+}
+
 /// After each event: start the serial phase once only the designate is left,
 /// release workers whose queue is exhausted for now (NoMoreItems), and end
 /// every session once the parallel portion is resolved.
@@ -959,6 +1044,7 @@ fn release_or_end(
     serial_active: &mut bool,
     requeued: &VecDeque<String>,
     file_queue: &VecDeque<String>,
+    more_may_come: bool,
 ) {
     let ids_left = !requeued.is_empty() || states.iter().any(|s| !s.extra.own_queue.is_empty());
 
@@ -984,16 +1070,23 @@ fn release_or_end(
         s.finishing = false;
     }
 
-    // Release workers whose queue is exhausted FOR NOW. A collection in
-    // flight ANYWHERE blocks release: its ids may be stolen by a drained
-    // worker whose fixtures were torn down (premature NoMoreItems = re-setup).
+    // Release workers whose queue is exhausted FOR NOW: until then a worker
+    // holds its last item. Not while ids could still reach it
+    // (`work_may_move`): its fixtures would be torn down and set up again. A
+    // busy worker's own queue or collection that nobody may steal from does
+    // not hold the others back (aiohttp: they sat out 10-19s, one holding a
+    // 55s test, while the proxy file's owner had one more small file).
     let collecting = states
         .iter()
         .any(|s| !s.dead && !s.extra.uncollected_files.is_empty());
     let queue_empty = file_queue.is_empty() && !ids_left && !collecting;
-    if queue_empty || ctl.stopping {
+    if !more_may_come || ctl.stopping {
         for s in states.iter_mut().filter(|s| {
-            s.extra.ready && !s.dead && !s.finishing && s.extra.uncollected_files.is_empty()
+            s.extra.ready
+                && !s.dead
+                && !s.finishing
+                && s.extra.uncollected_files.is_empty()
+                && (s.extra.own_queue.is_empty() || ctl.stopping)
         }) {
             s.finishing = true;
             let _ = s.worker.send(&proto::Command::NoMoreItems);
