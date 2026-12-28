@@ -8,7 +8,7 @@ passes those cache flags, so at a root it would save nothing useful, upload
 nothing, starve the fail-ratio gate, or exit 1. Fail early with a pointer to
 the per-project matrix recipe instead.
 
-Mirrors rstest's own decision (crates/rstest-cli/src/run/mod.rs, the monorepo
+Mirrors rstest's own decision (crates/rstest-cli/src/run/preflight.rs, the monorepo
 branch; mono/discover.rs; config.rs `has_pytest_config`): the directory is a
 monorepo root when the args name no existing path, the directory has no pytest
 config of its own, and either `[tool.rstest] projects` matches at least one

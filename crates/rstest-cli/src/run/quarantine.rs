@@ -8,7 +8,7 @@ use anyhow::Result;
 use crate::cli::Cli;
 use crate::reporting::report;
 use crate::reporting::sink::Sink;
-use crate::scheduling::pool;
+use crate::scheduling::{pool, worker};
 
 /// Apply `--quarantine` BEFORE any output or exit-code consumer: classification,
 /// counts, junit, report-json, and the sessionfinish envelope must all see the
@@ -126,6 +126,20 @@ impl Quarantine {
     pub(super) fn auto(&self) -> &std::collections::HashSet<String> {
         &self.auto
     }
+}
+
+/// The set as the workers get it; `None` when it matches nothing.
+pub(super) fn worker_quarantine(q: &Quarantine) -> Option<worker::WorkerQuarantine> {
+    (!q.all.is_empty()).then(|| worker::WorkerQuarantine {
+        file: q.file.patterns().join("\n"),
+        auto: q
+            .auto
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("\n"),
+        max_pct: q.max_pct,
+    })
 }
 
 /// Build the run's [`Quarantine`], announcing the auto set on stderr (the run

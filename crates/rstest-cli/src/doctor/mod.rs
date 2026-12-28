@@ -653,12 +653,8 @@ struct FixtureEntry {
     /// the largest per-worker-session `(calls - 1) * mean_setup`, i.e. the
     /// redundant re-setups removed on the worker that benefits most.
     /// 0 unless `constant`.
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "crate::text::is_zero")]
     projected_saving_seconds: f64,
-}
-
-fn is_zero(v: &f64) -> bool {
-    *v == 0.0
 }
 
 #[derive(Serialize)]

@@ -1,4 +1,4 @@
-use super::{nodeid_file, truncate_on_boundary};
+use super::{is_zero, nodeid_file, plural, truncate_on_boundary};
 
 #[test]
 fn nodeid_file_strips_at_first_colons() {
@@ -45,4 +45,20 @@ fn multibyte_first_char_over_limit_yields_empty() {
     let mut s = "€xyz".to_string(); // '€' is 3 bytes
     truncate_on_boundary(&mut s, 2); // no boundary in (0,2] except 0
     assert_eq!(s, "");
+}
+
+#[test]
+fn plural_suffix_except_for_one() {
+    assert_eq!(plural(0u32), "s");
+    assert_eq!(plural(1u32), "");
+    assert_eq!(plural(2i64), "s");
+}
+
+#[test]
+fn is_zero_for_ints_and_floats() {
+    assert!(is_zero(&0u32));
+    assert!(!is_zero(&1u64));
+    assert!(is_zero(&0.0f64));
+    assert!(is_zero(&-0.0f64));
+    assert!(!is_zero(&0.1f64));
 }

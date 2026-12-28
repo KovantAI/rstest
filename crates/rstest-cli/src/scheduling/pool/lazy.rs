@@ -22,10 +22,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use crate::proto::{self, Event};
-use crate::reporting::progress::Progress;
-use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
-use crate::scheduling::inflight::{Finish, InFlight};
+use crate::scheduling::inflight::InFlight;
 use crate::scheduling::orchestrator::{self, Dedup, PoolCtl};
 use crate::scheduling::pool::PoolOutcome;
 use crate::scheduling::pool_run::{spawn_session, start_session, Next, PoolRun};
@@ -337,21 +335,7 @@ impl<'a> LazyLoop<'a> {
                     deselected,
                 }) => self.on_file_collected(idx, path, ids, serial, flaky, deselected),
                 Ok(Event::ItemStartId { id, timeout }) => self.on_item_start(idx, id, timeout, sink),
-                Ok(Event::ItemDoneId { id }) => {
-                    self.recorder.done(idx);
-                    on_item_done_id(
-                        idx,
-                        id,
-                        &mut self.states,
-                        &mut self.ctl,
-                        &mut self.retry,
-                        &mut self.requeued,
-                        &mut self.pr.run,
-                        &mut self.pr.prog,
-                        sink,
-                    );
-                    Step::Next
-                }
+                Ok(Event::ItemDoneId { id }) => self.on_item_done(idx, id, sink),
                 Ok(Event::StoppedIds { unrun }) => self.on_stopped(idx, unrun),
                 Ok(Event::SessionExit { reason, returncode }) => {
                     self.on_session_exit(idx, reason, returncode)
@@ -556,6 +540,21 @@ impl<'a> LazyLoop<'a> {
             }
         }
         self.pr.prog.item_started(sink, idx, id);
+        Step::Next
+    }
+
+    /// A worker finished `id`: requeue it for a rerun, or record it.
+    fn on_item_done(&mut self, idx: usize, id: String, sink: &mut Sink) -> Step {
+        self.recorder.done(idx);
+        self.pr.prog.item_finished(sink, idx);
+        let s = &mut self.states[idx];
+        s.done(&id);
+        // The id IS the nodeid for the known-flaky gate.
+        let finish = s.finish(id.clone(), Some(&id), &mut self.retry);
+        let rerun = self
+            .pr
+            .settle(&mut self.ctl, &mut self.states, idx, finish, sink);
+        self.requeued.extend(rerun);
         Step::Next
     }
 
@@ -946,40 +945,6 @@ fn dispatch_ids(
             // when its reader reports the death.
             let _ = s.worker.send(&proto::Command::RunIds { ids });
             s.finishing = false;
-        }
-    }
-}
-
-/// A worker finished `id`: retry it if its attempt failed with budget left
-/// (and the `--only-rerun` / known-flaky gates allow), else record the final
-/// attempt.
-#[allow(clippy::too_many_arguments)]
-fn on_item_done_id(
-    idx: usize,
-    id: String,
-    states: &mut [WorkerState],
-    ctl: &mut PoolCtl,
-    retry: &mut Reruns<String>,
-    requeued: &mut VecDeque<String>,
-    run: &mut Run,
-    prog: &mut Progress,
-    sink: &mut Sink,
-) {
-    prog.item_finished(sink, idx);
-    let s = &mut states[idx];
-    s.done(&id);
-    // --reruns-only-known-flaky: id IS the nodeid in lazy mode.
-    let nodeid = id.clone();
-    match s.finish(id, Some(&nodeid), retry) {
-        None => {}
-        Some(Finish::Requeue(id)) => requeued.push_back(id),
-        Some(Finish::Finalize(attempt)) => {
-            let attempt = orchestrator::FinishedAttempt {
-                flaky_key: Some(nodeid),
-                ..attempt
-            };
-            orchestrator::finalize_attempt(sink, run, prog, &mut ctl.fail_count, idx, attempt);
-            ctl.trip_maxfail(run, states);
         }
     }
 }

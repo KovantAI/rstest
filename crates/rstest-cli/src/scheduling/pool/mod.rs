@@ -24,6 +24,7 @@ mod dispatch;
 pub use dispatch::FixtureGroup;
 mod eager;
 mod io;
+pub mod lazy;
 mod replay;
 mod state;
 
@@ -40,10 +41,8 @@ use crate::reporting::report::Run;
 use crate::reporting::sink::Sink;
 use crate::scheduling::orchestrator;
 
-use crate::scheduling::inflight::Finish;
 use crate::scheduling::orchestrator::PoolCtl;
 use crate::scheduling::pool_run::PoolRun;
-use crate::scheduling::reruns::Reruns;
 use dispatch::Dispatch;
 use io::{dispatch_to, feed, release_lookahead};
 use state::WorkerState;
@@ -493,68 +492,6 @@ fn report_slot_lost(
             orchestrator::fabricate_lost_report(report_nodeid(ids_store, dist, idx, i), &reason);
         orchestrator::record_fabricated(sink, run, prog, Some(idx), fab);
     }
-}
-
-/// A worker finished item `index`: retry it if its attempt failed with budget
-/// left (and the `--only-rerun` / known-flaky gates allow), else record the
-/// final attempt; then refill the worker once it is half-drained.
-#[allow(clippy::too_many_arguments)]
-fn on_item_done(
-    idx: usize,
-    index: u64,
-    states: &mut [WorkerState],
-    dispatch: &mut Option<Dispatch>,
-    ctl: &mut PoolCtl,
-    retry: &mut Reruns<u64>,
-    ids_store: &Option<Vec<String>>,
-    run: &mut Run,
-    prog: &mut Progress,
-    sink: &mut Sink,
-) -> Result<()> {
-    prog.item_finished(sink, idx);
-    let chunk = dispatch
-        .as_ref()
-        .map_or_else(|| chunk_size(ctl.total_items, states.len()), |d| d.chunk);
-    let s = &mut states[idx];
-    s.done(&index);
-    // --dist each / replay: top up from the unsent backlog.
-    feed(s, ctl.stopping);
-    // Match the known-flaky gate on the CLEAN nodeid from ids_store, not the
-    // report's: under Dist::Each that carries a ` [gwN]` suffix and would
-    // never match the history set. The crash path uses the same lookup.
-    match s.finish(index, nodeid_at(ids_store, index), retry) {
-        None => {}
-        Some(Finish::Requeue(i)) => {
-            if let Some(d) = dispatch.as_mut() {
-                d.requeued.push_back(i);
-            }
-        }
-        Some(Finish::Finalize(attempt)) => {
-            let counted = ctl.fail_count.n;
-            orchestrator::finalize_attempt(sink, run, prog, &mut ctl.fail_count, idx, attempt);
-            if ctl.fail_count.n > counted {
-                promote_partners(dispatch, Some(index));
-            }
-            ctl.trip_maxfail(run, states);
-        }
-    }
-    let s = &mut states[idx];
-    // Refill when half-drained. Threshold must never be 0: the
-    // worker HOLDS its last pending item (nextitem lookahead), so
-    // outstanding floors at 1 until refilled; a 0 threshold deadlocks.
-    if !ctl.stopping && s.outstanding.len() <= (chunk / 2).max(1) {
-        if let Some(d) = dispatch.as_mut() {
-            // An idle worker holds a lone new item (a rerun, the
-            // serial phase) for its successor: dispatch again, as
-            // when seeding, to send one or release it.
-            let idle = s.outstanding.is_empty();
-            dispatch_to(s, d, chunk, idx == ctl.designate)?;
-            if idle {
-                dispatch_to(s, d, chunk, idx == ctl.designate)?;
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Seeding: any verified-collected worker is seeded once the dispatch

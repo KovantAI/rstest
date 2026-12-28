@@ -15,9 +15,7 @@ use super::workers::{
     size_by_cache, Timed,
 };
 use super::{
-    attach_stream_json, check_require_baseline, custom_exit_status, dispatch_command, emit_rundone,
-    head_to_none, names_a_selection, pool_plugin_warnings, print_run_banner, reject_looponfail,
-    resolve_changed_base, warn_windows_timeout,
+    attach_stream_json, check_require_baseline, custom_exit_status, emit_rundone, print_run_banner,
 };
 use crate::cli::Cli;
 use crate::config::RstestSettings;
@@ -25,8 +23,8 @@ use crate::proto;
 use crate::remote;
 use crate::reporting::sink::Sink;
 use crate::reporting::{progress, report};
-use crate::scheduling::lazy::Steal;
 use crate::scheduling::pool;
+use crate::scheduling::pool::lazy::Steal;
 use crate::scheduling::session::{fold_run_event, mark_session_flaky};
 use clap::Parser;
 
@@ -48,21 +46,6 @@ fn run_uid_is_uuid4_hex() {
         super::format_uuid4(u128::MAX),
         "ffffffffffff4fffbfffffffffffffff"
     );
-}
-
-#[test]
-fn an_argsfile_counts_as_an_explicit_selection() {
-    let dir = std::env::temp_dir();
-    let file = dir.join(format!("rstest-sel-{}.txt", std::process::id()));
-    std::fs::write(&file, "t.py::a\n").unwrap();
-    let at = |p: &std::path::Path| vec![format!("@{}", p.display())];
-    let has_file = names_a_selection(&at(&file));
-    let missing = names_a_selection(&at(&dir.join("rstest-no-such-argsfile.txt")));
-    let _ = std::fs::remove_file(&file);
-    assert!(has_file, "an existing @argsfile names tests");
-    assert!(!missing, "a missing @argsfile names nothing");
-    assert!(names_a_selection(&[dir.display().to_string()]));
-    assert!(!names_a_selection(&["-k".into(), "smoke".into()]));
 }
 
 #[cfg(unix)]
@@ -92,20 +75,6 @@ fn cli() -> Cli {
 }
 
 use crate::test_env;
-
-#[test]
-fn head_to_none_maps_head_to_working_tree() {
-    // HEAD is the "diff the working tree" sentinel => None for the git helpers.
-    assert_eq!(head_to_none("HEAD"), None);
-    assert_eq!(head_to_none("origin/main"), Some("origin/main"));
-    assert_eq!(head_to_none("HEAD~3"), Some("HEAD~3"));
-}
-
-fn timeout_warning(is_windows: bool, timeout: Option<f64>, worker_timeout: Option<u64>) -> String {
-    let mut buf = Vec::new();
-    warn_windows_timeout(&mut buf, is_windows, timeout, worker_timeout);
-    String::from_utf8(buf).unwrap()
-}
 
 fn sv(args: &[&str]) -> Vec<String> {
     args.iter().map(|s| s.to_string()).collect()
@@ -174,36 +143,6 @@ fn incremental_config_threads_cov_scope() {
 }
 
 #[test]
-fn report_plugin_flags_no_longer_warn_under_the_pool() {
-    // Their reports are replayed into one controller-side session after the
-    // run, so the files are whole: no "produces no usable report" warning.
-    for flag in [
-        "--report-log=out.jsonl",
-        "--json-report",
-        "--ctrf=c.json",
-        "--nunit-xml=n.xml",
-        "--md=r.md",
-        "--csv=r.csv",
-    ] {
-        assert!(pool_plugin_warnings(4, &sv(&[flag])).is_empty(), "{flag}");
-    }
-}
-
-#[test]
-fn pool_plugin_warnings_cover_force_sugar_not_benchmark() {
-    // pytest-benchmark measures under the pool: no warning for measuring flags.
-    assert!(pool_plugin_warnings(2, &sv(&["--benchmark-only"])).is_empty());
-    assert!(pool_plugin_warnings(2, &sv(&["--benchmark-json=b.json"])).is_empty());
-    // --benchmark-compare-fail fails a pool run too (session error): no warning.
-    assert!(pool_plugin_warnings(2, &sv(&["--benchmark-compare-fail=min:5%"])).is_empty());
-    // --force-sugar can't paint from a pool worker: one hint, none at -n 0/1.
-    let s = pool_plugin_warnings(2, &sv(&["--force-sugar"]));
-    assert_eq!(s.len(), 1);
-    assert!(s[0].contains("--output bar"));
-    assert!(pool_plugin_warnings(1, &sv(&["--force-sugar"])).is_empty());
-}
-
-#[test]
 fn custom_exit_status_applies_pytest_custom_exit_code_flags() {
     let failed = sv(&["--suppress-tests-failed-exit-code"]);
     let none = sv(&["--suppress-no-test-exit-code"]);
@@ -229,20 +168,6 @@ fn custom_exit_status_applies_pytest_custom_exit_code_flags() {
 }
 
 #[test]
-fn warn_windows_timeout_fires_only_when_unbacked_on_windows() {
-    // Windows + --timeout + no --worker-timeout: the one case that warns.
-    let msg = timeout_warning(true, Some(1.0), None);
-    assert!(msg.contains("can't interrupt a blocked test in-process on Windows"));
-    assert!(msg.contains("--worker-timeout"));
-    // Same platform, but an explicit --worker-timeout backstop => silent.
-    assert_eq!(timeout_warning(true, Some(1.0), Some(5)), "");
-    // No --timeout requested => nothing to warn about.
-    assert_eq!(timeout_warning(true, None, None), "");
-    // Off Windows: SIGALRM works, so no warning regardless of flags.
-    assert_eq!(timeout_warning(false, Some(1.0), None), "");
-}
-
-#[test]
 fn parse_numprocesses_parses_and_rejects() {
     assert_eq!(parse_numprocesses("4", &[]).unwrap(), 4);
     assert_eq!(parse_numprocesses("0", &[]).unwrap(), 0);
@@ -253,15 +178,6 @@ fn parse_numprocesses_parses_and_rejects() {
     assert!(err.contains("\"abc\""), "{err}");
     assert!(err.contains("--numprocesses"), "{err}");
     assert!(err.contains("non-negative integer or \"auto\""), "{err}");
-}
-
-#[test]
-fn resolve_changed_base_is_none_without_request() {
-    // No --changed and no --changed-strict => no changed-selection, and
-    // crucially no git shell-out (kept hermetic).
-    assert!(resolve_changed_base(&cli(), &mut Sink::captured().0)
-        .unwrap()
-        .is_none());
 }
 
 /// `cli()` with `[tool.rstest] collect` merged in.
@@ -493,36 +409,6 @@ fn resolve_budget_parses_and_refuses_what_it_cannot_pick_from() {
 #[test]
 fn resolve_order_rejects_unknown() {
     assert!(resolve_order(&cli_order(Some("sideways"))).is_err());
-}
-
-#[test]
-fn passthrough_n_warning_only_for_explicit_parallel_n() {
-    // Explicit -n 4 with -s: warn, naming the flag and the ignored count.
-    let msg = super::passthrough_n_warning(true, 4, Some("-s"), false).unwrap();
-    assert!(
-        msg.contains("-s") && msg.contains("-n 4 is ignored"),
-        "{msg}"
-    );
-    // --debug is named too.
-    assert!(
-        super::passthrough_n_warning(true, 2, Some("--debug"), false)
-            .unwrap()
-            .contains("--debug")
-    );
-    // No passthrough flag, default -n auto, -n 0/1, or --co: quiet.
-    assert_eq!(super::passthrough_n_warning(true, 4, None, false), None);
-    assert_eq!(
-        super::passthrough_n_warning(false, 8, Some("-s"), false),
-        None
-    );
-    assert_eq!(
-        super::passthrough_n_warning(true, 1, Some("-s"), false),
-        None
-    );
-    assert_eq!(
-        super::passthrough_n_warning(true, 4, Some("--co"), true),
-        None
-    );
 }
 
 #[test]
@@ -947,31 +833,6 @@ fn auto_lazy_declines_on_path_selection() {
 }
 
 #[test]
-fn looponfail_is_refused_in_every_spelling() {
-    let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    for bad in [
-        &["--looponfail"][..],
-        &["-f"],
-        &["-fv"],
-        &["-vf"],
-        &["tests/", "-f"],
-    ] {
-        let err = reject_looponfail(&args(bad)).unwrap_err().to_string();
-        assert!(err.contains("--watch"), "{bad:?}: {err}");
-    }
-    // `f` as a value (-kf, -k f), a long flag, or after `--` is not the flag.
-    for ok in [
-        &["-kf"][..],
-        &["-k", "f"],
-        &["--ff"],
-        &["--", "-f"],
-        &["-v"],
-    ] {
-        assert!(reject_looponfail(&args(ok)).is_ok(), "{ok:?}");
-    }
-}
-
-#[test]
 fn validate_cache_flags_requires_remote() {
     // No cache flags => always fine, remote or not.
     assert!(validate_cache_flags(false, false, false).is_ok());
@@ -982,16 +843,6 @@ fn validate_cache_flags_requires_remote() {
         .unwrap_err()
         .to_string();
     assert!(err.contains("need --cache-remote"), "got {err}");
-}
-
-#[test]
-fn deadline_secs_parses_and_refuses_watch_and_zero() {
-    assert_eq!(super::deadline_secs("25m", false).unwrap(), 1500);
-    assert_eq!(super::deadline_secs("90", false).unwrap(), 90);
-    let err = |spec, watch| format!("{:#}", super::deadline_secs(spec, watch).unwrap_err());
-    assert!(err("25m", true).contains("--watch"));
-    assert!(err("0s", false).contains("more than 0"));
-    assert!(err("soon", false).starts_with("--deadline: invalid duration"));
 }
 
 #[test]
@@ -1119,38 +970,6 @@ fn resolve_retention_policy_reads_keep_last_env() {
     let err = resolve_retention_policy(None, None).unwrap_err();
     assert_eq!(p.keep_last, Some(7));
     assert!(err.to_string().contains("invalid RSTEST_CACHE_KEEP_LAST"));
-}
-
-#[test]
-fn dispatch_shard_verify_surfaces_an_unreadable_report() {
-    // shard-verify is interpreter-free: a missing report errors straight
-    // through dispatch, no Python resolved.
-    let cli = Cli::parse_from(["rstest", "shard-verify", "/nonexistent/rstest-report.json"]);
-    let err = dispatch_command(&cli, &[]).expect_err("missing report => error");
-    assert!(err.to_string().contains("reading"), "{err}");
-}
-
-#[test]
-fn dispatch_resolves_python_only_for_the_modes_that_need_it() {
-    // verify-vendor needs an interpreter: an unusable --python fails it in
-    // dispatch, before the mode runs.
-    let cli = Cli::parse_from(["rstest", "verify-vendor", "--python", "/nonexistent/python"]);
-    let err = dispatch_command(&cli, &[]).expect_err("no interpreter => error");
-    assert!(err.to_string().contains("no usable Python"), "{err}");
-}
-
-#[test]
-fn dispatch_cache_compact_without_remote_errors() {
-    // cache-compact resolves the remote from the flag or RSTEST_CACHE_REMOTE;
-    // with neither set it fails before touching Python or any transport.
-    let held = test_env::lock();
-    let _env = test_env::remove_var(&held, "RSTEST_CACHE_REMOTE");
-    let cli = Cli::parse_from(["rstest", "cache-compact"]);
-    let err = dispatch_command(&cli, &["rstest".into(), "cache-compact".into()])
-        .expect_err("no remote => error");
-    assert!(err
-        .to_string()
-        .contains("cache-compact needs --cache-remote"));
 }
 
 #[test]
@@ -1312,20 +1131,6 @@ fn warn_incremental_conflicts_picks_the_first_applicable_note() {
     // Active + no conflict => silent; --incremental off => silent.
     assert!(note(true, false, false, true).is_empty());
     assert!(note(false, true, true, false).is_empty());
-}
-
-#[test]
-fn network_guard_only_records_under_doctor() {
-    assert_eq!(super::network_guard(&[], false), None);
-    let configured = vec!["redis".to_string()];
-    // The allowlist alone turns nothing on: there is no blocking mode.
-    assert_eq!(super::network_guard(&configured, false), None);
-    assert_eq!(
-        super::network_guard(&configured, true),
-        Some(crate::scheduling::worker::NetworkGuard {
-            allow: vec!["redis".into()]
-        })
-    );
 }
 
 #[test]
@@ -1788,33 +1593,6 @@ fn banner_names_single_worker_mode() {
     let line = cap.out();
     assert!(line.contains("— single-worker mode"), "got {line}");
     assert!(!line.contains("pytest-exact"), "got {line}");
-}
-
-#[test]
-fn one_worker_pool_also_serves_watch_incremental() {
-    // --reruns at -n 0/1 already used it.
-    assert!(super::one_worker_pool(2, false, 1, false));
-    // --watch --incremental at -n 0/1 now does too, so a narrowed watch cycle
-    // (-n auto sized to 1) keeps the skip set instead of turning it off.
-    assert!(super::one_worker_pool(0, true, 1, false));
-    assert!(super::one_worker_pool(0, true, 0, false));
-    // Plain -n 0/1 stays the in-process session; -n >= 2 is the real pool;
-    // passthrough can't be pooled.
-    assert!(!super::one_worker_pool(0, false, 1, false));
-    assert!(!super::one_worker_pool(0, true, 4, false));
-    assert!(!super::one_worker_pool(0, true, 1, true));
-}
-
-#[test]
-fn one_worker_pool_note_only_for_reruns() {
-    let note = |reruns| {
-        let (mut sink, cap) = Sink::captured();
-        super::warn_run_modes(reruns, false, true, "auto", &mut sink);
-        cap.err()
-    };
-    assert!(note(2).contains("--reruns at -n auto runs a one-worker rerun pool"));
-    // `--watch --incremental` uses the same pool with no --reruns: no note.
-    assert_eq!(note(0), "");
 }
 
 #[test]

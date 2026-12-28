@@ -7,7 +7,8 @@ use super::lazy::{lazy_roots, lazy_steal, DurationCache};
 use super::RunConfig;
 use crate::cli::{parse_maxfail, Cli};
 use crate::reporting::sink::Sink;
-use crate::scheduling::{lazy, pool, session, shard, worker};
+use crate::scheduling::pool::{self, lazy};
+use crate::scheduling::{session, shard, worker};
 use crate::{collect, config, incremental, select};
 
 /// Dispatch-time selection modifiers, bundled so [`dispatch_run`] stays within
@@ -25,8 +26,40 @@ pub(super) struct DispatchSelection<'a> {
     pub(super) env_fp: &'a str,
 }
 
+/// [`dispatch_run`], run again without the `--fork-pool=app` template when
+/// every worker forked from it died before any test reported
+/// (agent-platform-backend on macOS: a library's background thread hit the
+/// Objective-C fork-safety abort). Nothing ran, so run it again with plain
+/// workers instead of failing it; the caller's `warm::finish` still resets the
+/// template. Once a test has reported, rerunning would repeat its side
+/// effects, so that run fails as before.
+pub(super) fn dispatch_with_warm_fallback(
+    cfg: &mut RunConfig,
+    args: &[String],
+    skip_ids: &std::collections::HashSet<String>,
+    selection: DispatchSelection<'_>,
+    pinned: Option<&crate::replay::PinnedSchedule>,
+    sink: &mut Sink,
+) -> Result<pool::PoolOutcome> {
+    let mut outcome = dispatch_run(cfg, args, skip_ids, selection, pinned, sink)?;
+    let warm = cfg.worker_env.warm.as_ref();
+    if warm.is_some_and(|w| w.manifest.is_some())
+        && outcome.warm_record.imported.is_empty()
+        && outcome.run.tests().is_empty()
+    {
+        sink.warn(
+            "rstest: note: --fork-pool=app: every worker failed before any test ran with \
+             the warm template; running again without it",
+        );
+        outcome.reap_workers();
+        cfg.worker_env.warm = None;
+        outcome = dispatch_run(cfg, args, skip_ids, selection, pinned, sink)?;
+    }
+    Ok(outcome)
+}
+
 #[allow(clippy::too_many_arguments)]
-pub(super) fn dispatch_run(
+fn dispatch_run(
     cfg: &RunConfig,
     args: &[String],
     skip_ids: &std::collections::HashSet<String>,
