@@ -79,6 +79,11 @@ uvx --with msgpack --with coverage --with pytest-cov --with pytest-order pytest 
 `uvx pre-commit run --all-files` covers formatting, clippy, `cargo check`, and
 the file hygiene hooks.
 
+Function size is limited: 150 lines in Rust (`clippy::too_many_lines`) and
+complexity 15 in the Python worker (ruff `C901`). Split a function that goes
+over. If it reads better whole, add
+`#[expect(clippy::too_many_lines, reason = "...")]` or `# noqa: C901 - reason`.
+
 ### Persona specs
 
 What each persona (first-time evaluator, migrator, daily developer, CI owner,

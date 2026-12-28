@@ -188,6 +188,7 @@ fn sections(r: &DoctorReport) -> Vec<Section<'_>> {
 /// The doctor analysis as GitHub-flavored markdown, shaped for a job
 /// summary: same sections as the terminal report, tables instead of
 /// aligned columns.
+#[expect(clippy::too_many_lines, reason = "one match arm per report section")]
 pub fn render_markdown(r: &DoctorReport) -> String {
     use std::fmt::Write;
 
@@ -625,6 +626,7 @@ fn startup_line(r: &DoctorReport) -> Option<String> {
     Some(line)
 }
 
+#[expect(clippy::too_many_lines, reason = "one match arm per report section")]
 pub fn render(sink: &mut Sink, r: &DoctorReport) {
     if r.tests == 0 {
         sink.out_line("\n== rstest doctor: no timing data collected ==");

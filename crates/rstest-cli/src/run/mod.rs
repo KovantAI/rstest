@@ -356,6 +356,10 @@ fn emit_rundone(cli: &Cli, code: i32, sink: &mut Sink) {
 /// `unmerged` is the command line alone, for the monorepo and matrix drivers:
 /// their children read their own `[tool.rstest]`. `cli` has the settings
 /// merged in; `settings` is read only for the monorepo's `projects`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "linear: the phases of a run in order, each its own function"
+)]
 fn run_pipeline(
     unmerged: &Cli,
     cli: &Cli,

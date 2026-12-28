@@ -642,7 +642,7 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
             return
         self._full_report(report)
 
-    def _full_report(self, report) -> None:
+    def _full_report(self, report) -> None:  # noqa: C901 - one branch per optional field
         """Every other report: failures, skips, call phases, and any report
         while a session-wide extra is on."""
         payload: m.ReportPayload = {

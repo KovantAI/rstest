@@ -14,6 +14,10 @@ use crate::scheduling::pool;
 use crate::{doctor, mono, select};
 
 /// Sequential session groups, one per subproject (monorepo P0).
+#[expect(
+    clippy::too_many_lines,
+    reason = "linear: plan, spawn, stream and merge the subprojects"
+)]
 pub(crate) fn execute_monorepo(
     cli: &Cli,
     args: &[String],

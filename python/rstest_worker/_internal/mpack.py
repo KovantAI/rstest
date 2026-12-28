@@ -101,7 +101,7 @@ def _pack_len(out: bytearray, n: int, fix_base: int, u16: bytes, u32: bytes, fix
         raise ValueError(f"length out of msgpack range: {n}")
 
 
-def _pack(out: bytearray, obj: object) -> None:
+def _pack(out: bytearray, obj: object) -> None:  # noqa: C901 - one branch per wire type
     if obj is None:
         out += b"\xc0"
     elif obj is True:
@@ -181,7 +181,7 @@ def _need(buf: _Buf, pos: int, n: int) -> None:
         raise _OutOfData
 
 
-def _unpack(buf: _Buf, pos: int) -> tuple[object, int]:
+def _unpack(buf: _Buf, pos: int) -> tuple[object, int]:  # noqa: C901 - one branch per wire type
     """Decode one object at `pos`; return (value, next_pos). Raise _OutOfData if
     the buffer holds only part of it."""
     _need(buf, pos, 1)

@@ -273,6 +273,10 @@ fn shuffle_slice<T>(v: &mut [T], seed: u64) {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per --dist mode, then shuffle over the result"
+)]
 pub(super) fn build_dispatch(
     ids: &[String],
     serial: Vec<u64>,
