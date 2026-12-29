@@ -206,5 +206,27 @@ pub fn shard_files(
         .collect()
 }
 
+/// `files` as sorted rootdir-relative keys, the same on every machine.
+pub fn file_keys(files: &[impl AsRef<Path>], cwd: &Path, root: &Path) -> Vec<String> {
+    let mut keys: Vec<String> = files
+        .iter()
+        .map(|f| crate::scheduling::durations::file_key(f.as_ref(), cwd, root))
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+/// sha256 of a [`file_keys`] list: lazy shards that agree on it split the same
+/// files.
+pub fn files_hash(keys: &[String]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for k in keys {
+        h.update(k.as_bytes());
+        h.update([0]);
+    }
+    crate::text::hex_encode(&h.finalize())
+}
+
 #[cfg(test)]
 mod tests;

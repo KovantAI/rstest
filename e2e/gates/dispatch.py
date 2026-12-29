@@ -687,6 +687,111 @@ def gate_shard_verify(g, args, binary):
     )
 
 
+def gate_shard_verify_lazy(g, args, binary):
+    print("== shard-verify, --collect lazy ==")
+    suite = g.tmp / "svl"
+
+    def run_shards(tag, n, *extra):
+        reports = []
+        for k in range(1, n + 1):
+            # Identical cold cache per shard, as CI would restore one snapshot.
+            shutil.rmtree(suite / ".rstest_cache", ignore_errors=True)
+            (suite / "flaked").unlink(missing_ok=True)
+            rp = g.tmp / f"svl.{tag}.{k}.json"
+            shard = ("--collect", "lazy", "--shard", f"{k}/{n}", "--report-json", str(rp))
+            g.run("-n", "2", *shard, *extra, cwd=str(suite))
+            reports.append(rp)
+        return reports
+
+    def verify(reports):
+        r = g.run("shard-verify", *map(str, reports))
+        return r.returncode, r.stdout + r.stderr
+
+    # What could inflate the collected count: a rerun, a worker crash (its
+    # tests are collected again elsewhere), files split over the workers
+    # (--dist load), a serial test. And what could shrink the reported one: a
+    # module that skips itself, a deselected test, an empty file.
+    g.write("svl/pytest.ini", "[pytest]\nmarkers = serial\n")
+    many = "import pytest\n@pytest.mark.parametrize('i', range(40))\ndef test_{0}(i): pass\n"
+    g.write("svl/test_a.py", many.format("a"))
+    g.write(
+        "svl/test_b.py",
+        many.format("b") + "import os\ndef test_crash(): os._exit(1)\ndef test_after(): pass\n",
+    )
+    g.write(
+        "svl/test_c.py",
+        "import os, pytest\n"
+        "def test_flaky():\n"
+        "    seen = os.path.exists('flaked')\n"
+        "    open('flaked', 'w').close()\n"
+        "    assert seen\n"
+        "@pytest.mark.serial\ndef test_serial(): pass\n"
+        "def test_left_out(): pass\n",
+    )
+    g.write("svl/test_d.py", "import pytest\npytest.skip('no', allow_module_level=True)\n")
+    g.write("svl/test_e.py", "")
+    extra = ("--dist", "load", "--reruns", "1", "-k", "not left_out")
+    ok = run_shards("ok", 2, *extra)
+    rc, out = verify(ok)
+    check(
+        "shard-verify lazy: a complete pair passes",
+        rc == 0 and "2 shards cover all 5 test files, 84 tests" in out,
+        f"rc={rc} {out[-400:]}",
+    )
+    # More shards than files: the surplus ones run nothing and still count.
+    rc, out = verify(run_shards("surplus", 6, *extra))
+    check(
+        "shard-verify lazy: empty shards reconcile",
+        rc == 0 and "6 shards cover all 5 test files" in out,
+        f"rc={rc} {out[-400:]}",
+    )
+
+    rc, out = verify(ok[:1])
+    check(
+        "shard-verify lazy: missing shard fails",
+        rc == 1 and "missing shard 2/2" in out,
+        f"rc={rc} {out[-400:]}",
+    )
+    doc = json.loads(ok[0].read_text())
+    doc["tests"].pop(next(iter(doc["tests"])))
+    dropped = g.tmp / "svl.dropped.json"
+    dropped.write_text(json.dumps(doc))
+    rc, out = verify([dropped, ok[1]])
+    check(
+        "shard-verify lazy: dropped test caught",
+        rc == 1 and "tests but collected" in out,
+        f"rc={rc} {out[-400:]}",
+    )
+
+    # A lazy shard next to a full one.
+    full = g.tmp / "svl.full.json"
+    g.run("-n", "2", "--shard", "2/2", "--report-json", str(full), *extra, cwd=str(suite))
+    rc, out = verify([ok[0], full])
+    check(
+        "shard-verify lazy: a mix with full collection fails",
+        rc == 1 and "same --collect" in out,
+        f"rc={rc} {out[-400:]}",
+    )
+
+    # A broken file stops its shard before the shard's other files run.
+    shutil.rmtree(suite)
+    g.write("svl/pytest.ini", "[pytest]\n")
+    g.write("svl/test_a.py", "import no_such_module\n")
+    for i in range(30):
+        g.write(f"svl/test_b{i:02}.py", "import time\ndef test_x(): time.sleep(0.05)\n")
+    broken = run_shards("broken", 2)
+    left = json.loads(broken[0].read_text())["meta"]["shard_files"]["uncollected"]
+    rc, out = verify(broken)
+    check(
+        "shard-verify lazy: a broken file and the files it left uncollected are caught",
+        rc == 1
+        and left != []
+        and "collection error(s)" in out
+        and f"before collecting {len(left)} of its test files" in out,
+        f"rc={rc} left={left} {out[-600:]}",
+    )
+
+
 def gate_dist_each(g, args, binary):
     print("== --dist each ==")
     g.write("basic/test_basic.py", BASIC)  # self-contained (also written by gate_basics)

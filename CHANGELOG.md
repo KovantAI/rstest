@@ -14,6 +14,13 @@ between 0.x releases and are listed here.
   nothing in the run history. The GitHub Action uploads the failing round's
   schedule, and `rstest replay --ci` re-runs it. See
   [the guide](docs/guides/flaky-tests.md#keep-new-flakes-out-stress-new).
+- **`rstest shard-verify` covers `--collect lazy` shards.** It exited 1 with
+  `no shard metadata` on their reports, so a CI gated on it could not use lazy
+  collection. Their `--report-json` now has a `meta.shard_files` block, and the
+  check goes by test file: each on exactly one shard, all collected without an
+  error, every collected test reported. A mix of lazy and full shards fails.
+  The job that runs `shard-verify` needs this version too. See
+  [Lazy shards](docs/guides/sharding.md#lazy-shards).
 
 ### Behavior changes
 
