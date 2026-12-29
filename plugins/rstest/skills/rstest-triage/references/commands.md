@@ -31,10 +31,10 @@ $ rstest replay --journal ci.json --python .venv/bin/python
 
 - **What gets journaled.** Every parallel run (`-n >= 2`) writes
   `.rstest_cache/replay/<run-uid>.json` (last 10 kept) plus `latest.json`.
-  Lazy-collection runs journal too. **Not journaled:** `-n 0`/`-n 1`,
-  `--dist each`, `--shard`. For a sharded CI failure there is no journal:
-  re-run that shard's tests unsharded with `-n` set to the CI worker count,
-  which records one.
+  Lazy-collection and `--shard` runs journal too; a shard's journal holds
+  that shard's tests, so replay it without `--shard`. For a sharded CI run,
+  `rstest replay --ci <run> --leg shard-K` picks the failing shard.
+  **Not journaled:** `-n 0`/`-n 1`, `--dist each`.
 - **CI side.** Upload `.rstest_cache/replay/latest.json` as an artifact on
   failure (`if: failure()`, `include-hidden-files: true`,
   `if-no-files-found: ignore`). Without `include-hidden-files` the upload

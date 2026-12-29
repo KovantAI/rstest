@@ -661,11 +661,12 @@ Used with the `bisect` subcommand. Field reference:
 Re-run a recorded parallel schedule, so a parallel-only failure reproduces on
 demand. rstest owns dispatch (which worker runs which test, in what order), so
 unlike pytest/xdist it can record that schedule and pin it back. Every parallel
-run (`-n >= 2`, except `--dist each` and `--shard`) journals
+run (`-n >= 2`, except `--dist each`) journals
 its exact per-worker assignment and order to
 `.rstest_cache/replay/`: one file per run (`<run-uid>.json`, last 10 kept) plus a
 stable `latest.json`. A failing [`--stress-new`](cli.md#-stress-new-n) round is
-kept too, by its run uid and as `stress.json`. Journaling is on by default and costs almost nothing (it is
+kept too, by its run uid and as `stress.json`. A `--shard K/N` run journals its
+own shard's tests. Journaling is on by default and costs almost nothing (it is
 the assignment rstest already tracks); disable it with
 `RSTEST_NO_REPLAY_JOURNAL=1` (`0`, `false` or empty leave it on). Replay itself
 writes no journal and leaves the duration and flake-history caches untouched:
@@ -724,7 +725,8 @@ logged in. Not with `<run-uid>` or `--journal`.
 
 With `--ci`, pick the journal when a matrix uploaded several, one per failing
 leg: any part of the artifact name, such as `py3.12`. Without it, a run with
-several journals lists them and exits.
+several journals lists them and exits. Shards upload one each: `--leg shard-1`
+picks shard 1, not shard 10, because a name that ends with the text wins.
 
 For the full CI-to-local walkthrough (download, portability rules, what to
 read in the output), see
@@ -1070,7 +1072,8 @@ untracked, workers_detail}` with each test's start and stop in seconds since
 the pool spawned. Field reference: [Timeline JSON](output-schemas.md#timeline).
 
 Only runs that write a journal have a timeline: `-n 2` or more, not
-`--dist each`, `--shard` or a replay. A journal from before rstest 0.16 has
+`--dist each` or a replay. A shard's timeline names the shard and draws that
+shard only (`shard` in the JSON). A journal from before rstest 0.16 has
 none; the command says so and exits `0`. The journal times only a test's
 first attempt, so a rerun or a test moved to another worker after a crash
 shows as idle; the last line counts them.

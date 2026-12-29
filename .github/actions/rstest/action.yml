@@ -208,7 +208,7 @@ inputs:
     required: false
     default: "false"
   upload-replay:
-    description: "When tests fail, upload the replay journal (.rstest_cache/replay/latest.json, plus stress.json when a --stress-new round failed) as artifact rstest-replay-<artifact-suffix>[-shard-K], for `rstest replay --ci <run>`. Under shard only a failing --stress-new round has a journal."
+    description: "When tests fail, upload the replay journal (.rstest_cache/replay/latest.json, plus stress.json when a --stress-new round failed) as artifact rstest-replay-<artifact-suffix>[-shard-K], for `rstest replay --ci <run>`."
     required: false
     default: "true"
   upload-history:

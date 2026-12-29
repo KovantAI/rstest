@@ -499,3 +499,87 @@ fn lazy_run_journals_then_replays() {
         "no false drift warning\n{rout}"
     );
 }
+
+/// The `--- FAILED [gwN] nodeid ---` headers, sorted: what failed, and where.
+fn failures(out: &str) -> Vec<&str> {
+    let mut v: Vec<&str> = out
+        .lines()
+        .filter(|l| l.starts_with("--- FAILED [gw"))
+        .collect();
+    v.sort_unstable();
+    v
+}
+
+/// Record `--shard 1/2` of a suite where a worker's third and later tests fail,
+/// then replay it: the same tests must fail on the same workers.
+fn a_shard_journals_then_replays(tag: &str, collect: &str) {
+    let Some(venv) = pytest_env() else { return };
+    let dir = fresh_dir(tag);
+    std::fs::write(dir.join("state.py"), "seen = []\n").unwrap();
+    for f in 0..8 {
+        let body: String = (0..2)
+            .map(|t| {
+                format!(
+                    "def test_{t}():\n    state.seen.append(1)\n    assert len(state.seen) < 3\n\n"
+                )
+            })
+            .collect();
+        std::fs::write(
+            dir.join(format!("test_{f}.py")),
+            format!("import state\n\n{body}"),
+        )
+        .unwrap();
+    }
+    let (code, out) = run(
+        &venv,
+        &dir,
+        &["-n", "2", "--shard", "1/2", "--collect", collect],
+    );
+    assert_eq!(code, 1, "{out}");
+    let failed = failures(&out);
+    assert!(!failed.is_empty(), "{out}");
+
+    let latest = dir.join(".rstest_cache/replay/latest.json");
+    let txt = std::fs::read_to_string(&latest).expect("a shard writes a journal");
+    let j: serde_json::Value = serde_json::from_str(&txt).unwrap();
+    assert_eq!(j["shard"], "1/2", "{txt}");
+    let ids: std::collections::HashSet<&str> = j["assignment"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|w| w.as_array().unwrap())
+        .map(|id| id.as_str().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 8, "only this shard's tests\n{txt}");
+
+    let (tcode, tout) = run(&venv, &dir, &["report", "--timeline"]);
+    assert_eq!(tcode, 0, "{tout}");
+    assert!(tout.contains("(shard 1/2): 2 workers"), "{tout}");
+
+    let (rcode, rout) = run(&venv, &dir, &["replay"]);
+    // From the wrong directory nothing collects, and replay must say why.
+    let empty = dir.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    std::fs::write(empty.join("pytest.ini"), "[pytest]\n").unwrap();
+    let (_, eout) = run(
+        &venv,
+        &empty,
+        &["replay", "--journal", latest.to_str().unwrap()],
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(rcode, 1, "{rout}");
+    assert_eq!(failures(&rout), failed, "{rout}");
+    assert!(rout.contains("shard 1/2, 2 worker(s), 8 test(s)"), "{rout}");
+    assert!(!rout.contains("suite changed"), "false drift\n{rout}");
+    assert!(eout.contains("collected no tests here"), "{eout}");
+}
+
+#[test]
+fn a_full_collection_shard_journals_then_replays() {
+    a_shard_journals_then_replays("shard-full", "full");
+}
+
+#[test]
+fn a_lazy_shard_journals_then_replays() {
+    a_shard_journals_then_replays("shard-lazy", "lazy");
+}

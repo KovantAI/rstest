@@ -86,7 +86,7 @@ orchestrator kills a stuck worker and reports the test failed. See
 
 **Journal**{ #journal }: the record of which worker ran which test, in what
 order, that a parallel run writes to `.rstest_cache/replay/` (not under
-`--shard`, `--dist each`, `rstest replay` itself, or with
+`--dist each`, `rstest replay` itself, or with
 `RSTEST_NO_REPLAY_JOURNAL=1`).
 [`rstest replay`](../reference/cli-commands.md#replay) re-runs it to
 reproduce a parallel-only failure.

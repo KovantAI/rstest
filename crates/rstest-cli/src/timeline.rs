@@ -129,6 +129,9 @@ pub(crate) struct TimelineDoc {
     schema: u32,
     /// The recorded run's uid.
     run_uid: String,
+    /// `K/N` when the run was one `--shard` of the suite; absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shard: Option<String>,
     /// Worker count.
     workers: usize,
     /// Pool wall time: spawn to the end of the run.
@@ -174,6 +177,7 @@ pub(crate) fn doc(j: &Journal, tl: &Timeline) -> TimelineDoc {
     TimelineDoc {
         schema: SCHEMA,
         run_uid: j.run_uid.clone(),
+        shard: j.shard.clone(),
         workers: j.workers,
         pool_seconds: secs(tl.pool_ms),
         untracked: tl.untracked,
@@ -189,8 +193,14 @@ pub(crate) fn render(d: &TimelineDoc, columns: usize) -> Vec<String> {
     let pool = d.pool_seconds.max(1e-3);
     let bucket = pool / width as f64;
     let mut out = vec![format!(
-        "run {}: {} workers, {:.1}s pool wall time, one column = {:.2}s",
-        d.run_uid, d.workers, d.pool_seconds, bucket
+        "run {}{}: {} workers, {:.1}s pool wall time, one column = {:.2}s",
+        d.run_uid,
+        d.shard
+            .as_ref()
+            .map_or(String::new(), |s| format!(" (shard {s})")),
+        d.workers,
+        d.pool_seconds,
+        bucket
     )];
     for r in &d.workers_detail {
         let bar: String = (0..width)
