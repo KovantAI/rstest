@@ -178,16 +178,20 @@ def gate_pytest_benchmark_pool(g, args, binary):
     store = f"--benchmark-storage={gb.tmp / 'bmc_store'}"  # own store: autosave above wrote 0001
     # 20ms baseline, fail at +200%. The no-regression run sleeps 0: a loaded
     # macOS runner oversleeps even 20ms past +200% (flaked an equal-sleep pair),
-    # so it must be strictly faster than the baseline. 200ms is +900%.
+    # so it must be strictly faster than the baseline. The regression run sleeps
+    # 4x the measured baseline: a fixed 200ms is under +200% once the baseline
+    # oversleeps past 67ms, and sleep never returns early, so 4x is >= +300%.
     gb.run("bmc", "-n", "2", store, "--benchmark-save=base", env_extra={"BM_SLEEP": "0.02"})
+    saved = next((gb.tmp / "bmc_store").rglob("*.json"))
+    base = json.loads(saved.read_text())["benchmarks"][0]["stats"]["min"]
     cmp = ["bmc", "-n", "2", store, "--benchmark-compare=0001", "--benchmark-compare-fail=min:200%"]
     r = gb.run(*cmp, env_extra={"BM_SLEEP": "0"})
     check("benchmark: -n 2 compare-fail, no regression exits 0", r.returncode == 0, r.stdout[-300:])
-    r = gb.run(*cmp, env_extra={"BM_SLEEP": "0.2"})
+    r = gb.run(*cmp, env_extra={"BM_SLEEP": str(4 * base)})
     check(
         "benchmark: -n 2 compare-fail, regression exits 1",
         r.returncode == 1 and "PerformanceRegression" in r.stdout,
-        f"rc={r.returncode} {r.stdout[-300:]}",
+        f"rc={r.returncode} baseline min={base:.3f}s {r.stdout[-300:]}",
     )
     check(
         "benchmark: compare-fail has no pool warning",
