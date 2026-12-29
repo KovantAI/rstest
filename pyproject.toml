@@ -137,7 +137,9 @@ coverage_runner = "pytest"
 source_root = "python/rstest_worker"
 tests = "python/tests"
 # The vendored pytest core is third-party; only mutate our worker code.
-exclude = ["_vendor/**"]
+# _version.py is one literal no test pins: a release PR, which changes only
+# that line, would score 0% on CI's mutation gate.
+exclude = ["_vendor/**", "_version.py"]
 
 [tool.coverage.run]
 source = ["rstest_worker"]

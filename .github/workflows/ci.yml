@@ -203,6 +203,29 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
 
+  # Mutation-tests the worker lines a PR changed ([tool.fermut] in
+  # pyproject.toml) and fails when the tests kill too few of the mutants. On
+  # main it only refreshes the coverage cache PRs start from. The report is in
+  # the job summary; no PR comment, since this job runs PR code and that would
+  # need a write token.
+  mutation:
+    name: mutation gate (worker, changed lines)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # The SHA also selects the fermut release installed from PyPI.
+      - uses: KovantAI/fermut@ca0911ae39ccb4b47e57d54a99665f14a77aae9e # v0.11.0
+        with:
+          warm-only: ${{ github.event_name == 'push' }}
+          python-version: "3.13"
+          install-command: uv sync --frozen --only-group dev
+          # Worker PRs merged before this gate scored 65-82%; raise it over time.
+          fail-under: "60"
+          comment: "false"
+
   python-compat:
     name: python compat (${{ matrix.python-version }}, ${{ matrix.shard }})
     strategy:
@@ -428,6 +451,7 @@ jobs:
       - rust-tests
       - gate
       - python-lint
+      - mutation
       - python-compat
       - plugin-services
       - wheel

@@ -79,6 +79,18 @@ uvx --with msgpack --with pytest --with coverage --with pytest-order ty@0.0.75 c
 uvx --with msgpack --with coverage --with pytest-cov --with pytest-order pytest python/tests
 ```
 
+CI also mutation-tests the worker lines a PR changes and fails below a 60%
+score. The job summary lists the surviving mutants. To run it locally:
+
+```sh
+uv sync --only-group dev
+uvx fermut@0.11.0 coverage
+uvx fermut@0.11.0 run --coverage .coverage --diff-only origin/main --fail-under 60
+```
+
+Add a test that kills a survivor, or mark a line only the e2e gate can check
+with `# fermut: ignore`.
+
 `uvx pre-commit run --all-files` covers formatting, clippy, `cargo check`, and
 the file hygiene hooks.
 
