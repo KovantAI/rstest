@@ -104,7 +104,7 @@ jobs:
         run: uvx pip-audit@2.7.3 --strict --requirement requirements-audit.txt
 
   # cargo test and the e2e gate run as separate jobs so they overlap; the gate
-  # is further split into shards (gate.py SHARD_OF_MODULE), one runner each.
+  # is further split into shards (marks set in e2e/conftest.py), one runner each.
   # One shard per runner, never several per runner: many gate sections assert
   # on wall-clock timing and would flake under CPU contention.
   rust-tests:
@@ -143,8 +143,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # gate.py's `personas` shard runs the Gherkin persona specs
-      # (e2e/personas) under pytest-bdd; the dev group carries it.
+      # The gate runs under pytest, its persona specs under pytest-bdd; the
+      # dev group carries both.
       - uses: ./.github/actions/dev-setup
         with:
           dev-deps: "true"
@@ -153,7 +153,7 @@ jobs:
         run: cargo build --release
 
       - name: test gate
-        run: python e2e/gate.py --shard ${{ matrix.shard }}
+        run: python -m pytest e2e/gates e2e/personas -m "${{ matrix.shard }}"
 
   python-lint:
     name: python lint + worker tests
@@ -210,18 +210,17 @@ jobs:
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
         # The full gate on every interpreter, split over two runners
-        # balanced by duration (see SHARD_OF_MODULE in gate.py).
-        shard: ["a,personas", b]
+        # balanced by duration (see e2e/conftest.py).
+        shard: ["a or personas", b]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The interpreter the whole compat check runs under. gate.py builds its own
+      # The interpreter the whole compat check runs under. The gate builds its own
       # venv from sys.executable (find_python), and pytest below runs directly,
       # so this version is what actually exercises the worker end to end.
-      # gate.py's `personas` section runs the Gherkin persona specs
-      # (e2e/personas) under pytest-bdd in this interpreter; the dev group
-      # carries pytest + pytest-bdd, installed from uv.lock.
+      # The gate itself runs under this interpreter's pytest + pytest-bdd; the
+      # dev group carries both, installed from uv.lock.
       - uses: ./.github/actions/dev-setup
         with:
           python-version: ${{ matrix.python-version }}
@@ -233,7 +232,7 @@ jobs:
       # e2e gate: drives the built binary, which spawns the worker under this
       # python. The real cross-version compatibility signal.
       - name: test gate
-        run: python e2e/gate.py --binary target/release/rstest --shard ${{ matrix.shard }}
+        run: python -m pytest e2e/gates e2e/personas -m "${{ matrix.shard }}"
 
       # The gate venv above carries pytest-cov, which pulls in pytest and its
       # conditional deps, so a runtime dep missing from pyproject.toml (e.g.
@@ -242,7 +241,7 @@ jobs:
       # Its runtime deps come hash-pinned from uv.lock (the wheel goes in
       # --no-deps); `pip check` confirms they satisfy what the wheel declares.
       - name: declared deps suffice
-        if: matrix.shard == 'a,personas'
+        if: matrix.shard == 'a or personas'
         shell: bash
         run: |
           python -m venv /tmp/bare
@@ -262,13 +261,13 @@ jobs:
       # Worker unit tests under the matrix interpreter (pure-python helpers).
       # msgpack/coverage/pytest come from the dev group installed above.
       - name: worker unit tests
-        if: matrix.shard == 'a,personas'
+        if: matrix.shard == 'a or personas'
         run: python -m pytest python/tests
 
   # Service-backed plugin gates: the plugins that need an external resource
   # (postgres, a playwright browser, the Home Assistant stack, the runner's
   # Docker daemon for shared-fixtures @docker) and so self-skip in the plain
-  # `python e2e/gate.py` run above. Provisioned and run
+  # gate runs above. Provisioned and run
   # here, gated on RSTEST_GATE_SERVICES=1. Kept off the python-compat matrix so
   # the heavy setup runs once, not per interpreter.
   plugin-services:
@@ -280,6 +279,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/dev-setup
+        with:
+          dev-deps: "true"
 
       # postgres binaries (initdb/pg_ctl) for pytest-postgresql's postgresql_proc;
       # ubuntu ships them under /usr/lib/postgresql/<ver>/bin — put that on PATH.
@@ -297,12 +298,7 @@ jobs:
       # chromium`, the Home Assistant test stack) and self-skips if provisioning
       # fails, so a red here is a real regression, not a flaky download.
       - name: postgresql / django / playwright / homeassistant / docker gates
-        run: |
-          python e2e/gate.py --binary target/release/rstest --only pytest_postgresql
-          python e2e/gate.py --binary target/release/rstest --only django_db_clone
-          python e2e/gate.py --binary target/release/rstest --only pytest_playwright
-          python e2e/gate.py --binary target/release/rstest --only pytest_homeassistant
-          python e2e/gate.py --binary target/release/rstest --only shared_fixtures_docker
+        run: python -m pytest e2e/gates/plugins_services.py -k "not testcontainers"
 
   wheel:
     name: wheel builds (${{ matrix.os }})
@@ -363,7 +359,7 @@ jobs:
       # The serve.rs live-worker tests need a python that can host the worker
       # (pytest for the probe, msgpack for the worker's protocol). Without it
       # they skip, leaving the warm-worker branches uncovered. The dev group
-      # also carries pytest-bdd for gate.py's `personas` section below.
+      # also carries pytest and pytest-bdd for the gate below.
       - uses: ./.github/actions/dev-setup
         with:
           rust-components: llvm-tools-preview
@@ -375,7 +371,7 @@ jobs:
 
       # Unit and e2e coverage upload under distinct flags. `show-env` exports
       # the RUSTFLAGS / LLVM_PROFILE_FILE the build and binary inherit, so
-      # gate.py's subprocess runs land in the profile set too.
+      # the gate's subprocess runs land in the profile set too.
       - name: collect rust unit coverage
         if: matrix.part == 'unit'
         env:
@@ -393,7 +389,7 @@ jobs:
           source <(cargo llvm-cov show-env --export-prefix)
           cargo llvm-cov clean --workspace
           cargo build --release
-          python e2e/gate.py --binary target/release/rstest --shard ${{ matrix.part }}
+          python -m pytest e2e/gates e2e/personas -m "${{ matrix.part }}"
           cargo llvm-cov report --release --lcov --output-path cov.lcov
 
       - name: upload rust coverage

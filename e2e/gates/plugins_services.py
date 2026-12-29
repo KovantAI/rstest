@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 
+import pytest
 from _harness import (
     WINDOWS,
     check,
@@ -68,8 +69,7 @@ def gate_shared_fixtures_docker(g, args, binary):
     # client), and its addfinalizer teardown ran when the owner's session
     # ended, under the other worker.
     if not _services_enabled():
-        print("  skip: set RSTEST_GATE_SERVICES=1 to run (needs a Docker daemon)")
-        return
+        pytest.skip("set RSTEST_GATE_SERVICES=1 to run (needs a Docker daemon)")
     # Asked for (the plugin-services CI job): no daemon is a failure, not a
     # skip, so the gate cannot go green without running.
     running = _docker_running()
@@ -192,8 +192,7 @@ def gate_shared_fixtures_testcontainers(g, args, binary):
     # Docker client, and it is gone after. Before: no set matched testcontainers
     # fixtures, so each worker started its own.
     if not _services_enabled():
-        print("  skip: set RSTEST_GATE_SERVICES=1 to run (needs a Docker daemon)")
-        return
+        pytest.skip("set RSTEST_GATE_SERVICES=1 to run (needs a Docker daemon)")
     running = _docker_running()
     check("testcontainers: daemon available (Linux containers)", running)
     if not running:
@@ -248,7 +247,7 @@ def gate_shared_fixtures_testcontainers(g, args, binary):
 # Home Assistant test stack) that the default offline gate run and most dev
 # machines don't have. They are opt-in via RSTEST_GATE_SERVICES=1 (the CI
 # `plugin-services` job sets it and provisions the resources) and self-skip
-# otherwise, so a plain `python e2e/gate.py` never downloads a 95 MB browser or
+# otherwise, so a plain `pytest e2e/gates` never downloads a 95 MB browser or
 # depends on postgres being installed.
 
 
@@ -259,11 +258,9 @@ def _services_enabled():
 def gate_pytest_postgresql(g, args, binary):
     print("== pytest-postgresql (per-worker DB instance) ==")
     if not _services_enabled():
-        print("  skip: set RSTEST_GATE_SERVICES=1 to run (needs a postgres install)")
-        return
+        pytest.skip("set RSTEST_GATE_SERVICES=1 to run (needs a postgres install)")
     if not (shutil.which("initdb") and shutil.which("pg_ctl")):
-        print("  skip: postgres binaries (initdb/pg_ctl) not on PATH")
-        return
+        pytest.skip("postgres binaries (initdb/pg_ctl) not on PATH")
     # pytest-postgresql's postgresql_proc spawns its own server on a free port
     # per process, so each worker gets an isolated instance — no shared master.
     gp = _plugin_gate(binary, args, "-postgresql", ["pytest-postgresql", "psycopg[binary]"])
@@ -478,8 +475,7 @@ def gate_django_db_clone(g, args, binary):
 def gate_pytest_playwright(g, args, binary):
     print("== pytest-playwright (per-worker browser context) ==")
     if not _services_enabled():
-        print("  skip: set RSTEST_GATE_SERVICES=1 to run (needs a playwright browser)")
-        return
+        pytest.skip("set RSTEST_GATE_SERVICES=1 to run (needs a playwright browser)")
     gp = _plugin_gate(binary, args, "-playwright", ["pytest-playwright"])
     # Provision the chromium build into the venv (idempotent; cached after the
     # first download). Skip the gate if provisioning fails (offline runner).
@@ -491,8 +487,7 @@ def gate_pytest_playwright(g, args, binary):
             timeout=300,
         )
     except Exception as exc:  # any provisioning failure -> skip
-        print(f"  skip: could not install chromium ({exc})")
-        return
+        pytest.skip(f"could not install chromium ({exc})")
     gp.write(
         "pw/test_pw.py",
         "def test_a(page):\n"
@@ -513,8 +508,7 @@ def gate_pytest_playwright(g, args, binary):
 def gate_pytest_homeassistant(g, args, binary):
     print("== pytest-homeassistant-custom-component (per-worker hass fixture) ==")
     if not _services_enabled():
-        print("  skip: set RSTEST_GATE_SERVICES=1 to run (heavy Home Assistant deps)")
-        return
+        pytest.skip("set RSTEST_GATE_SERVICES=1 to run (heavy Home Assistant deps)")
     gh = _plugin_gate(binary, args, "-homeassistant", ["pytest-homeassistant-custom-component"])
     gh.write("ha/pytest.ini", "[pytest]\nasyncio_mode = auto\n")
     gh.write(

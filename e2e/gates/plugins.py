@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
 from _harness import (
     BASE_DEPS,
     CRASH,
@@ -415,8 +416,7 @@ def gate_small_plugins(g, args, binary):
 def gate_pytest_memray_limit_memory(g, args, binary):
     print("== pytest-memray (limit_memory enforced in parallel) ==")
     if WINDOWS:
-        print("  skip: pytest-memray has no Windows support")
-        return
+        pytest.skip("pytest-memray has no Windows support")
     # limit_memory is enforced per test *process* by pytest-memray, independent
     # of the --memray report flag (the flag only drives the terminal summary,
     # which workers forward). So the marker must fire the same
@@ -1012,8 +1012,7 @@ def gate_pytest_custom_exit_code(g, args, binary):
 def gate_pytest_timeouts(g, args, binary):
     print("== pytest-timeouts (coexists; native --timeout/--worker-timeout) ==")
     if WINDOWS:
-        print("  skip: pytest-timeouts uses signal.SIGALRM (Unix only)")
-        return
+        pytest.skip("pytest-timeouts uses signal.SIGALRM (Unix only)")
     gt = _plugin_gate(binary, args, "-timeouts", ["pytest-timeouts"])
     gt.write("to/test_to.py", "def test_1():\n    assert True\ndef test_2():\n    assert True\n")
     r = gt.run("to", "-n", "2")

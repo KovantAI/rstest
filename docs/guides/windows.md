@@ -144,8 +144,8 @@ legs. The interpreter-probe cache defaults to `%LOCALAPPDATA%\rstest`
 
 From the CI configuration, not from code:
 
-- The full test gate (`cargo test`, then `python e2e/gate.py` including the
-  Gherkin persona specs) runs on `windows-latest` with Python 3.13 on every
+- The full test gate (`cargo test`, then `pytest e2e/gates e2e/personas`,
+  the gates and the Gherkin persona specs) runs on `windows-latest` with Python 3.13 on every
   commit, alongside Linux and macOS.
 - The x86_64 wheel is built and smoke-tested (`rstest.exe ... -n 2`) on
   `windows-latest`; the arm64 wheel is built at release on `windows-11-arm`

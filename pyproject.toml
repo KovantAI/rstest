@@ -124,7 +124,7 @@ extra-paths = ["corpus"]
 [tool.pytest.ini_options]
 # Worker unit tests (helpers that don't need the vendored pytest core). Run with
 # a real pytest: `uvx --with msgpack pytest`. The end-to-end suite is separate
-# (`python e2e/gate.py`, which drives the built rstest binary).
+# (`pytest e2e/gates e2e/personas`, which drives the built rstest binary).
 testpaths = ["python/tests"]
 pythonpath = ["python"]
 
