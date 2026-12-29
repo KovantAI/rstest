@@ -48,14 +48,17 @@ cargo fmt --check                                        # formatting
 cargo clippy --all-targets --all-features -- -D warnings # lints (warnings are errors)
 cargo build --release                                    # build
 cargo test --release                                     # Rust tests
-uv run python e2e/gate.py                                # end-to-end test gate (+ persona specs)
+uv run pytest e2e/gates e2e/personas                     # end-to-end test gate + persona specs
 ```
 
-CI runs the gate as shards, one runner each: `gate.py --shard a`, `--shard b`
-and `--shard personas` (`--list` prints each section's shard). A section's
-shard is its `e2e/gates/` module, mapped in `SHARD_OF_MODULE` in `gate.py`.
-Every section must write the fixtures it reads, never reuse another section's,
-so it passes on its own: `uv run python e2e/gate.py --only gate_<name>`.
+The gate runs under plain pytest, not rstest, so a broken rstest cannot hide
+its own failures. Each gate is a `gate_*` function in `e2e/gates/`; to run one:
+`uv run pytest e2e/gates -k gate_<name>`. It gets its own scratch directory, so
+it must write every fixture it reads. `check()` records a failure and carries
+on; the gate fails at the end if any check did.
+
+CI runs the gate as shards, one runner each: `-m a`, `-m b` (the
+`gates/plugins*.py` modules) and `-m personas`.
 
 The end-to-end Rust tests (`crates/rstest-cli/tests/`) need a python with
 pytest and msgpack. They use `python3` from `PATH`, or the venv in
@@ -90,8 +93,7 @@ What each persona (first-time evaluator, migrator, daily developer, CI owner,
 maintainer) expects from rstest is written as Gherkin in
 `e2e/personas/features/*.feature`. Those files are the source of truth: every
 scenario runs against the built binary through pytest-bdd, and a step with no
-definition in `e2e/personas/steps/` fails the run. `python e2e/gate.py` runs
-them as its `personas` section; to iterate on them directly:
+definition in `e2e/personas/steps/` fails the run. To iterate on them:
 
 ```sh
 uv sync --group dev

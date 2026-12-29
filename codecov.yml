@@ -1,6 +1,6 @@
 # Coverage spans two languages, uploaded under three flags:
 #   rust-unit  - cargo unit tests (crates/), the fast in-process suite
-#   rust-e2e   - the end-to-end gate (e2e/gate.py) driving the release binary
+#   rust-e2e   - the end-to-end gate (e2e/) driving the release binary
 #   python     - rstest_worker unit tests (python/tests); vendored pytest excluded
 # Splitting rust-unit from rust-e2e keeps the e2e gate from being the hidden
 # decider: rust-unit is gated on its own so orchestrator logic must be covered

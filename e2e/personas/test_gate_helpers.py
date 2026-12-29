@@ -2,12 +2,14 @@
 dead children so a slow CI runner cannot flake the sections that use them."""
 
 import json
+import os
 import subprocess
 import sys
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from _harness import E2E
 from gates.plugins_reporters import _RP_STUB, _TR_STUB, _wait_for_port
 
 
@@ -79,3 +81,48 @@ def test_api_stub_log_survives_concurrent_requests(tmp_path, stub):
         proc.kill()
         proc.wait()
     assert len([json.loads(line) for line in log.read_text().splitlines()]) == 16
+
+
+_CHECKS = """
+from _harness import check
+
+def gate_two_bad():
+    check("first bad", False, "detail one")
+    check("in between", True)
+    check("second bad", False)
+
+def gate_good():
+    check("good", True)
+
+def gate_open_bug():
+    check("still broken", False, known_bug=True)
+
+def gate_fixed_bug():
+    check("now fixed", True, known_bug=True)
+
+def gate_env():
+    import os
+    check("no session markers", not {"PYTEST_CURRENT_TEST", "PYTEST_VERSION"} & set(os.environ))
+"""
+
+
+def test_a_failed_check_fails_its_gate_after_the_rest_ran(tmp_path):
+    (tmp_path / "broken.py").write_text(_CHECKS)
+    r = subprocess.run(
+        [
+            *(sys.executable, "-m", "pytest", "-c", str(E2E / "pytest.ini")),
+            # confcutdir: else pytest lists every parent of tmp_path, minutes in
+            # a temp dir with 400k entries.
+            *("-p", "conftest", "-p", "no:cacheprovider", f"--confcutdir={tmp_path}"),
+            str(tmp_path / "broken.py"),
+        ],
+        env=dict(os.environ, PYTHONPATH=str(E2E)),
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "2 failed, 3 passed" in r.stdout
+    assert "2 failed: first bad, second bad" in r.stdout
+    assert "FAIL  first bad  detail one" in r.stdout
+    assert "XPASS now fixed" in r.stdout
+    assert "checks: 3 ok, 3 failed, 1 xfail (known bugs)" in r.stdout

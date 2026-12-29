@@ -239,7 +239,7 @@ def gate_flaky_aware_reruns_reruns_only_known_fla(g, args, binary):
     # `failed` (flaky == 0) -> the test stays unknown -> the NEXT gated run
     # gates it again. The corrected docs describe the real two-mode workflow.
     #
-    # This test PINS that current behavior (run 2 still fails), so gate.py
+    # This test PINS that current behavior (run 2 still fails), so the gate
     # stays green today. It is the tripwire for the fix: when a
     # learn-without-rerun mechanism lands and cold-start self-heals, run 2
     # will start passing and the run-2 assertion below will flip to FAIL —
