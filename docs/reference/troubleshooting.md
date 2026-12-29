@@ -296,9 +296,11 @@ The same flag in pytest's `addopts` or in `PYTEST_ADDOPTS` goes to the pytest
 session inside each worker instead. There it either fails the run with
 `unrecognized arguments: --timeout --reruns` (exit 4) when no plugin defines
 the flag, or reaches the plugin rather than rstest: with pytest-rerunfailures
-installed `addopts = --reruns 2` silently gives no reruns under the pool (the
+installed `addopts = --reruns 2` gives no reruns under the pool (the
 plugin is neutralized inside workers), and `addopts = --junitxml=x.xml`
-writes no file at `-n 2` or more. `addopts = --cov=pkg --cov-report=xml`
+writes no file at `-n 2` or more. rstest warns about both at the start of the
+run (`--reruns 2 in addopts/PYTEST_ADDOPTS has no effect in a parallel run`).
+`addopts = --cov=pkg --cov-report=xml`
 measures in every worker but nothing combines or reports it (no
 `coverage.xml`, exit 0); rstest warns `--cov is set only in addopts`, see
 [Coverage](../guides/coverage.md).

@@ -1,8 +1,14 @@
 //! Warnings and hints about how a run was asked for, or why it failed.
 
+use std::path::Path;
+
+use crate::cli::Cli;
 use crate::discover;
+use crate::incremental::cov_scope::effective_pytest_args;
+use crate::migrate::xdist_removal::{scan_addopts_hits, AddoptsEdit};
 use crate::reporting::report;
 use crate::reporting::sink::Sink;
+use crate::session_args::coverage_requested;
 
 use super::plugin_reports::session_flag_present;
 
@@ -139,6 +145,98 @@ pub(super) fn pool_plugin_warnings(n: usize, args: &[String]) -> Vec<String> {
         );
     }
     out
+}
+
+/// Flags set only in `addopts` / `PYTEST_ADDOPTS` that do nothing in a pool
+/// run, one line each. Silent for a flag rstest has its own value for (`cli`
+/// has `[tool.rstest]` merged in): keeping the `addopts` copy for a pytest job
+/// is what the migration guide recommends. `n` is the resolved worker count,
+/// `args` the session args from the command line.
+pub(super) fn ignored_addopts_warnings(
+    cli: &Cli,
+    n: usize,
+    pooled: bool,
+    scope: &Path,
+    args: &[String],
+) -> Vec<String> {
+    if !pooled {
+        return Vec::new();
+    }
+    // The command line comes last in pytest's order; what is left is `addopts`
+    // (or its `-o addopts=` replacement) and `PYTEST_ADDOPTS`.
+    let mut addopts = effective_pytest_args(scope, args);
+    addopts.truncate(addopts.len() - args.len());
+
+    let mut out = Vec::new();
+    let mut ignored = |flag: &str, setting: Option<String>| {
+        let setting = setting.map_or(String::new(), |s| format!(" or set [tool.rstest] {s}"));
+        out.push(format!(
+            "rstest: {flag} in addopts/PYTEST_ADDOPTS has no effect in a parallel run; \
+             pass it on the rstest command line{setting}"
+        ));
+    };
+    if cli.junitxml.is_none() {
+        if let Some((flag, _)) =
+            last_value(&addopts, &["--junitxml", "--junit-xml"]).filter(|(_, v)| !v.is_empty())
+        {
+            ignored(&flag, None);
+        }
+    }
+    if cli.reruns.is_none() {
+        if let Some((flag, v)) = last_value(&addopts, &["--reruns"]) {
+            if v.parse::<u32>().is_ok_and(|v| v > 0) {
+                ignored(&flag, Some(format!("reruns = {v}")));
+            }
+        }
+    }
+    if n >= 2 {
+        // The last `-n` and the last `--dist` count, as in pytest.
+        let (mut workers, mut dist) = (None, None);
+        for hit in scan_addopts_hits(&addopts, "", None) {
+            if hit.finding.kind != "addopts_ignored" {
+                continue;
+            }
+            let slot = if hit.finding.text.starts_with("--dist") {
+                &mut dist
+            } else {
+                &mut workers
+            };
+            *slot = Some((hit.finding.text, hit.edit));
+        }
+        if let (None, Some((flag, AddoptsEdit::Set(key, v)))) = (&cli.numprocesses, &workers) {
+            // `auto` / `logical` is what rstest does anyway.
+            if v != "auto" {
+                ignored(flag, Some(format!("{key} = {v}")));
+            }
+        }
+        // `load`, `worksteal` and `no` are not a `Set`: no grouping is lost.
+        if let (None, Some((flag, AddoptsEdit::Set(key, v)))) = (&cli.dist, &dist) {
+            ignored(flag, Some(format!("{key} = \"{v}\"")));
+        }
+    }
+    // pytest-cov measures in every worker, but rstest decides from its own
+    // command line whether to combine and report, and the run still exits 0.
+    if coverage_requested(&addopts) && !coverage_requested(args) {
+        out.push(
+            "rstest: --cov is set only in addopts/PYTEST_ADDOPTS: coverage is measured \
+             per worker but not combined or reported (no coverage.xml); pass --cov \
+             on the rstest command line"
+                .to_string(),
+        );
+    }
+    out
+}
+
+/// The last `--flag V` / `--flag=V` among `flags`: as written, and its value.
+fn last_value(args: &[String], flags: &[&str]) -> Option<(String, String)> {
+    args.iter().enumerate().rev().find_map(|(i, a)| {
+        if flags.contains(&a.as_str()) {
+            let v = args.get(i + 1)?;
+            return Some((format!("{a} {v}"), v.clone()));
+        }
+        let (flag, v) = a.split_once('=')?;
+        flags.contains(&flag).then(|| (a.clone(), v.to_string()))
+    })
 }
 
 #[cfg(test)]

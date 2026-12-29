@@ -14,6 +14,14 @@ between 0.x releases and are listed here.
   nothing in the run history. The GitHub Action uploads the failing round's
   schedule, and `rstest replay --ci` re-runs it. See
   [the guide](docs/guides/flaky-tests.md#keep-new-flakes-out-stress-new).
+- **A flag that does nothing from `addopts` now warns.** In a parallel run,
+  `--junitxml`, `--reruns`, `-n` and `--dist` set only in `addopts` or
+  `PYTEST_ADDOPTS` were ignored without a word. rstest now prints one line per
+  flag at the start of the run, with the fix; the exit code is unchanged. It
+  stays quiet once the flag is on the rstest command line or in
+  `[tool.rstest]`, so the `addopts` copy can stay for a pytest job. The
+  existing `--cov` warning moved from the end of the run to the start. See
+  [`addopts` and `PYTEST_ADDOPTS`](docs/guides/migrate-from-pytest.md#addopts-and-pytest_addopts).
 
 ### Behavior changes
 

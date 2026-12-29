@@ -518,7 +518,7 @@ fn scan_addopts(tokens: &[String], source: &str, tool_dist: Option<&str>) -> Vec
 
 /// What `--fix` does with one `addopts` finding.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum AddoptsEdit {
+pub(crate) enum AddoptsEdit {
     /// Drop the tokens.
     Drop,
     /// Drop the tokens and set `[tool.rstest] <key> = <value>`, unless it is
@@ -533,13 +533,13 @@ pub(super) enum AddoptsEdit {
 
 /// One `addopts` finding, with the tokens it covers and its `--fix` edit.
 #[derive(Debug, Clone)]
-pub(super) struct AddoptsHit {
+pub(crate) struct AddoptsHit {
     pub finding: RemovalFinding,
     pub tokens: std::ops::Range<usize>,
     pub edit: AddoptsEdit,
 }
 
-pub(super) fn scan_addopts_hits(
+pub(crate) fn scan_addopts_hits(
     tokens: &[String],
     source: &str,
     tool_dist: Option<&str>,
@@ -631,7 +631,7 @@ pub(super) fn scan_addopts_hits(
             let why = if matches!(v, "loadgroup" | "loadscope" | "loadfile") && tool_dist != Some(v)
             {
                 "rstest never reads `--dist` from addopts, so this run already uses `load` and \
-                 loses the grouping (`xdist_group` / scope / file co-location) with no warning; \
+                 loses the grouping (`xdist_group` / scope / file co-location); \
                  once pytest-xdist is gone it is a pytest usage error (exit 4)"
             } else {
                 "rstest never reads `--dist` from addopts, and it becomes a pytest usage error \
