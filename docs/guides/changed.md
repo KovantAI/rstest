@@ -208,10 +208,11 @@ a `--changed` run only records durations and coverage for the tests it ran.
   otherwise warm the index from an **unsharded** coverage run (or merge shard
   data before building it). See [Sharding](sharding.md).
 - **Monorepos.** At the root, rstest classifies projects once against the
-  repo-wide change set. A project with changed files of its own gets
-  `--changed` and narrows within its own tree against its own `.rstest_cache`;
-  a project that only depends on a changed one runs its full suite; the rest
-  are skipped. See [Monorepos](monorepo.md) and
+  repo-wide change set. A project with changed files of its own, and no
+  changed project among its dependencies, gets `--changed` and narrows within
+  its own tree against its own `.rstest_cache`; a project that depends on a
+  changed one runs its full suite, whether or not it changed too; the rest are
+  skipped. See [Monorepos](monorepo.md) and
   [Monorepo mode](../concepts/monorepo.md).
 - **Watch mode.** [`--watch`](watch-mode.md) uses import-graph selection for
   its targeted reruns.

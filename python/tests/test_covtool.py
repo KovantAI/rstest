@@ -98,6 +98,11 @@ def test_arg_value_reads_space_and_equals_forms():
     assert covtool._arg_value(["--y", "v"], "--x") is None
 
 
+def test_arg_value_last_one_wins():
+    # addopts come first; the command line overrides them.
+    assert covtool._arg_value(["--x=ini", "--x", "cli"], "--x") == "cli"
+
+
 class _FakeAnalysisCov:
     """Stand-in for coverage.Coverage with analysis2 keyed by abspath.
 

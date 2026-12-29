@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Find a polluter inside one worker's recorded order from an rstest replay journal.
 
-`rstest bisect` searches the victim's predecessors in *collection* order. On CI
-the polluter often ran before the victim only because the scheduler put it
-there, while it collects *after* the victim, so bisect reports "not
-order-dependent". This script uses the order the journal recorded instead.
+`rstest bisect` works from *collection* order: it tries the tests collected
+before the victim, then the ones collected after it. This script uses the order
+one CI worker actually ran, as the journal recorded it, so it searches only the
+tests that ran before the victim there and keeps their real order.
 
 Usage:
     journal_bisect.py JOURNAL NODEID [--rstest PATH] [--list] [-- PYTEST_ARGS...]

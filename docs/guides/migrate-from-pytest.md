@@ -18,8 +18,9 @@ stages, and how to roll back.
    flags differences, it points you at `migrate-check` (step 4).
 3. `rstest -n 0`: confirm per-test outcomes match a plain `pytest` run with
    pytest 9.2.x installed, the version rstest vendors. Matching outcomes are
-   the contract; report a bug if they differ. Move any rstest-owned flags out
-   of `addopts` first ([why](#addopts-and-pytest_addopts)). See
+   the contract; report a bug if they differ. Before you go parallel, copy any
+   rstest-owned flags from `addopts` to the rstest command line or
+   `[tool.rstest]` ([why](#addopts-and-pytest_addopts)). See
    [The escape hatch](#the-escape-hatch).
 4. `rstest migrate-check`: **the preflight that does the triage for you.**
    It classifies each test that fails only in parallel and names its fix;
@@ -44,10 +45,11 @@ It first collects the suite twice and flags test ids that differ between
 collections (a per-process address or uuid is a hard blocker, since workers
 can't agree on the test set; a timestamp may bail). If the ids are stable, it
 runs the suite in parallel (at least two workers) and sorts every failing
-test into one of six classes. Five are parallel-only: order dependency,
+test into one of seven classes. Six are parallel-only: order dependency,
 isolation leak (a [polluter](../concepts/glossary.md#polluter) test leaves
 global state behind that breaks a later test on the same worker), wall-clock
-sensitivity, intrinsic flake, and inconclusive. The sixth, not
+sensitivity, intrinsic flake, concurrent race (a test alone in its file contends
+with another file for a shared resource), and inconclusive. The seventh, not
 parallel-specific, is a test that also fails at `-n 0`, reported apart as a
 pre-existing problem. It names the fix for each class, and for order and
 isolation failures it bisects the polluting file, for at most three such
@@ -98,7 +100,7 @@ tests.
 | You want to… | Run | It tells you |
 |---|---|---|
 | Check if rstest is worth adopting | [`rstest try`](../getting-started/evaluating.md#try-it-first) | Parity and speedup against plain pytest, with no config or code changes |
-| Fix tests that fail **only** in parallel after switching | [`rstest migrate-check`](../reference/cli-commands.md#migrate-check) | Unstable test ids first, then each failure in one of six classes (the five parallel-only ones are order dependency, isolation leak, wall-clock, intrinsic flake and inconclusive) with its fix |
+| Fix tests that fail **only** in parallel after switching | [`rstest migrate-check`](../reference/cli-commands.md#migrate-check) | Unstable test ids first, then each failure in one of seven classes (the six parallel-only ones are order dependency, isolation leak, wall-clock, intrinsic flake, concurrent race and inconclusive) with its fix |
 | Quarantine the parallel-unsafe tests in one step | [`rstest audit`](../reference/cli-commands.md#audit) | Same classification, repeatable, plus a `conftest.py` block marking exactly the serial-fixable tests `@pytest.mark.serial` |
 | Understand why a passing suite is **slow** | [`rstest --doctor`](doctor.md) | Where test time goes (wait-bound tests, a long-pole test, poor parallel balance) |
 
@@ -168,9 +170,26 @@ there behaves as the *plugin's* flag, with the plugin's limits:
   so `xdist_group` co-location is lost without a warning; see
   [If xdist is still in your ini](migrate-from-xdist.md#if-xdist-is-still-in-your-ini).
 
-Move these to the rstest command line or `[tool.rstest]` (keys exist for
-`reruns`, `numprocesses` and `dist`, e.g. `dist = "loadgroup"`) when you
-switch. `--cov` has no `[tool.rstest]` key: pass it on the command line.
+**Copy these now, delete them from `addopts` later.** Your old pytest job still
+reads `addopts`: take `--cov`, `--reruns` or `--junitxml` out while it is the
+required check and it loses its coverage gate, retries and report. Leaving them
+in place is safe for rstest once it has its own copy. `reruns`, `numprocesses`
+and `dist` have `[tool.rstest]` keys; `--junitxml` and every `--cov*` flag,
+`--cov-fail-under` included, go on the command line. For `addopts = "-n 4 --dist loadgroup --reruns 2 --cov=pkg --cov-report=xml"`:
+
+```toml
+[tool.rstest]
+numprocesses = 4
+dist = "loadgroup"
+reruns = 2
+```
+
+```console
+$ rstest --cov=pkg --cov-report=xml
+```
+
+Delete the originals in the [clean-up stage](#rolling-out-in-stages-and-rolling-back),
+when no pytest job reads them any more.
 
 ## What changes
 
@@ -249,8 +268,41 @@ haven't yet adopted rstest-only features (see
 1. **Shadow.** Add an rstest job next to your existing pytest (or
    pytest-xdist) CI job. Keep the old job as the required check. Keep pytest
    installed: `rstest try` compares against it, and it's your fallback.
-   rstest has no pytest dependency, so a `pytest<9` pin does not conflict
-   (but see [checklist step 1](#a-migration-checklist)).
+   rstest has no pytest dependency, so a `pytest<9` pin does not conflict.
+   This stage changes nothing for the old job, so you can start it before the
+   rest of the [checklist](#a-migration-checklist); until step 1 is done, some
+   differences may be pytest 8 versus 9.
+
+    ```yaml
+    jobs:
+      tests:                      # your existing job, unchanged and required
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v7
+          - uses: actions/setup-python@v7
+            with: { python-version: "3.13" }
+          - run: pip install -r requirements.txt
+          - run: pytest
+
+      rstest-shadow:              # new; don't add it to the required checks
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v7
+          - uses: actions/setup-python@v7
+            with: { python-version: "3.13" }
+          - uses: actions/cache@v6
+            with:
+              path: |
+                .rstest_cache
+                !.rstest_cache/replay
+              key: rstest-shadow-${{ github.run_id }}
+              restore-keys: rstest-shadow-
+          - run: pip install -r requirements.txt rstest
+          # -n: the count your xdist job uses. Repeat the flags rstest
+          # doesn't read from addopts.
+          - run: rstest -n 4 --cov=pkg --cov-report=xml --junitxml report.xml
+    ```
+
 2. **Compare.** Run both for a while. `rstest try` and
    `rstest migrate-check` ([above](#the-migrate-check-preflight)) tell you where results differ. Persist
    `.rstest_cache` between CI runs ([CI quickstart](ci-quickstart.md)):

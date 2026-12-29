@@ -223,6 +223,10 @@ The exact semantics:
   being on the list on a good day.
 - The traceback still prints, in its own section. A quarantined test
   is a tracked liability, not an invisible one.
+- **Off under `-s`, `--pdb` and the other
+  [passthrough flags](../reference/cli.md#passthrough-io-flags)**, for the
+  automatic set below too: every failure counts there, so a run that exits 0
+  without `-s` can exit 1 with it.
 - `--lf` still reruns quarantined failures: locally they behave like
   the failures they are.
 

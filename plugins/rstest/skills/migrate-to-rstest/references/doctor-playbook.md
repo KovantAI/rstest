@@ -120,9 +120,10 @@ Often a bigger lever than any scheduling flag, for local loops and PR jobs:
 - `--since-green` uses the last fully green run's commit as the `--changed`
   base, so a red test keeps running until it passes. A change to the
   interpreter or the installed dependencies runs everything once.
-- `--incremental` skips tests that passed last run and whose covered source
-  is byte-identical, with no git involved. Needs a warm coverage index and
-  `--cov=.` on every run.
+- `--incremental` skips tests that passed last run and whose covered functions
+  and imported module-level code are unchanged, so an edit to another function
+  in the same file re-runs nothing. No git needed. Needs a warm coverage index
+  (`--cov=. --cov-context=test`) and `--cov=.` on every run.
 - `--watch` reruns on save: changed test files alone, source changes only the
   affected tests.
 

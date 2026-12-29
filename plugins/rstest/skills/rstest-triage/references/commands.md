@@ -14,8 +14,8 @@ triaging.
 - since-green
 - report
 - --shuffle
-- Hangs: --timeout and --worker-timeout
-- Flaky controls: --reruns, --reruns-only-known-flaky, --quarantine, --auto-quarantine
+- Hangs: --timeout, --worker-timeout, --deadline, --stream-json
+- Flaky controls: --reruns, --reruns-only-known-flaky, --quarantine, --auto-quarantine, --stress-new
 - Manual discriminator runs
 
 ---
@@ -36,10 +36,10 @@ $ rstest replay --journal ci.json --python .venv/bin/python
   re-run that shard's tests unsharded with `-n` set to the CI worker count,
   which records one.
 - **CI side.** Upload `.rstest_cache/replay/latest.json` as an artifact on
-  failure (`if: failure()`, `if-no-files-found: ignore`). The journal keys on
+  failure (`if: failure()`, `include-hidden-files: true`,
+  `if-no-files-found: ignore`). Without `include-hidden-files` the upload
+  silently skips `.rstest_cache`. The journal keys on
   nodeid, so it survives the hop to another machine.
-- **`--python` goes after the subcommand.** Before it, `replay` is read as a
-  test path.
 - **Session args come from the journal**, not the command line (paths, `-k`,
   `-m`, plugins), and are printed as `rstest: replay: args: ...`. They go to
   pytest as-is, so only replay journals from runs you trust.
@@ -160,7 +160,7 @@ $ rstest flaky --top 0 --json # every flipping test, for a dashboard
 - Suite-wide view of `.rstest_cache/history.msgpack`; runs nothing, needs no
   interpreter, exits `0`.
 - Lists tests with at least one flip (a pass only on rerun, or a failure
-  right after a pass), ranked by flips. Columns: flips, trend, the last 20
+  right after a pass on the same clean commit in the same environment), ranked by flips. Columns: flips, trend, the last 20
   outcomes, flaky and failed counts, age of the last flip, and
   `[auto-quarantined]` for tests the next run will quarantine.
 - Trend: `failing` = last 3 results all failed (it broke, stop treating it
@@ -188,7 +188,7 @@ $ rstest since-green          # what changed since the last green run
 $ rstest since-green --json
 ```
 
-- Every full run that exits 0 (not `-k`, a sub-path, a nodeid, `--lf`,
+- Every full run that exits 0 on a clean git tree (not `-k`, a sub-path, a nodeid, `--lf`,
   `--changed`, `--shard`, ...) records its commit, interpreter version, installed
   third-party packages and a few env vars (`PYTEST_ADDOPTS`, `PYTHONPATH`,
   `PYTHONHASHSEED`, `PYTHONWARNINGS`, `PYTHONUTF8`, `TZ`, `LANG`, `LC_ALL`) in
@@ -216,12 +216,12 @@ $ rstest --shuffle=1234 -n 2 --dist loadfile   # reproduce a failing order
 - In `load` mode the shuffle replaces duration ordering; affinity modes
   shuffle group order and keep in-group order.
 
-## Hangs: --timeout, --worker-timeout, --stream-json
+## Hangs: --timeout, --worker-timeout, --deadline, --stream-json
 
 - **Without any of these, a hung run tells you nothing.** Dots only print
-  when a test finishes, and when CI's job timeout kills rstest it writes no
-  report and no replay journal (the journal is written at the end of a run),
-  so there is nothing to replay.
+  when a test finishes. At CI's job time limit, rstest writes its report and
+  replay journal only if the cancel signal reaches it with a few seconds to
+  spare; killed outright, it writes nothing and there is nothing to replay.
 - `--timeout SECS` fails a test whose **call** phase runs longer than SECS,
   interrupted in-process so the traceback points at the stuck line.
   `@pytest.mark.timeout(N)` overrides per test. It also arms a watchdog at
@@ -236,6 +236,11 @@ $ rstest --shuffle=1234 -n 2 --dist loadfile   # reproduce a failing order
   and a replacement worker joins. It replaces the per-test watchdog limits, so
   set it above the longest `@pytest.mark.timeout`. No traceback, but the
   failure names the test.
+- `--deadline DURATION` (`90s`, `25m`, `1h`; also `[tool.rstest] deadline`)
+  bounds the whole run, hangs outside a test included. When it passes, rstest
+  names each test still running, reports it failed, writes the summary, replay
+  journal, `--junitxml` and `--report-json`, and exits 2. Set it a few minutes
+  under the CI job's limit. Not with `--watch`.
 - `--stream-json FILE` writes each test phase report as it happens, flushed
   line by line, so it survives the job being killed. Upload it with
   `if: always()`. A test with a `setup` report and no `teardown` report hung
@@ -260,11 +265,19 @@ $ rstest --shuffle=1234 -n 2 --dist loadfile   # reproduce a failing order
   budget, honored at every `-n`, `-n 0` included; `condition=False` turns it
   off. `--only-rerun REGEX` (repeatable) limits retries to failures whose
   error text matches.
-- The marker's `only_rerun` and `reruns_delay` keywords are ignored: a
-  `flaky(only_rerun=["ConnectionError"])` test still retries an
-  `AssertionError`. Use the `--only-rerun` flag instead.
-- `-x` / `--maxfail` count a test only once its reruns are used up, and never
-  count a quarantined test (file or auto set).
+- The marker also takes `only_rerun` and `rerun_except` (a regex, an exception
+  class, or a list), matched against `Type: message`, and `reruns_delay`
+  (seconds before a rerun). A global `--only-rerun` applies on top.
+- `--stress-new N`: after the run, reruns the tests that passed and are new or
+  edited in the diff N more times, each round a fresh process in shuffled
+  order; exits 1 if any ever fails and prints that round's traceback. The first
+  failing round's journal is kept for `rstest replay <run-id>`. Edited
+  fixtures, helpers and `conftest.py` stress nothing. The diff base is the
+  `--changed=REV` one, else the PR base in CI (needs `fetch-depth: 0`), else
+  `HEAD`. Costs about N times startup plus those tests' time.
+- `-x` / `--maxfail` count a test only once its reruns are used up, and don't
+  count a quarantined test. The exception: once more auto-quarantined tests have
+  failed than `--auto-quarantine-max` allows, those failures count.
 - The marker works without a global `--reruns`: a marked test that recovers
   on retry counts as `flaky` and the run exits 0.
 - History: every run (except `--dist each` and `replay`) merges into
@@ -288,7 +301,7 @@ $ rstest --shuffle=1234 -n 2 --dist loadfile   # reproduce a failing order
   a pass on the same commit with no uncommitted edits and the same env, or a `flaky` pass); the
   set is printed on stderr at run start.
   Steadily failing tests flip once and are never caught. `=0` turns it off.
-  Attach N with `=` (`--auto-quarantine 5` makes `5` a test path).
+  Attach N with `=` (`--auto-quarantine 5` is a usage error, exit `2`).
   `--auto-quarantine-max PCT` (default 5): if more auto-quarantined tests
   fail than PCT% of the run's tests (at least one), none of them is
   quarantined and the run warns about a broken environment. `[tool.rstest]`

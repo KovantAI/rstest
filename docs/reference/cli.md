@@ -27,13 +27,14 @@ rstest <COMMAND> [OPTIONS]
     `addopts` (ini / `[tool.pytest.ini_options]`) or in `PYTEST_ADDOPTS` never
     reaches rstest: it goes to the pytest session inside each worker. For
     example `addopts = --reruns 2` gives no reruns under the pool, and
-    `addopts = --junitxml=x.xml` writes no file at `-n 2` or more. Move these
-    flags to the command line or `[tool.rstest]`.
+    `addopts = --junitxml=x.xml` writes no file at `-n 2` or more. Copy these
+    flags to the command line or, where a key exists, `[tool.rstest]`, and delete
+    them from `addopts` once no pytest job reads them.
 
-Subcommands (`try`, `migrate-check`, `xdist-removal-check`, `audit`,
-`bisect`, `replay`, `shard-verify`, `explain`, `flaky`, `report`,
-`since-green`, `cache-compact`, `verify-vendor`, `install-skills`) and their
-flags are on
+Subcommands (`try`, `evaluate`, `plugin-check`, `migrate-check`,
+`xdist-removal-check`, `audit`, `bisect`, `replay`, `shard-verify`,
+`cache-compact`, `explain`, `flaky`, `report`, `since-green`,
+`verify-vendor`, `install-skills`, `mcp`) and their flags are on
 [CLI subcommands](cli-commands.md).
 
 At a [monorepo](../concepts/monorepo.md) root, rstest forwards most of these
@@ -80,7 +81,8 @@ means none.
 | [`--doctor-json PATH`](#-doctor-json-path) | write the diagnosis as JSON | none | | |
 | [`--doctor-md PATH`](#-doctor-md-path) | write the diagnosis as markdown | none | | |
 | [`--doctor-fail-on COND`](#-doctor-fail-on-cond) | fail on a doctor metric threshold | none | | |
-| [`--fail-on-leak`](#-fail-on-leak) | fail on a leaked thread or fd | off | | |
+| [`--fail-on-leak`](#-fail-on-leak) | fail on a leaked thread or fd | off | `fail-on-leak` | |
+| [`--xleak PATTERN`](#-xleak-pattern) | expect leaks from matching tests | none | `xleak` (adds to the flag) | |
 | [`--warn-on-dead-master-path`](#-warn-on-dead-master-path) | warn about plugins that expect an xdist controller (opt-in) | off | | |
 | [`--cov-diff-fail-under PCT`](#-cov-diff-fail-under-pct) | fail on low diff coverage | none | | |
 | [`--cov-diff-json PATH`](#-cov-diff-json-path) | write diff coverage as JSON | none | | |
@@ -109,8 +111,8 @@ Worker count. Default `auto`.
   `testpaths` from the rootdir) can use. With no cached timings, at most one
   worker per selected test file or nodeid, so one selected test runs in
   single-worker mode. With a warm duration cache, at most the cached test
-  count (`--dist load` splits a file across workers) and one worker per ~2 s
-  of cached time. On Linux the core count honors the CPU affinity mask and
+  count (`--dist load` splits a file across workers) and one worker per 0.25 s
+  of cached time (plus 0.2 ms per test). On Linux the core count honors the CPU affinity mask and
   cgroup quota, so a CPU-limited container sees its allocation. Memory caps
   it last: once a run has recorded the workers' peak RSS (in
   `.rstest_cache/memory.json`), `auto` runs no more workers than fit in 80%
@@ -118,6 +120,7 @@ Worker count. Default `auto`.
   says so on stderr: `-n auto capped at 3 workers by memory (peak worker RSS
   2.1 GiB recorded, 8.0 GiB available)`. Not on Windows yet.
 - `-n 4`: four workers.
+- `-n logical` (pytest-xdist's spelling) is accepted and runs as `-n auto`.
 - `-n 0` or `-n 1`: **single-worker mode**, one pytest session with
   byte-exact pytest semantics and no worker identity; `-n auto` runs this
   mode when it resolves to one worker. With `--reruns`, `-n 0/1` runs a
@@ -135,7 +138,7 @@ which `auto` never does (see the
 Load-sensitive suites (tight timing assertions) may need `-n` *below* cores;
 see [Parallel safety](../guides/parallel-safety.md#choosing-the-worker-count).
 Because `auto` can resolve to one worker (one test file, or a warm cache under
-~2 s) and [`--shard`](#-shard-kn) refuses one worker, pass `-n 2` or higher
+0.25 s) and [`--shard`](#-shard-kn) refuses one worker, pass `-n 2` or higher
 with `--shard`.
 
 `-s`, `--capture=…`, `--pdb`, `--trace`, `--debug` and the stepwise flags
@@ -442,7 +445,9 @@ the last green run instead, use [`rstest since-green`](cli-commands.md#since-gre
 rstest records the git commit
 of the last fully-passing run in the cache (`since_green_baseline.json`) and uses it as
 the [`--changed`](#-changedrev) base. The baseline advances **only when a run
-is fully green**, so a failing test keeps being selected until it passes.
+is fully green**, so a failing test keeps being selected until it passes. A
+[quarantined](#-quarantine-file) failure doesn't hold the baseline back, but its
+test file is selected again on every run until it passes.
 
 - The baseline advances only from a **clean working tree** (nothing
   uncommitted or untracked, as `--changed` sees it): a green run over local
@@ -600,6 +605,11 @@ and never fatal: a run whose only failures are quarantined exits 0.
 passes is a plain pass. A quarantined failure never counts toward `-x` /
 `--maxfail`.
 
+Quarantine, `--auto-quarantine` included, is off under a
+[passthrough flag](#passthrough-io-flags) (`-s`, `--pdb`, `--debug`, ...): every
+failure counts and the run exits 1. rstest warns when a quarantine file is set,
+but not for the automatic set alone.
+
 Candidates come from the flake history every run records to
 `.rstest_cache/flakes.json` (per-test flaky-pass and hard-failure counts, last
 seen); the flaky and quarantined sections annotate each test with it
@@ -612,7 +622,7 @@ fixing. Workflow and CI surfaces: [Flaky tests](../guides/flaky-tests.md).
 On by default. Quarantine, for this run, every test whose recent history
 flipped at least `N` times (default 3; `--auto-quarantine=0` turns it off). A
 flip is a run where the test failed right after a passing run on the same
-commit with no uncommitted edits, or passed only on a rerun (`flaky`). Outside
+commit, with no uncommitted edits and in the same environment, or passed only on a rerun (`flaky`). Outside
 a git checkout only reruns count. The history is the per-test run store in
 `.rstest_cache/history.msgpack` (the last `RSTEST_HISTORY_RUNS` runs, aged by
 `RSTEST_FLAKE_RETENTION_DAYS`), so a fresh checkout or CI runner with no cached
@@ -738,7 +748,7 @@ Ctrl+C does: it names each test still running, reports it failed, then writes
 the summary, the [replay journal](../guides/replay.md) and any `--junitxml` /
 `--report-json`, and exits **2**. Set it a few minutes under your CI job's
 limit, so a hang the per-test limits miss still ends with its artifacts
-instead of a cancelled job with nothing written:
+instead of racing the runner's kill:
 
 ```bash
 rstest --deadline 25m --junitxml junit.xml   # job timeout-minutes: 30
@@ -814,8 +824,7 @@ that returned nothing. Not evaluated where the gate doesn't run: `--co`,
 
 ### `--cache-remote <URL|DIR>` / `--cache-pull` / `--cache-push`
 
-Publish and warm the `.rstest_cache` (durations, flake history, the per-test
-run history, the `--changed` coverage index, and the `--since-green`
+Publish and warm the `.rstest_cache` (durations, fixture scope costs, flake history, the per-test run history, the `--changed` coverage index, and the `--since-green`
 snapshot `green_env.json`) to and from a **shared
 remote**, with no
 hand-rolled `actions/cache` glue or dedicated refresh job. Env:
@@ -973,17 +982,6 @@ marked [`@pytest.mark.xleak`](markers.md#pytestmarkxleak), or matches an
 [`--xleak`](#-xleak-pattern) pattern
 ([details](../guides/resource-leaks.md#expected-leaks-xleak)).
 
-### `--xleak PATTERN`
-
-Mark the leaks of matching tests as expected (repeatable): `--fail-on-leak`
-lists them as xleaked instead of failing the run, and the doctor shows them
-under XLEAKED. `PATTERN` is a nodeid glob (`*`, `?`); a fixture leak matches on
-`baseid::name`. Adds to `[tool.rstest] xleak`.
-
-```console
-$ rstest --fail-on-leak --xleak 'tests/integration/*'
-```
-
 The first test each worker runs is an unchecked **warm-up** (first-touch
 imports are not a per-test leak), so under `-n auto` one test per worker is not
 gated. What is measured, how leaks are attributed (resources a class, module
@@ -1001,6 +999,17 @@ To gate every run, including local ones, set `fail-on-leak = true` under
 can only turn the gate on, so a project that sets the key cannot turn it off
 from the command line. `--doctor-fail-on` is command-line only: put it in the
 CI step that invokes rstest.
+
+### `--xleak PATTERN`
+
+Mark the leaks of matching tests as expected (repeatable): `--fail-on-leak`
+lists them as xleaked instead of failing the run, and the doctor shows them
+under XLEAKED. `PATTERN` is a nodeid glob (`*`, `?`); a fixture leak matches on
+`baseid::name`. Adds to `[tool.rstest] xleak`.
+
+```console
+$ rstest --fail-on-leak --xleak 'tests/integration/*'
+```
 
 ### `--warn-on-dead-master-path`
 
@@ -1365,9 +1374,9 @@ rstest: /repo/pyproject.toml: ignoring [tool.rstest] reruns = "2" (expected a no
 Expected types: a non-negative integer (`reruns`, `worker-timeout`,
 `auto-quarantine`), an integer from 0 to 100 (`auto-quarantine-max`), a
 non-negative integer or `"auto"` (`numprocesses`), `true` or `false`
-(`reruns-only-known-flaky`), a string (`dist`, `collect`,
+(`reruns-only-known-flaky`, `fail-on-leak`, `xleak-strict`), a string (`dist`, `collect`,
 `order`, `output`, `quarantine`), a duration or whole seconds above 0
-(`deadline`), a list of glob strings (`projects`), and a
+(`deadline`), a list of glob strings (`projects`, `xleak`), a
 list of hostnames or CIDRs (`network-allow`), and a list of fixture names
 (`shared-fixtures`, see
 [Share one session fixture across workers](../guides/parallel-safety.md#share-one-session-fixture-across-workers)). `numprocesses` is checked in full: a
@@ -1382,8 +1391,8 @@ value passed as a flag.
 project list: the worker budget comes from the command-line `-n` (else
 `auto`), and `dist`, `order`, `output`, `reruns`, `worker-timeout` and the
 quarantine keys reach
-the projects only from the root command line; `network-allow` and
-`shared-fixtures`, which have no flag, come only from each project's own
+the projects only from the root command line; `network-allow`, `shared-fixtures`
+and `xleak-strict`, which have no flag, come only from each project's own
 config. Each project reads its own
 nearest `pyproject.toml`, so a project without one (configured by
 `pytest.toml`, `pytest.ini`, `tox.ini` or `setup.cfg`) picks up the root's
@@ -1488,14 +1497,14 @@ $ rstest tests -- -m "not slow" -k pattern
 ```
 
 Everything after `--` goes to the pytest session untouched, including names
-rstest would otherwise claim. At `-n 0` that is how you reach a plugin whose
-flag rstest owns, e.g. pytest-html's own layout with
+rstest would otherwise claim. That is how you reach a plugin whose
+flag rstest owns, at any worker count, e.g. pytest-html's own layout with
 `rstest -- --html=report.html` (rstest's own is [`--html`](#-html-path)).
 
 (Usually unnecessary: unknown flags forward automatically.)
 
-**Optional-value flags need `=`.** `--changed[=REV]`, `--shuffle[=SEED]` and
-`--debug[=PORT]` take a value only when it is attached with `=`. The bare
+**Optional-value flags need `=`.** `--changed[=REV]`, `--shuffle[=SEED]`,
+`--debug[=PORT]`, `--fork-pool[=core|app]` and `--auto-quarantine[=N]` take a value only when it is attached with `=`. The bare
 flag never consumes the next argument, so `--changed origin/main` means
 "`--changed` against `HEAD`, plus the test path `origin/main`". Write
 `--changed=origin/main`, `--shuffle=42`, `--debug=5679`.

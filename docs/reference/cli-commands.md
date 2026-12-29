@@ -62,6 +62,10 @@ The rstest run has
 installed plugin or a conftest expects an xdist controller, the summary lists
 it under `⚠ plugins that expect an xdist controller:` with what to do.
 
+The pytest side runs with your own `addopts`. If they hold pytest-xdist's
+`-n 4`, that run is a parallel xdist run, not a serial one, and the speed line
+compares rstest with xdist.
+
 Both runs cover the whole suite: `-x`/`--maxfail` from your args or `addopts`
 is lifted on each side, since pytest would stop at the first failure while
 rstest's other workers run on. The rstest run also has reruns off
@@ -86,8 +90,8 @@ to dispatch, or rstest hit an error (no usable interpreter, a failed spawn;
 an `Error:` line on stderr says which). A pre-existing red pytest run is reported as such, not blamed on
 rstest.
 
-`try` is the one command that needs **pytest installed on its own**. It runs
-the baseline as `python -m pytest` with the same interpreter rstest uses (the
+`try`, [`evaluate`](#evaluate) and [`plugin-check`](#plugin-check) need **pytest
+installed on its own**. They run the baseline as `python -m pytest` with the same interpreter rstest uses (the
 project's `.venv`, or whatever [`--python`](cli.md#-python-path-or-version)
 selects), so pytest must be importable there. A `pytest` on `PATH` from pipx
 or another environment doesn't count. If that baseline can't run (pytest
@@ -464,7 +468,7 @@ as `migrate-check` does; repeat with [`--audit-repeat`](#-audit-repeat-n), since
 probabilistic), then diffs against the `-n 0` oracle and classifies every test
 that fails **only** under parallelism, reusing `migrate-check`'s discriminators
 (`-n 0` at least twice + `--dist loadfile`, repeated with `--audit-repeat` and scoped to the failing files, plus one `-n 0` run of the whole selection) and verdicts
-(ISOLATION / WALL-CLOCK / ORDER-DEPENDENCY / INTRINSIC FLAKE / pre-existing).
+(ISOLATION / WALL-CLOCK / CONCURRENT RACE / ORDER-DEPENDENCY / INTRINSIC FLAKE / pre-existing).
 
 Where `migrate-check` is the onboarding preflight (unstable ids first, verbose
 per-verdict classification), `audit` is the focused fix-loop: it prints the
@@ -492,9 +496,9 @@ only `_RSTEST_SERIAL` and add the loop to your existing hook. A second
 definition of the same name replaces the first, so your original hook would
 silently stop running.
 
-Only ISOLATION and WALL-CLOCK failures go in the block. Serial is a **stopgap**
-for those; the report also names the real fix (reset leaked state, mock the
-clock). When a failure's error text names a shared resource, a `CAUSE:` line
+Only ISOLATION, WALL-CLOCK and CONCURRENT RACE failures go in the block. Serial
+is a **stopgap** for those; the report also names the real fix (reset leaked
+state, mock the clock, give each worker its own resource). When a failure's error text names a shared resource, a `CAUSE:` line
 under the test names it and the fix: a fixed port (bind port 0, e.g.
 pytest-asyncio's `unused_tcp_port`), one shared database (pytest-postgresql,
 pytest-django, or a `worker_id` suffix) or one shared home directory
@@ -806,7 +810,7 @@ See [Verify no test was dropped](../guides/sharding.md#verify-no-test-was-droppe
 
 ### `cache-compact`
 
-Maintenance: fold remote segments (durations, flakes, coverage, run history and
+Maintenance: fold remote segments (durations, fixture scope costs, flakes, coverage, run history and
 green snapshots) into a fresh `base.json` and prune them, then exit without
 running tests. Keeps the segment count (and pull size) down;
 optional: pull/push work without it. Run occasionally (nightly, or on merge to
@@ -898,7 +902,7 @@ nodeid exits `1` and prints substring suggestions; with `--json` it exits `0`
 with `"found": false` so tooling can probe nodeids cheaply.
 
 It also counts the test's **flips** (a pass only on rerun, or a failure right
-after a pass) and says whether the next run will
+after a pass on the same clean commit in the same environment) and says whether the next run will
 [auto-quarantine](cli.md#-auto-quarantinen) it, at the `[tool.rstest]
 auto-quarantine` threshold (`flipped 4x: auto-quarantined on the next run`).
 `--json` carries `history.flips`, `history.auto_quarantine_at` and
@@ -950,8 +954,7 @@ $ rstest flaky
 ```
 
 A test is listed when it has at least one **flip** in its recorded history: a
-run that passed only on rerun, or a failure right after a passing run (the
-same rule as [`--auto-quarantine`](cli.md#-auto-quarantinen)). Tests are
+run that passed only on rerun, or a failure right after a passing run on the same clean commit and in the same environment (the same rule as [`--auto-quarantine`](cli.md#-auto-quarantinen)). Tests are
 ranked by flips, then by the newest flip. The columns:
 
 - `flips`: flips across the recorded runs.
@@ -1200,7 +1203,7 @@ Artifacts expire (GitHub's default is 90 days; the action keeps them 30, or 7
 with `cache-backend: artifact`), which caps how far back the history reaches.
 
 rstest drives the [`gh` CLI](https://cli.github.com/), which owns auth
-and pagination: without `gh` on `PATH` the command exits `2` naming
+and pagination: without `gh` on `PATH` the command exits `1` naming
 `gh auth login`. The token needs `actions:read` on each repo; `GITHUB_TOKEN`
 covers only its own repo, so an org's private repos need a GitHub App token
 or a PAT (`GH_TOKEN`). A repo the token can't read gets an `unreachable`
@@ -1228,7 +1231,7 @@ artifacts never are. A pipeline that uploaded none still counts toward the
 which caps how far back the history reaches.
 
 rstest drives the [`glab` CLI](https://docs.gitlab.com/cli/), which owns auth
-and pagination: without `glab` on `PATH` the command exits `2` naming
+and pagination: without `glab` on `PATH` the command exits `1` naming
 `glab auth login`. In CI, set `GITLAB_TOKEN` to a group or personal access
 token with `read_api`; do not set it to `CI_JOB_TOKEN`, which GitLab rejects
 there. For a self-managed instance, set `GITLAB_HOST` too. A project the

@@ -32,6 +32,7 @@ The classes, by what actually differs:
 | Plugin controller-hook gating | (was a crash) | pytest-retry, pytest-rerunfailures | (rstest-side, fixed) |
 | Order-dependent serial baseline | the outcome (baseline side) | sqlalchemy | isolate the order-dependent tests |
 | Leaked-resource warning attribution | the outcome, or the exit code | aiohttp | close sockets in the test that opens them |
+| Lazy-collection import side effects | the outcome, or the nodeid | pandas | import what the test relies on |
 
 ---
 
@@ -312,7 +313,7 @@ at that moment**, and that test fails. In serial order the collection point is
 stable, so the baseline is clean; under any parallel runner the tests around it
 change and the failure lands somewhere else. The 2026-11-10 cold-cache
 benchmark runs measured 99.91-99.98% parity (1 to 4 mismatched tests per run;
-the warm runs that day measured 100%; see
+the warm runs that day measured 99.98-100%; see
 [Benchmarks](benchmarks.md)). In an earlier sample (2026-09-26, `-n 8`),
 rstest failed
 `test_connector.py::test_tcp_connector_do_not_raise_connector_ssl_error[domain name]`
@@ -342,6 +343,32 @@ fixture) that opens it, so nothing is left for the garbage collector.
 **rstest side:** [`--fail-on-leak`](cli.md#-fail-on-leak) and the
 [`--doctor`](../guides/doctor.md) leak report name the test that leaves a file
 descriptor open after its teardown, which is the one to fix.
+
+---
+
+## 11. Lazy collection: import side effects
+
+### pandas: 3 of 193,843 tests
+
+A suite this large gets [lazy collection](../concepts/lazy-collection.md) by
+default: each worker imports only the test files it runs. Three pandas tests
+rely on another module having been imported first, which pytest's full
+collection does for them:
+
+- `api/test_api.py::TestApi::test_api` expects `internals` among the names in
+  `pandas.api`. That submodule is not imported by `import pandas`, so the name
+  is missing and the test fails.
+- `frame/indexing/test_setitem.py::TestDataFrameSetItem::test_setitem_with_ea_name[decimal]`
+  and `[decimal2]` are generated from the extension dtypes registered at import
+  time. The `decimal` ones are registered by the test package
+  `pandas/tests/extension/decimal`, so without it these two tests are not
+  collected.
+
+**rstest side:** `--collect full` makes every worker import every test file, as
+pytest and xdist do; xdist matches pytest on all three.
+
+**Upstream fix:** import `pandas.api.internals` and the `decimal` extension
+module in the tests that need them.
 
 ---
 

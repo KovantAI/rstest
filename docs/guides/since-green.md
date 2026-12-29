@@ -8,8 +8,7 @@ green?", from different angles:
   of the last fully green run. It narrows what gets **collected**.
 - [`--incremental`](../reference/cli.md#-incremental) collects the whole
   suite, then **skips** every test that passed last run and whose executed
-  source is byte-identical now. It needs no git, but needs a warm coverage
-  index.
+  code is unchanged now. It needs no git, but needs a warm coverage index.
 
 Both keep their state in [`.rstest_cache`](../concepts/caching.md).
 
@@ -70,7 +69,9 @@ The baseline moves to `HEAD` only when **all** hold:
 - **The run is fully green** (exit 0). A red run leaves the baseline where it
   was, so the change that broke a test stays in the diff, and its tests keep
   being selected, until a run passes. A run where nothing is affected counts
-  as green.
+  as green. So does a run whose only failures are
+  [quarantined](flaky-tests.md#ring-fence-quarantine): the baseline moves, and their test
+  files are selected again on every run until they pass.
 - **The run is not narrowed further.** A green run with `-k`, `-m`, a path,
   `--deselect`, `--budget` or `--shard K/N` leaves tests out, so it keeps the
   old baseline and says so. Sharded jobs therefore never move the baseline
@@ -167,9 +168,13 @@ rstest: --incremental: 3 of 5 test(s) unchanged since last green -> skipped (cac
 5 passed in 0.22s (3 cached)
 ```
 
-A test is skipped only if it passed last run **and** every file it executed,
-its own test file, and every first-party module its test file imports
-(transitively) are byte-identical now. A failing test is never green, so it
+A test is skipped only if it passed last run **and** the code it depends on
+is unchanged: the functions it ran, plus the module-level code of every file
+it executed, of its own test file, and of every first-party module that file
+imports (transitively). Editing another function in the same file, a comment
+or a blank line does not re-run it. The
+[reference](../reference/cli.md#-incremental) lists the cases where a file is
+compared whole. A failing test is never green, so it
 runs every time until it passes. Outcomes are recorded after every eligible
 run, red or green, so unlike `--since-green` a single failure doesn't make the
 rest of the suite rerun.
@@ -185,13 +190,16 @@ a narrower `--cov` turns any edit outside it into a full run, with a warning.
 Skipping is **off for the run**, silently (no `(N cached)` in the summary),
 when a config file (`pyproject.toml`, `pytest.ini`, `setup.cfg`, `tox.ini`,
 `.coveragerc`, the pytest 9 names) or any `conftest.py` changed, or when any
-git-tracked non-Python file changed. Untracked data files are not watched.
+git-tracked non-Python file changed. Documentation and repository files
+(`*.md`, `docs/`, `.github/` and similar) usually don't turn it off; see the
+[reference](../reference/cli.md#-incremental) for when they do. Untracked data
+files are not watched.
 
 It needs the parallel pool with full collection and `--dist load`. Under
 `-n 0`/`-n 1`, another `--dist`, `--collect lazy`, `--shard` or `--shuffle`,
 it runs everything with a note (`--incremental needs the parallel pool with
-full collection and --dist load ...`). `-n auto` sizes a quick suite (a few
-seconds of cached test time) down to one worker, which trips this: pass an
+full collection and --dist load ...`). `-n auto` sizes a very quick suite
+(under 0.25 seconds of cached test time) down to one worker, which trips this: pass an
 explicit `-n N` there.
 
 ## Telling what was skipped
@@ -216,7 +224,7 @@ CI steps that expect a report file must tolerate its absence, as for
 **Locally** both work out of the box: `.rstest_cache` sits at the rootdir and
 survives between runs. A typical loop is `rstest --since-green` while
 committing as you go, with a full `--cov --cov-context=test` run now and then
-to keep the index tight; or `rstest -n auto --incremental --cov=. --cov-context=test`
+to keep the index tight; or `rstest -n 4 --incremental --cov=. --cov-context=test`
 if you'd rather not commit to advance anything.
 
 **In CI** the state must survive the job:
@@ -224,8 +232,8 @@ if you'd rather not commit to advance anything.
 - Persist `.rstest_cache` as a directory, as the
   [CI quickstart](ci-quickstart.md#github-actions) recipe and the bundled
   action's default `actions/cache` backend do. The `--cache-remote`
-  [shared cache backend](ci-shared-cache.md) merges durations, flakes, the run
-  history, the coverage index and the green snapshot (`green_env.json`); it
+  [shared cache backend](ci-shared-cache.md) merges durations, fixture scope costs,
+  flakes, the run history, the coverage index and the green snapshot (`green_env.json`); it
   does not carry `since_green_baseline.json` or `incremental_outcomes.json`. If you cache individual files, include them
   ([Rules for every CI cache](ci-shared-cache.md#ci-cache-rules)).
 - For `--since-green`, check out with full history (`fetch-depth: 0`) so the

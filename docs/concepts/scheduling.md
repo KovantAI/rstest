@@ -78,7 +78,7 @@ the run's tests, rstest can't tell which tests are slow, so under
 worker instead of 16, still at most 64 tests). A file of slow tests then
 spreads over several workers instead of landing on one as a single chunk.
 On aiohttp at `-n 8`, 34 proxy tests take 153s together; as one chunk they
-held a cold run to 150s, and with small chunks it finishes in 72s, close
+held a cold run to 150s, and with small chunks it finishes in 70s, close
 to the warm run. The cost is a few more round-trips on a large suite of
 fast tests (packaging, 61,000 tests: no measurable change).
 
@@ -135,7 +135,7 @@ time to the run. With `-v`, rstest prints what leads the queue, for example
 `rstest: fail-fast: leading with 2 recent failures, 14 near changes, 3 flaky`.
 
 With neither the flag nor `[tool.rstest] order` set, rstest picks
-`fail-fast` under `--watch` and `throughput` otherwise.
+`fail-fast` under `--watch` or `--budget`, and `throughput` otherwise.
 
 Fail-fast has no effect, and an explicit `--order fail-fast` warns, under:
 

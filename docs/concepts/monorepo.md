@@ -38,7 +38,10 @@ projects = ["libs/*", "services/api"]
 ```
 
 Passing an explicit path (`rstest libs/core`) opts out of monorepo mode and
-runs that project alone.
+runs that project alone: one session with the project's pytest config, but
+the root's `[tool.rstest]`, working directory and interpreter. The project's
+own `[tool.rstest]` (`numprocesses`, `reruns`, ...) is not read. To run it as monorepo mode
+would, run `rstest` from inside the project.
 
 ## Session isolation
 
@@ -114,7 +117,7 @@ flag is silently dropped.
 | `-n` | split into per-project shares (see [Worker budget](#worker-budget-and-scheduling)) |
 | `--python`, `--dist`, `--order`, `--output` (except `json`/`tap`), `--reruns`, `--only-rerun`, `--quarantine`, `--auto-quarantine`, `--auto-quarantine-max`, `--worker-timeout`, `--doctor`, `--doctor-fail-on` | forwarded to every project |
 | `--changed[=REV]`, `--changed-strict` | classified once at the root, then forwarded to the directly changed projects (see [Changed-aware runs](#changed-aware-runs)) |
-| `--timeout`, `--collect`, `--incremental`, `--reruns-only-known-flaky`, `--fork-pool` | forwarded to every project |
+| `--timeout`, `--deadline`, `--budget`, `--collect`, `--incremental`, `--reruns-only-known-flaky`, `--fork-pool`, `--xleak`, `--warn-on-dead-master-path` | forwarded to every project |
 | `--fail-on-leak`, `--durations-regress`, `--require-baseline` | forwarded; each gate applies per project, and a project that fails its gate fails the root through the merged exit code |
 | `--stress-new` | forwarded; each project stresses its own new and edited tests, and a project that runs at `-n 0` skips it |
 | `--shuffle[=SEED]` | resolved once at the root, so every project uses the same seed. A bare `--shuffle` picks one and prints `rstest: shuffle seed <N> for every project (reproduce with --shuffle=<N>)`. Each project still needs `-n 2` or more, so a project whose share is one worker errors |

@@ -29,7 +29,7 @@ Everything pytest does (via a vendored pytest core), plus:
 | Feature | Flag / API | Notes |
 |---|---|---|
 | Duration-aware scheduling | `--dist load` (default) | duration cache runs slowest tests first; module locality preserved |
-| Collection strategy | `--collect full/lazy` (default: auto) | auto picks [lazy](../concepts/lazy-collection.md) for large warm-cache parallel runs: each file is collected once and runs whole on one worker; `full` everywhere else |
+| Collection strategy | `--collect full/lazy` (default: auto) | auto picks [lazy](../concepts/lazy-collection.md) for large warm-cache parallel runs: each file is collected once and stays on one worker unless it is well over an even share; `full` everywhere else |
 | Affinity modes | `--dist loadfile/loadscope/loadgroup` | file, fixture-scope, or `xdist_group` affinity (xdist-compatible) |
 | Broadcast mode | `--dist each` | every worker runs the full suite (xdist `--dist=each`) on the same interpreter, for repeat-run validation; outcomes keyed [`[gwN]`](../concepts/glossary.md#worker-id) |
 | Crash recovery | automatic | crashed test reported failed; worker respawns; run completes |
@@ -45,7 +45,7 @@ Everything pytest does (via a vendored pytest core), plus:
 | Coverage | `--cov`, `--cov-report`, `--cov-fail-under` | pytest-cov (install it in your project), combined across workers; see [Coverage](../guides/coverage.md) |
 | Per-test timeout | `--timeout SECS`, `@pytest.mark.timeout` | interrupts the test in-process with a traceback; no pytest-timeout needed |
 | Hang watchdog | `--worker-timeout SECS` | kills + replaces a worker stuck on one test |
-| Project config | `[tool.rstest]` in pyproject | committed defaults for `-n`, `--dist`, `--reruns`, `--reruns-only-known-flaky`, `--worker-timeout`, `--collect`, output, monorepo `projects`, `order`, the quarantine settings, and `network-allow` ([keys](../reference/cli.md#configuration-file)) |
+| Project config | `[tool.rstest]` in pyproject | committed defaults for `-n`, `--dist`, `--reruns`, `--reruns-only-known-flaky`, `--worker-timeout`, `--collect`, output, monorepo `projects`, `order`, the quarantine settings, `deadline`, the leak gate, `shared-fixtures` and `network-allow` ([keys](../reference/cli.md#configuration-file)) |
 | Worker attribution | automatic | `[gwN]` on `-v` lines and failure headers |
 | Failures by cause | automatic | failures sharing an exception, message and project frame print as one cause above the summary; one CI annotation per cause; `failure_groups` in `--report-json` |
 | Network report | `--doctor`, `[tool.rstest] network-allow` | lists every test that connects outside loopback and the host it reached; pair with pytest-socket to fail them |

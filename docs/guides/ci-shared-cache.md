@@ -52,7 +52,8 @@ recipe therefore:
    `--cache-remote rcache --cache-pull --cache-push`) with
    `--report-json shard.K.json`;
 3. uploads only the segment each shard wrote, and only from trusted
-   default-branch builds: whoever can push segments can steer a later
+   default-branch builds (the GitHub-artifact recipe uploads from every run, but
+   warms only from default-branch push runs): whoever can push segments can steer a later
    `--changed` selection or `--reruns-only-known-flaky`
    ([trust boundary](../concepts/caching.md#trust-boundary));
 4. gates on `rstest shard-verify shard.*.json` in a job after the matrix,
@@ -90,7 +91,8 @@ restored. The bundled action already leaves them out. Wherever you persist
 - **Cache only the files that matter** where the provider takes file paths:
   `durations.json`, `flakes.json`, `coverage_index.json`, `wall.json`,
   `collect.json`, `mode_wall.json`, `selected_files.json`, `since_green_baseline.json`, `incremental_outcomes.json`, `history.msgpack`,
-  `fixture_uses.json`, `absorbed.json` and `green_env.json` under `.rstest_cache/`. Without `history.msgpack`, auto-quarantine has no history
+  `fixture_uses.json`, `scope_costs.json`, `memory.json`, `absorbed.json` and
+  `green_env.json` under `.rstest_cache/`. Without `history.msgpack`, auto-quarantine has no history
   to work from and quarantines nothing. (With `--cache-pull`, the history
   arrives through the shared cache instead.)
 - **Turn journaling off** with `RSTEST_NO_REPLAY_JOURNAL=1` if you won't
@@ -234,17 +236,22 @@ or not.
 For teams already on cloud storage, point `--cache-remote` straight at the
 bucket: rstest drives the `aws` / `gcloud` CLI the runner already has, with
 credentials from the OIDC role (no SDK). Immutable, uniquely-named segments
-make concurrent pushes safe. For a single, unsharded job that is the whole
-recipe:
+make concurrent pushes safe. A single, unsharded job needs one step. It pulls
+on every event and pushes only from `main`, because whoever can push can steer
+later runs ([trust boundary](../concepts/caching.md#trust-boundary)):
 
 ```yaml
 permissions: { id-token: write, contents: read }
 steps:
   - uses: aws-actions/configure-aws-credentials@v4
     with: { role-to-assume: arn:aws:iam::…:role/ci, aws-region: us-east-1 }
-  - run: rstest -n auto --cache-remote s3://ci-cache/rstest --cache-pull --cache-push
-           --cache-compact-threshold 50
+  - run: >-
+      rstest -n auto --cache-remote s3://ci-cache/rstest --cache-pull
+      ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--cache-push --cache-compact-threshold 50' || '' }}
 ```
+
+The condition keeps honest PR jobs from writing; the role is the real control.
+Let only `main` assume a role that can write, and give PR jobs a read-only one.
 
 **A shard matrix needs the snapshot layout** from
 [One snapshot per shard matrix](#one-snapshot-per-shard-matrix): one job

@@ -26,7 +26,8 @@ rstest 0.17.0 — monorepo: 3 projects, 8 workers (libs/cli:-n2, libs/core:-n4, 
 Run `rstest` from a root that has **no pytest configuration of its own**:
 rstest finds each package by its pytest config and runs them all. Passing an
 explicit path (`rstest libs/core`) opts out of monorepo mode and runs that
-project alone. The full discovery rules (search depth, which config files
+project alone, with its own pytest config but the root's `[tool.rstest]`,
+working directory and interpreter. The full discovery rules (search depth, which config files
 count, what's pruned) are in
 [Monorepo mode](../concepts/monorepo.md#discovery).
 
@@ -77,7 +78,8 @@ order-sensitive package; root command-line flags override everywhere.
   ([CI quickstart](ci-quickstart.md)). A path argument (`rstest libs/core`)
   is not a split: it
   [opts out of monorepo mode](../concepts/monorepo.md#discovery) and
-  runs one session under the root's config and interpreter.
+  runs one session with the root's `[tool.rstest]`, working directory and
+  interpreter.
 
 ## Environments
 

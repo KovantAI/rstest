@@ -1,7 +1,7 @@
 # Report JSON
 
 `rstest --report-json FILE` writes a per-test outcome snapshot after the run.
-The schema is stable and intended for tooling (dashboards, flake tracking,
+The schema is versioned (`meta.schema`) and intended for tooling (dashboards, flake tracking,
 result diffing).
 
 ```console
@@ -301,7 +301,7 @@ The stream closes with exactly one `sessionfinish`:
 | `counts` | object | outcome tallies: the same keys and accounting as the snapshot's `meta.counts` |
 
 `exitstatus` reflects the test session only. Post-run gates
-(`--fail-on-leak`, `--durations-regress`, `--doctor-fail-on`,
+(`--fail-on-leak`, `--durations-regress`, `--doctor-fail-on`, `--stress-new`,
 `--cov-fail-under`, `--cov-diff-fail-under`; see
 [Exit codes](exit-codes.md#gating-ci-on-exit-code-and-report)) run **after** this envelope is
 streamed, so they cannot change it: a green session that fails a gate still
@@ -343,10 +343,10 @@ It is a **separate document** from the run snapshot above; combine with
 
 ```json
 {
-  "schema": 3,
+  "schema": 4,
   "rstest_version": "0.17.0",
   "workers": 8,
-  "wall_seconds": 68.4,
+  "wall_seconds": 86.0,
   "startup_seconds": 0.6,
   "fork_prewarm": false,
   "tests": 2048,
@@ -367,21 +367,23 @@ It is a **separate document** from the run snapshot above; combine with
     ]
   },
   "parallel_efficiency": {
-    "realized_speedup": 6.04,
+    "realized_speedup": 4.8,
     "ideal_speedup": 8,
-    "efficiency_pct": 75.4,
+    "efficiency_pct": 60.0,
     "workers_busy": [
-      { "worker": "gw3", "busy_seconds": 68.0, "tests": 240 },
+      { "worker": "gw3", "busy_seconds": 84.9, "tests": 240 },
       { "worker": "gw1", "busy_seconds": 41.2, "tests": 268 }
     ],
-    "imbalance_pct": 39.4,
+    "imbalance_pct": 51.5,
     "long_pole_seconds": 84.1
   },
   "fixtures": [
-    { "name": "pg_database", "scope": "session", "count": 8, "total_seconds": 31.2 },
-    { "name": "feature_flags", "scope": "function", "count": 206, "total_seconds": 4.3,
-      "constant": true, "projected_saving_seconds": 0.52 }
+    { "name": "tests::pg_database", "scope": "session", "count": 8, "total_seconds": 31.2,
+      "teardown_seconds": 1.6 },
+    { "name": "tests::feature_flags", "scope": "function", "count": 206, "total_seconds": 4.3,
+      "teardown_seconds": 0.0, "constant": true, "projected_saving_seconds": 0.52 }
   ],
+  "fixture_grouping": null,
   "slowest_files": [
     { "file": "tests/test_e2e.py", "total_seconds": 84.1, "pct": 20.4 }
   ],
@@ -399,7 +401,9 @@ It is a **separate document** from the run snapshot above; combine with
     "overrides": [
       { "nodeid": "tests/test_e2e.py::test_full_flow", "slowest_seconds": 83.2, "runs": 41, "timeout": 250 }
     ]
-  }
+  },
+  "drift": null,
+  "network": null
 }
 ```
 
@@ -408,7 +412,7 @@ generated [Doctor report field reference](output-schemas.md#doctor-report),
 which is built from the Rust type and so always matches the code. What that
 reference doesn't spell out:
 
-- **`schema`** is the document version, currently `3`.
+- **`schema`** is the document version, currently `4`.
 - **`wall_seconds` depends on the worker count**: compare it across runs only
   at equal `-n`. **`test_time_seconds`** (summed per-test durations) is
   worker-count-independent and is the stable metric to trend. Every per-test
@@ -465,8 +469,10 @@ reference doesn't spell out:
   truncated); tests with no recorded worker are bucketed as `"serial"`.
   `imbalance_pct` is `100 × (busiest − idlest) / busiest`. `long_pole_seconds`
   is the slowest single test, the hard floor no worker count beats.
-- **`fixtures[]`**: fixture name, pytest scope, setup count and summed setup
-  time, slowest first, at most 50. `constant` (present only when `true`)
+- **`fixtures[]`**: fixture name as `baseid::argname` (`tests::db` is `db` from
+  `tests/conftest.py`), pytest scope, setup count, summed setup time
+  (`total_seconds`) and summed teardown time (`teardown_seconds`), slowest
+  setup first, at most 50. `constant` (present only when `true`)
   marks a function-scoped fixture that returned the same immutable builtin
   value on every call in every worker, a scope-promotion candidate;
   `projected_saving_seconds` (present only when non-zero) is the wall time
@@ -488,7 +494,8 @@ reference doesn't spell out:
 `slowest_files`); `2` added the `parallel_efficiency` object; `3` added the
 per-fixture `constant` / `projected_saving_seconds` scope-promotion fields,
 the `coverage_waste` object, and the `startup_seconds` / `fork_prewarm`
-fields. The `leaks` array is a conditional, no-bump
+fields; `4` changed `fixtures[].name` from the bare fixture name to
+`baseid::argname` and added `fixtures[].teardown_seconds`. The `leaks` array is a conditional, no-bump
 addition (omitted when empty); read a missing key as no leaks. The
 `timeouts`, `drift` and `network` objects are no-bump additions too: a
 current document always carries them (`null` when they don't apply), and an

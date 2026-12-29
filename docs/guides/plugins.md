@@ -219,8 +219,9 @@ script, Makefile).
 
 **Options with no equivalent.** The plugin's `timeout_method`,
 `timeout_func_only` and `session_timeout` are dropped the same way: rstest's
-timeout always covers the call phase only and always uses a signal, and
-nothing bounds the whole session.
+timeout always covers the call phase only and always uses a signal. To bound
+the whole run, use [`--deadline`](../reference/cli.md#-deadline-duration) in
+place of `session_timeout`.
 
 **Windows.** `--timeout` and `@pytest.mark.timeout` cannot interrupt the test
 in-process there; only the per-test
@@ -389,7 +390,7 @@ not a Python controller. This table is the precise contract at `-n ≥ 2`:
 | Hook | Behavior at `-n ≥ 2` | Why |
 |---|---|---|
 | `pytest_configure` / `pytest_unconfigure` | Runs per worker | Standard per-session hook |
-| `pytest_collection_modifyitems` | Deselection honored; **reordering ignored** | Dispatch is index-into-verified-collection, duration-first: use `-n 0` or an affinity [`--dist`](../reference/cli.md) mode to preserve order ([xdist hooks](../concepts/xdist-hooks.md)) |
+| `pytest_collection_modifyitems` | Deselection honored; **your order is only a starting point** | Dispatch starts from your order, but cached slow tests (1s or more) go first and tests on different workers run concurrently: use `-n 0` or an affinity [`--dist`](../reference/cli.md) mode to preserve order ([xdist hooks](../concepts/xdist-hooks.md)) |
 | `pytest_terminal_summary` | Runs per worker; what a plugin or conftest writes is printed in the run's summary, where pytest puts it (one section per worker, identical sections once) | Worker stdout is not the terminal: each section is sent to the orchestrator. Output printed at `pytest_sessionfinish` (pytest-codspeed's table) comes through the same way |
 | Other terminal painting (live per-test output, a repainted summary) | Runs per worker, **output not shown** | rstest owns the terminal; use `-n 0` when you want a plugin's own rendering |
 | `pytest_runtest_protocol` (custom replacements) | Runs, but interplay with dispatch only exercised for the plugins listed above | Dispatch owns `nextitem`/phase streaming: report surprises |

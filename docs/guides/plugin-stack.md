@@ -55,8 +55,8 @@ line (from `addopts` alone a parallel run writes no report), pytest-html's
 `--html` becomes rstest's native report (pytest-html's own layout takes
 `rstest -- --html=...`), pytest-sugar needs a `-n 0` run for its
 rendering (`--output bar` is the parallel equivalent), and pytest-timeout
-must be uninstalled or disabled with
-`-p no:timeout`.
+must be uninstalled, or disabled with
+`-p no:timeout` on the rstest command line if an old pytest job still needs it.
 
 ## Plugin versions vs the vendored pytest 9
 

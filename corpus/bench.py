@@ -529,9 +529,9 @@ COLD_FLOOR, WARM_FLOOR = 1.2, 2.0
 
 
 def _resolve_floor(floor, cold):
-    """An explicit --floor wins. Otherwise 2.0x warm, 1.2x cold: a cold run
-    dispatches in collection order, so a suite with one long file (aiohttp,
-    1.26-1.29x cold) can never reach 2.0x; 1.2x still catches a fall to serial."""
+    """An explicit --floor wins. Otherwise 2.0x warm, 1.2x cold. The cold floor
+    dates from before 0.15, when aiohttp's one long file held a cold run to
+    1.26-1.29x (about 2.8x since); 1.2x still catches a fall to serial."""
     if floor is not None:
         return floor
     return COLD_FLOOR if cold else WARM_FLOOR

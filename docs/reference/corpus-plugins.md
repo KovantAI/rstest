@@ -4,7 +4,7 @@ This maps every pytest plugin that **actually loads** during a
 compatibility-corpus (`corpus/` in the repo) run to the suite(s) that load it.
 It is the runtime-evidence half of the
 [top-100 plugin matrix](top-100-plugins.md): where that table classifies plugins
-(81 verified: 80 `V` and 1 `V*`; 19 inferred `i`), this table records the ones a real suite
+(all 100 verified: 99 `V` and 1 `V*`), this table records the ones a real suite
 loads *and still meets the corpus parity floor under rstest*.
 
 ## What "exercised" means here, and doesn't
@@ -19,8 +19,8 @@ It is **not** proof every plugin feature is verified:
 - A suite may load a plugin without exercising its feature (e.g.
   `pytest-benchmark` measures under the pool only with a measuring flag, which
   the corpus never passes, so its measurement path is inert there; `pytest-codspeed` measures only when `--codspeed` or
-  `CODSPEED_ENV` is set, which the corpus never does, and even then prints its
-  results table only at `-n 0`; benchmark at `-n 0`).
+  `CODSPEED_ENV` is set, which the corpus never does. When enabled, it prints
+  each worker's results table; benchmark at `-n 0` for the steadiest numbers).
 - Some suites run pinned below `-n auto` (`-n 0`, `-n 4`, `--collect lazy`); a
   plugin whose *only* corpus evidence is an `-n 0` suite carries **no parallel
   evidence**: flagged below.
@@ -68,7 +68,7 @@ corpus parity floor under rstest.
 | time-machine | 1 | structlog | ✅ parallel |
 | typeguard | 1 | tenacity | ✅ parallel |
 
-**28 distinct plugin distributions across 23 suites.**
+**30 distinct plugin distributions across 24 suites.**
 
 > `pytest-xdist`, `pytest-cov`, `pytest-timeout` register `pytest11` entry points
 > but rstest **supersedes** them (native `-n`, `--cov`, `--timeout`); here they
@@ -82,8 +82,9 @@ corpus parity floor under rstest.
 - **Loaded but feature inert or unreported under the pool**:
   `pytest-benchmark` (no measuring flag in the corpus), `pytest-codspeed`
   (inactive without `--codspeed`), `pytest-sugar` (terminal
-  plugin, paints at `-n 0`; `--output bar` is the parallel equivalent). Coexistence is proven; the *feature* is `-n 0`-only by
-  the plugin's own design.
+  plugin, paints at `-n 0`; `--output bar` is the parallel equivalent). Coexistence is
+  proven here; the measuring modes of pytest-benchmark and pytest-codspeed are
+  covered by e2e gates, and only pytest-sugar's display needs `-n 0`.
 
 ## Suites with no plugins (core pytest only)
 
