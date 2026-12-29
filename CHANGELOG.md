@@ -38,6 +38,14 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **The automatic lazy choice can find out that lazy is slower.** It compares
+  the last lazy run with the last full one, but once it picked lazy it never
+  ran full collection again, so with the full record aged out, or taken at
+  another worker or test count, a slower lazy stayed picked. The next run with
+  the same args now uses full collection once, with a note, and the faster
+  mode is kept. The first run with a cold cache no longer counts as the full
+  measurement: it was scheduled without timings. See
+  [Lazy collection](docs/concepts/lazy-collection.md#auto-default).
 - **Idle lazy workers no longer sit on their last test.** Under
   `--collect lazy` a worker holds its last test until no more work can reach
   it, and another worker's own queue or collection counted as such work even

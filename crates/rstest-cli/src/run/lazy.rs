@@ -282,14 +282,27 @@ pub(super) fn collect_lazy(
                         .replace('\\', "/")
                 })
                 .collect();
-            let selected = selection::load_selected_files(&selection::selection_key(args));
-            lazy_layout_fits(
+            let key = selection::selection_key(args);
+            let selected = selection::load_selected_files(&key);
+            let fits = lazy_layout_fits(
                 cache.get(),
                 selected.as_ref(),
                 &rel,
                 n,
                 walls::load_collect(),
-            ) && !lazy_measured_slower(&walls::load_mode_walls(), n)
+            );
+            let recorded = walls::load_mode_walls();
+            if !fits || lazy_measured_slower(&recorded, n) {
+                return Ok(false);
+            }
+            let remeasure = full_needs_measuring(&recorded, n, &key);
+            if remeasure {
+                sink.warn(
+                    "rstest: using full collection for this run, to compare its time \
+                     with lazy collection's; pass --collect lazy to skip this",
+                );
+            }
+            !remeasure
         }),
     }
 }
@@ -373,14 +386,40 @@ pub(super) const LAZY_SLOWER_MARGIN: f64 = 1.05;
 /// pays once per worker). An aged-out record (`RSTEST_WALL_TTL_DAYS`) lets
 /// auto try lazy again.
 pub(super) fn lazy_measured_slower(walls: &walls::ModeWalls, n: usize) -> bool {
-    let (Some(full), Some(lazy)) = (walls.full, walls.lazy) else {
+    let (Some(full), Some(lazy)) = (&walls.full, &walls.lazy) else {
         return false;
     };
-    let similar = |a: usize, b: usize| a.abs_diff(b) as f64 <= 0.05 * a.max(b) as f64;
-    full.workers == n
-        && lazy.workers == n
-        && similar(full.tests, lazy.tests)
-        && lazy.secs > full.secs * LAZY_SLOWER_MARGIN
+    lazy.workers == n && comparable(full, lazy) && lazy.secs > full.secs * LAZY_SLOWER_MARGIN
+}
+
+/// Same worker count, and test counts within 5% of each other.
+fn comparable(a: &walls::ModeWall, b: &walls::ModeWall) -> bool {
+    a.workers == b.workers && a.tests.abs_diff(b.tests) as f64 <= 0.05 * a.tests.max(b.tests) as f64
+}
+
+/// Whether auto-lazy should run full collection once, so that
+/// [`lazy_measured_slower`] has something to compare: this same selection
+/// already ran lazy at `n` workers, and no full run matches it (none recorded,
+/// aged out, or from another worker count or suite size). Auto on lazy never
+/// records a full run by itself, so without this a slower lazy stays picked.
+///
+/// Only a whole-suite-sized lazy run asks for it: on a narrow `-k` run lazy
+/// clearly wins. A full run newer than the lazy one already had its turn: when
+/// it still doesn't match (`-x` cut it short), lazy goes next instead of full
+/// collection on every run.
+// ponytail: one record per mode, so a worker count that keeps changing
+// re-measures after each change; key the records by worker count if that shows.
+pub(super) fn full_needs_measuring(walls: &walls::ModeWalls, n: usize, selection: &str) -> bool {
+    let Some(lazy) = &walls.lazy else {
+        return false;
+    };
+    lazy.workers == n
+        && lazy.selection == selection
+        && lazy.tests >= AUTO_LAZY_MIN_TESTS
+        && walls
+            .full
+            .as_ref()
+            .is_none_or(|full| !comparable(full, lazy) && full.epoch < lazy.epoch)
 }
 
 /// Wall time a lazy long-pole file may add over an even per-worker share

@@ -58,11 +58,12 @@ fn stamped_walls_round_trip_and_unstamped_ones_read_unrecorded() {
         workers: 2,
         tests: 10,
         epoch: now,
+        selection: "key".into(),
     };
     let stored = StoredModeWalls {
         schema: SCHEMA,
         walls: ModeWalls {
-            full: Some(m),
+            full: Some(m.clone()),
             lazy: None,
         },
     };
