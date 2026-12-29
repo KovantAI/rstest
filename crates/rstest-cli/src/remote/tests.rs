@@ -69,6 +69,8 @@ fn cov_seg(id: &str, at: u64, files: &[CovFileSpec]) -> Segment {
 
 #[test]
 fn write_local_overlays_durations_and_flakes_onto_local_cache() {
+    // Paths resolve against the cwd, which sibling tests change.
+    let _held = crate::test_env::lock();
     use crate::reporting::flakes;
     use crate::scheduling::durations;
     let dir = std::env::temp_dir().join(format!("rstest-write-local-{}", std::process::id()));
@@ -1125,6 +1127,8 @@ fn segment_from_run_carries_scope_cost_means() {
 
 #[test]
 fn own_setup_rides_push_and_pull_into_the_scheduling_cost() {
+    // Paths resolve against the cwd, which sibling tests change.
+    let _held = crate::test_env::lock();
     use crate::scheduling::durations;
     let report = |when: &str, d: f64| -> crate::proto::Report {
         serde_json::from_value(serde_json::json!({

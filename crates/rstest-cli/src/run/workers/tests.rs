@@ -21,6 +21,8 @@ fn parse_numprocesses_parses_and_rejects() {
 
 #[test]
 fn names_existing_path_counts_paths_and_nodeids_not_flags() {
+    // Paths resolve against the cwd, which sibling tests change.
+    let _held = crate::test_env::lock();
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     // Cargo runs unit tests from the crate root, where Cargo.toml exists.
     assert!(names_existing_path(&s(&["Cargo.toml"])));

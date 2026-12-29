@@ -15,8 +15,7 @@
 # pytest-lazy-fixture (reads CallSpec.funcargs, removed in pytest 8),
 # pytest-flake8 (sets Item._nodeid, gone in pytest 9). Not
 # runnable here: pytest-clarity (its own tests are ward tests), pytest-alembic
-# (tests need pytest-mock-resources databases), pytest-testinfra and
-# pytest-celery (tests build Docker images), pytest-anyio, pytest-watch and
+# (tests need pytest-mock-resources databases), pytest-anyio, pytest-watch and
 # pytest-watcher (no pytest11 entry point), pylint-pytest (a pylint plugin).
 
 [pytest-vcr]
@@ -108,3 +107,14 @@ env = { QT_QPA_PLATFORM = "offscreen", PYTEST_QT_API = "pyqt6" }
 [pytest-ansible]
 repo = "https://github.com/ansible/pytest-ansible"
 install = ["--group dev -e ."]
+
+# The last two need a running Docker daemon.
+[pytest-testinfra]
+repo = "https://github.com/pytest-dev/pytest-testinfra"
+install = ["-e .[test]"]
+
+[pytest-celery]
+repo = "https://github.com/celery/pytest-celery"
+install = ["pytest-cov pytest-subtests -e .[all]"]
+# tests/smoke builds one more worker image and runs for many minutes.
+args = ["tests/unit", "tests/integration"]

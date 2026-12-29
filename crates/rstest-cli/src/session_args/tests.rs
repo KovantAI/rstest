@@ -17,7 +17,9 @@ fn short_switches_expand_clusters_up_to_a_value_flag() {
 #[test]
 fn path_args_skip_option_values_that_exist_on_disk() {
     // `src` exists (cwd is the crate dir under cargo test): as a value it
-    // is not a selection, as a positional it is.
+    // is not a selection, as a positional it is. Sibling tests change the
+    // cwd, so hold the lock while it is read.
+    let _held = crate::test_env::lock();
     let args = v(&[
         "-k",
         "src",
