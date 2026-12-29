@@ -1310,7 +1310,10 @@ fn captured_zombie_without_identity_is_dropped() {
 /// within a few ms, not after a fixed 10ms sleep: on a fork pool, wind-down
 /// pays that sleep at the end of every run. The clock starts once `cat` is
 /// provably running and is told to exit, so process startup (several ms on
-/// a loaded CI runner) stays out of the measurement.
+/// a loaded CI runner) stays out of the measurement. `cat` still needs to be
+/// scheduled to exit, so the limit is the 10ms sleep itself, held against the
+/// lower quartile: load only adds time, and that sleep would put nearly every
+/// wait above it.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn wait_reparented_notices_a_quick_exit_quickly() {
@@ -1344,10 +1347,10 @@ fn wait_reparented_notices_a_quick_exit_quickly() {
         })
         .collect();
     waits.sort();
-    let median = waits[waits.len() / 2];
+    let quartile = waits[waits.len() / 4];
     assert!(
-        median < std::time::Duration::from_millis(5),
-        "median wait {median:?} for a process exiting at once: {waits:?}"
+        quartile < std::time::Duration::from_millis(10),
+        "lower-quartile wait {quartile:?} for a process exiting at once: {waits:?}"
     );
 }
 
