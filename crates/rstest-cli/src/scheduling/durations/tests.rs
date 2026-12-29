@@ -264,6 +264,40 @@ fn own_teardown_is_learned_apart_from_the_call_and_scheduled_with_it() {
 }
 
 #[test]
+fn a_slow_setup_skip_is_costed_and_keeps_the_call_baseline() {
+    let skipped = |id: &str, setup: f64, teardown: f64| {
+        let mut run = Run::default();
+        for (when, outcome, d) in [
+            ("setup", "skipped", setup),
+            ("teardown", "passed", teardown),
+        ] {
+            run.record(
+                None,
+                crate::proto::Report {
+                    when: when.into(),
+                    ..call_report(id, outcome, d)
+                },
+            );
+        }
+        run
+    };
+    let id = "t/a.py::t";
+    let learn = |raw: &HashMap<String, Timing>, setup, teardown| {
+        skipped_costs(raw, &skipped(id, setup, teardown))
+    };
+    let costed = |call| vec![(id.to_string(), call, Some(4.0), Some(5.0))];
+    let entry = |secs| HashMap::from([(id.to_string(), Timing::untagged(secs))]);
+    assert_eq!(learn(&HashMap::new(), 4.0, 5.0), costed(0.0));
+    // The --durations-regress baseline is the call of its last real run.
+    assert_eq!(learn(&entry(0.7), 4.0, 5.0), costed(0.7));
+    // An instant skip adds no entry and touches no real one, but does replace
+    // what a slow skip left.
+    assert_eq!(learn(&HashMap::new(), 0.0002, 0.0001), vec![]);
+    assert_eq!(learn(&entry(0.7), 0.0002, 0.0001), vec![]);
+    assert_eq!(learn(&entry(0.0), 0.0002, 0.0001).len(), 1);
+}
+
+#[test]
 fn a_cache_written_before_teardowns_still_loads() {
     let root = temp_root("no-teardown");
     let path = root.join(FILE);

@@ -14,7 +14,9 @@ is ignored and rebuilt by the next run, as if it were missing. The exception is
   test's own function-scoped fixtures (nothing under 1ms). Scheduling adds the
   three. Wider (session, package, module, class) fixtures that a test happened
   to set up first or tear down last are left out; `scope_costs.json` holds
-  their setup. Only passing tests are recorded: a failed test keeps its previous timing, and so does a test
+  their setup. A test skipped in setup is recorded when its own fixtures took
+  time (one that waits for a missing server, then skips), and keeps the call
+  time of its last real run. A failed test keeps its previous timing, and so does a test
   [`--durations-regress`](../reference/cli.md#-durations-regress-ratio)
   flagged, so the baseline it regressed from stays in place. Drives
   [duration-aware scheduling](glossary.md#duration-aware-scheduling) and the

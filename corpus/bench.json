@@ -1,11 +1,11 @@
 {
  "environment": {
-  "date": "2026-12-25",
+  "date": "2026-12-29",
   "platform": "macOS-26.6.1-arm64-arm-64bit-Mach-O",
   "logical_cpus": 14,
-  "load_1m_at_start": 37.5,
-  "rstest": "rstest 0.16.0",
-  "rstest_commit": "d839e9de",
+  "load_1m_at_start": 7.82,
+  "rstest": "rstest 0.17.0",
+  "rstest_commit": "f9f6aa48",
   "suite_commits": {
    "aiohttp": "12ea5a580ac02f5062b927ac3fa278000d7abb04",
    "anyio": "b7ea84c275fde6420ea242844bc7fb0fee6132f7",
@@ -45,38 +45,66 @@
   "warmup": 1,
   "rstest_cache": "warm",
   "xdist_dist": "load (xdist default)",
-  "bench_python": "3.13.13",
+  "bench_python": "3.14.6",
   "suite_runtimes": {
-   "pretix": {
-    "python": "3.14.6",
+   "python-dateutil": {
+    "python": "3.13.13",
     "python_implementation": "CPython",
     "pytest": "9.2.0",
     "pytest_xdist": "3.8.0",
-    "rstest_worker": "0.16.0"
+    "rstest_worker": "0.17.0"
+   },
+   "httpx": {
+    "python": "3.13.13",
+    "python_implementation": "CPython",
+    "pytest": "9.2.0",
+    "pytest_xdist": "3.8.0",
+    "rstest_worker": "0.17.0"
+   },
+   "fastapi": {
+    "python": "3.13.13",
+    "python_implementation": "CPython",
+    "pytest": "9.2.0",
+    "pytest_xdist": "3.8.0",
+    "rstest_worker": "0.17.0"
+   },
+   "anyio": {
+    "python": "3.13.13",
+    "python_implementation": "CPython",
+    "pytest": "9.2.0",
+    "pytest_xdist": "3.8.0",
+    "rstest_worker": "0.17.0"
+   },
+   "langgraph": {
+    "python": "3.12.12",
+    "python_implementation": "CPython",
+    "pytest": "9.2.0",
+    "pytest_xdist": null,
+    "rstest_worker": "0.17.0"
    }
   }
  },
  "spectrum": [
   {
-   "suite": "pretix",
-   "pytest_wall": 443.5,
-   "pytest_band": "443.5 (430.7-459.6)",
+   "suite": "python-dateutil",
+   "pytest_wall": 1.5,
+   "pytest_band": "1.5 (1.5-1.6)",
    "pytest_walls": [
-    435.68,
-    446.33,
-    443.55,
-    459.64,
-    430.72
+    1.52,
+    1.53,
+    1.5,
+    1.46,
+    1.55
    ],
-   "rstest_wall": 82.4,
-   "rstest_band": "82.4 (81.7-84.8)",
-   "speedup": 5.38,
+   "rstest_wall": 0.9,
+   "rstest_band": "0.9 (0.9-0.9)",
+   "speedup": 1.64,
    "walls": [
-    82.03,
-    82.94,
-    82.37,
-    84.84,
-    81.66
+    0.92,
+    0.9,
+    0.93,
+    0.93,
+    0.92
    ],
    "outliers": 0,
    "unsettled": false,
@@ -85,31 +113,155 @@
    "parity_mismatch": 0,
    "parity_unexplained": 0,
    "baseline_collect_errors": 0,
-   "baseline_tests": 6129,
+   "baseline_tests": 2096,
    "candidate_collect_errors": 0
+  },
+  {
+   "suite": "httpx",
+   "pytest_wall": 3.3,
+   "pytest_band": "3.3 (3.3-3.4)",
+   "pytest_walls": [
+    3.37,
+    3.29,
+    3.29,
+    3.35,
+    3.34
+   ],
+   "rstest_wall": 3.3,
+   "rstest_band": "3.3 (3.3-3.4)",
+   "speedup": 1.0,
+   "walls": [
+    3.34,
+    3.34,
+    3.34,
+    3.43,
+    3.38
+   ],
+   "outliers": 0,
+   "unsettled": false,
+   "parity": 100.0,
+   "parity_missing": 0,
+   "parity_mismatch": 0,
+   "parity_unexplained": 0,
+   "baseline_collect_errors": 0,
+   "baseline_tests": 1418,
+   "candidate_collect_errors": 0
+  },
+  {
+   "suite": "fastapi",
+   "pytest_wall": 24.1,
+   "pytest_band": "24.1 (24.1-24.2)",
+   "pytest_walls": [
+    24.11,
+    24.08,
+    24.12,
+    24.2,
+    24.23
+   ],
+   "rstest_wall": 6.3,
+   "rstest_band": "6.3 (5.9-6.3)",
+   "speedup": 3.86,
+   "walls": [
+    6.26,
+    6.25,
+    5.97,
+    5.93,
+    6.33
+   ],
+   "outliers": 0,
+   "unsettled": false,
+   "parity": 100.0,
+   "parity_missing": 0,
+   "parity_mismatch": 0,
+   "parity_unexplained": 0,
+   "baseline_collect_errors": 0,
+   "baseline_tests": 3179,
+   "candidate_collect_errors": 0
+  },
+  {
+   "suite": "anyio",
+   "pytest_wall": 57.3,
+   "pytest_band": "57.3 (57.0-58.7)",
+   "pytest_walls": [
+    58.7,
+    57.0,
+    57.07,
+    57.42,
+    57.26
+   ],
+   "rstest_wall": 17.5,
+   "rstest_band": "17.5 (17.1-17.7)",
+   "speedup": 3.27,
+   "walls": [
+    17.06,
+    17.51,
+    17.18,
+    17.66,
+    17.65
+   ],
+   "outliers": 0,
+   "unsettled": false,
+   "parity": 100.0,
+   "parity_missing": 0,
+   "parity_mismatch": 0,
+   "parity_unexplained": 0,
+   "baseline_collect_errors": 0,
+   "baseline_tests": 3814,
+   "candidate_collect_errors": 0
+  },
+  {
+   "suite": "langgraph",
+   "pytest_wall": 180.0,
+   "pytest_band": "180.0 (175.3-182.8)",
+   "pytest_walls": [
+    182.85,
+    175.34,
+    179.97,
+    178.08,
+    182.81
+   ],
+   "rstest_wall": 18.3,
+   "rstest_band": "18.3 (18.1-23.4)",
+   "speedup": 9.82,
+   "walls": [
+    18.24,
+    23.41,
+    18.11,
+    18.33,
+    18.98
+   ],
+   "outliers": 1,
+   "unsettled": true,
+   "parity": 100.0,
+   "parity_missing": 0,
+   "parity_mismatch": 0,
+   "parity_unexplained": 0,
+   "baseline_collect_errors": 10,
+   "baseline_tests": 838,
+   "candidate_collect_errors": 10
   }
  ],
  "sweeps": [
   {
-   "suite": "pretix",
-   "pytest_wall": 443.5,
-   "pytest_band": "443.5 (430.7-459.6)",
+   "suite": "anyio",
+   "pytest_wall": 57.3,
+   "pytest_band": "57.3 (57.0-58.7)",
    "pytest_unsettled": false,
    "points": [
     {
-     "workers": 8,
-     "rstest_wall": 99.0,
-     "rstest_band": "99.0 (95.0-104.0)",
-     "min": 95.01,
-     "max": 104.04,
-     "speedup": 4.48,
-     "efficiency": 0.56,
+     "workers": 1,
+     "rstest_wall": 58.7,
+     "rstest_band": "58.7 (58.6-59.1)",
+     "min": 58.57,
+     "max": 59.08,
+     "speedup": 0.97,
+     "efficiency": 0.97,
      "walls": [
-      104.04,
-      99.01,
-      102.04,
-      98.52,
-      95.01
+      58.57,
+      59.08,
+      58.74,
+      58.59,
+      58.89
      ],
      "outliers": 0,
      "unsettled": false,
@@ -118,32 +270,58 @@
      "parity_mismatch": 0,
      "parity_unexplained": 0,
      "baseline_collect_errors": 0,
-     "baseline_tests": 6129,
-     "candidate_collect_errors": 0,
-     "xdist": {
-      "wall": 110.3,
-      "band": "110.3 (94.1-111.5)",
-      "min": 94.11,
-      "max": 111.49,
-      "speedup": 4.02,
-      "efficiency": 0.5,
-      "walls": [
-       102.61,
-       94.11,
-       110.33,
-       110.44,
-       111.49
-      ],
-      "outliers": 0,
-      "unsettled": false,
-      "parity": 100.0,
-      "parity_missing": 0,
-      "parity_mismatch": 0,
-      "parity_unexplained": 0,
-      "baseline_collect_errors": 0,
-      "baseline_tests": 6129,
-      "candidate_collect_errors": 0
-     }
+     "baseline_tests": 3814,
+     "candidate_collect_errors": 0
+    },
+    {
+     "workers": 2,
+     "rstest_wall": 30.9,
+     "rstest_band": "30.9 (30.6-31.0)",
+     "min": 30.58,
+     "max": 31.04,
+     "speedup": 1.85,
+     "efficiency": 0.93,
+     "walls": [
+      30.87,
+      31.04,
+      30.95,
+      30.58,
+      30.99
+     ],
+     "outliers": 0,
+     "unsettled": false,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 3814,
+     "candidate_collect_errors": 0
+    },
+    {
+     "workers": 4,
+     "rstest_wall": 17.4,
+     "rstest_band": "17.4 (17.3-17.6)",
+     "min": 17.31,
+     "max": 17.61,
+     "speedup": 3.28,
+     "efficiency": 0.82,
+     "walls": [
+      17.45,
+      17.61,
+      17.44,
+      17.31,
+      17.4
+     ],
+     "outliers": 0,
+     "unsettled": false,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 3814,
+     "candidate_collect_errors": 0
     }
    ]
   }

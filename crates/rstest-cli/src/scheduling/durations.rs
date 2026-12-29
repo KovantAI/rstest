@@ -466,8 +466,8 @@ fn secs_only(map: HashMap<String, Timing>) -> HashMap<String, f64> {
 
 /// Record this run's call durations, tagged with the sources and hashes
 /// `collected` took at collection time (see `Collected`). Only
-/// [`Run::learned_timings`]: a failed or `--durations-regress`-flagged test
-/// keeps its previous timing.
+/// [`Run::learned_timings`] and [`skipped_costs`]: a failed or
+/// `--durations-regress`-flagged test keeps its previous timing.
 pub fn save(run: &Run, collected: &Collected) {
     // Merge over the previous cache: tests not in this run keep old timings
     // (-k/-m filtered runs must not wipe the rest of the suite's data). `fresh`
@@ -477,12 +477,14 @@ pub fn save(run: &Run, collected: &Collected) {
     // with a stale snapshot.
     cache::with_lock(|| {
         let path = cache::file(FILE);
-        let carried = regressed_baselines(&load_raw_from(&path), run);
+        let raw = load_raw_from(&path);
+        let carried = regressed_baselines(&raw, run);
         persist_to(
             &path,
             run.learned_timings()
                 .map(|(id, call, setup, td)| (id.clone(), call, Some(setup), Some(td)))
-                .chain(carried),
+                .chain(carried)
+                .chain(skipped_costs(&raw, run)),
             collected,
             &project_base(),
         );
@@ -498,6 +500,21 @@ fn regressed_baselines(raw: &HashMap<String, Timing>, run: &Run) -> Vec<Learned>
         .filter_map(|id| {
             raw.get(id)
                 .map(|t| (id.clone(), t.secs, t.setup, t.teardown))
+        })
+        .collect()
+}
+
+/// What this run's setup skips cost, for scheduling. The recorded call time
+/// stays (a skip measured none), 0 for a test that never ran. An instant skip
+/// is left out: it would only add to the known-test count the automatic lazy
+/// choice reads, and drop the setup recorded when the test last ran. It does
+/// replace an entry a slow skip left.
+fn skipped_costs(raw: &HashMap<String, Timing>, run: &Run) -> Vec<Learned> {
+    run.skipped_timings()
+        .filter_map(|(id, setup, teardown)| {
+            let call = raw.get(id).map(|t| t.secs);
+            (setup.max(teardown) >= MIN_SETUP_SECS || call == Some(0.0))
+                .then(|| (id.clone(), call.unwrap_or(0.0), Some(setup), Some(teardown)))
         })
         .collect()
 }
