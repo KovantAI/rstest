@@ -203,6 +203,7 @@ fn a_skipped_test_is_not_a_coverer() {
                 skip_reason: None,
                 cpu: None,
                 wide_setup: None,
+                wide_teardown: None,
                 thread_delta: None,
                 fd_delta: None,
                 sections: Vec::new(),

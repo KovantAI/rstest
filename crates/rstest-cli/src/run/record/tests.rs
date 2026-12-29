@@ -17,6 +17,7 @@ fn segment(durations: usize, events: usize) -> crate::remote::Segment {
     Segment {
         scope_costs: Default::default(),
         setups: Default::default(),
+        teardowns: Default::default(),
         schema: 1,
         id: "seg".into(),
         generated_at: 0,
@@ -98,6 +99,7 @@ fn merged_lastfailed_strips_worker_suffix_and_dedups() {
         skip_reason: None,
         cpu: None,
         wide_setup: None,
+        wide_teardown: None,
         sections: Vec::new(),
         lineno: None,
         thread_delta: None,
@@ -145,6 +147,7 @@ fn merged_lastfailed_updates_the_previous_file_like_pytest() {
         skip_reason: None,
         cpu: None,
         wide_setup: None,
+        wide_teardown: None,
         sections: Vec::new(),
         lineno: None,
         thread_delta: None,

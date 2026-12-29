@@ -121,6 +121,11 @@ pub struct Report {
     /// (function fixture) setup, which the duration cache learns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wide_setup: Option<f64>,
+    /// Teardown report: seconds of this phase spent tearing down session,
+    /// package, module and class fixtures. The rest of `duration` is the
+    /// test's own teardown, which the duration cache learns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wide_teardown: Option<f64>,
     /// Setup report: the test's declared fixtures (`baseid::argname`, its
     /// fixture closure, autouse included), for `rstest explain`. `None` on a
     /// report no worker sent (a crash, a lost test): unknown, not empty.
@@ -602,7 +607,8 @@ mod property {
             wasxfail in any::<bool>(),
             skip_reason in prop::option::of(small_str()),
             cpu in prop::option::of(finite_f64()),
-            wide_setup in prop::option::of(finite_f64()),
+            (wide_setup, wide_teardown) in
+                (prop::option::of(finite_f64()), prop::option::of(finite_f64())),
             thread_delta in prop::option::of(any::<i64>()),
             fd_delta in prop::option::of(any::<i64>()),
             sections in prop::collection::vec((small_str(), small_str()), 0..4),
@@ -610,7 +616,7 @@ mod property {
         ) -> Report {
             Report { start: None, stop: None,
                 nodeid, when, outcome, duration, longrepr, wasxfail,
-                skip_reason, cpu, wide_setup, thread_delta, fd_delta, sections, lineno,
+                skip_reason, cpu, wide_setup, wide_teardown, thread_delta, fd_delta, sections, lineno,
                 fixtures: None,
                 subtest: false,
                 crash: None,

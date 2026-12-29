@@ -72,6 +72,10 @@ pub struct TestEntry {
     /// setup, see [`TestEntry::own_setup_seconds`]. Not serialized.
     #[serde(skip)]
     pub wide_setup_seconds: f64,
+    /// The same part of `teardown_seconds`, see
+    /// [`TestEntry::own_teardown_seconds`]. Not serialized.
+    #[serde(skip)]
+    pub wide_teardown_seconds: f64,
     /// Setup / teardown phase CPU time, present only when measured (the same
     /// runs that measure `cpu`). Doctor-internal; not serialized.
     #[serde(skip)]

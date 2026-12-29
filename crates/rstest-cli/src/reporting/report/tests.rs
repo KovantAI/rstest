@@ -43,6 +43,7 @@ pub(super) fn report(nodeid: &str, when: &str, outcome: &str) -> proto::Report {
         skip_reason: None,
         cpu: None,
         wide_setup: None,
+        wide_teardown: None,
         thread_delta: None,
         fd_delta: None,
         sections: Vec::new(),

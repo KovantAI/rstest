@@ -12,6 +12,7 @@ fn seg(id: &str, at: u64, durs: &[(&str, f64)], events: &[(&str, FlakeKind)]) ->
     Segment {
         scope_costs: Default::default(),
         setups: Default::default(),
+        teardowns: Default::default(),
         schema: SEGMENT_SCHEMA,
         id: id.into(),
         generated_at: at,
@@ -56,6 +57,7 @@ fn cov_seg(id: &str, at: u64, files: &[CovFileSpec]) -> Segment {
     Segment {
         scope_costs: Default::default(),
         setups: Default::default(),
+        teardowns: Default::default(),
         schema: SEGMENT_SCHEMA,
         id: id.into(),
         generated_at: at,
@@ -69,7 +71,7 @@ fn cov_seg(id: &str, at: u64, files: &[CovFileSpec]) -> Segment {
 
 #[test]
 fn write_local_overlays_durations_and_flakes_onto_local_cache() {
-    // Paths resolve against the cwd, which sibling tests change.
+    // Reads the CWD, which sibling tests change.
     let _held = crate::test_env::lock();
     use crate::reporting::flakes;
     use crate::scheduling::durations;
@@ -109,6 +111,7 @@ fn write_local_overlays_durations_and_flakes_onto_local_cache() {
     let merged = Merged {
         scope_costs: Default::default(),
         setups: Default::default(),
+        teardowns: Default::default(),
         durations: HashMap::from([
             ("src/lib.rs::shared".to_string(), 9.0),
             ("src/lib.rs::remote".to_string(), 3.0),
@@ -149,6 +152,7 @@ fn write_local_replaces_cov_index_and_skips_empty_sections() {
     let merged = Merged {
         scope_costs: Default::default(),
         setups: Default::default(),
+        teardowns: Default::default(),
         durations: HashMap::new(),
         flakes: HashMap::new(),
         cov_index: cov.clone(),
@@ -1127,7 +1131,7 @@ fn segment_from_run_carries_scope_cost_means() {
 
 #[test]
 fn own_setup_rides_push_and_pull_into_the_scheduling_cost() {
-    // Paths resolve against the cwd, which sibling tests change.
+    // Reads the CWD, which sibling tests change.
     let _held = crate::test_env::lock();
     use crate::scheduling::durations;
     let report = |when: &str, d: f64| -> crate::proto::Report {
@@ -1164,6 +1168,31 @@ fn own_setup_rides_push_and_pull_into_the_scheduling_cost() {
     write_local_in(&dir, &merge(None, vec![fast]));
     let cost = durations::costs_from(&dir.join(durations::FILE))[id];
     assert!((cost - 0.1).abs() < 1e-9, "{cost}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn own_teardown_rides_push_and_pull_into_the_scheduling_cost() {
+    use crate::scheduling::durations;
+    let id = "src/lib.rs::t";
+    let mut run = Run::default();
+    for (when, d) in [("call", 0.1), ("teardown", 3.0)] {
+        let report = serde_json::json!({
+            "nodeid": id, "when": when, "outcome": "passed", "duration": d,
+        });
+        run.record(None, serde_json::from_value(report).unwrap());
+    }
+    let pushed = segment_from_run("a".into(), 1, &run, CoverageIndex::default(), None, None);
+    let base = compact(None, vec![pushed.clone()]);
+    let dir = std::env::temp_dir().join(format!("rstest-pull-teardown-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    write_local_in(&dir, &merge(Some(base), vec![]));
+    let cost = durations::costs_from(&dir.join(durations::FILE))[id];
+    assert!((cost - 3.1).abs() < 1e-9, "{cost}");
+    // A newer timing from a build that sends none drops the older one.
+    let newer = seg("b", 2, &[(id, 0.2)], &[]);
+    assert!(merge(None, vec![pushed, newer]).teardowns.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

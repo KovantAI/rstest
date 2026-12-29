@@ -26,6 +26,7 @@ fn compact_segment(id: &str, generated_at: u64) -> remote::Segment {
     remote::Segment {
         scope_costs: Default::default(),
         setups: Default::default(),
+        teardowns: Default::default(),
         schema: 1,
         id: id.into(),
         generated_at,

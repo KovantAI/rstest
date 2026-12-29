@@ -13,6 +13,17 @@ updates:
         patterns:
           - "*"
 
+  # The exact version pinned in rust-toolchain.toml.
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    labels:
+      - ci
+      - dependencies
+
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

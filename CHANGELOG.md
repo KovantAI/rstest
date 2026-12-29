@@ -37,6 +37,16 @@ between 0.x releases and are listed here.
   free worker. Costly module groups and pytest-dependency chains count as
   slow tests here. See
   [Dispatch order](docs/concepts/scheduling.md#dispatch-order).
+- **Tests that are slow to tear down are scheduled as slow tests.** The
+  duration cache held a test's call time and the setup of its own
+  function-scoped fixtures, but not their teardown, so a test with a 3s
+  teardown looked instant and several could land on one worker. The teardown
+  is now recorded and counted, in shared caches too. Module, class and session
+  fixtures torn down by the last test that used them are not charged to it.
+  Everything that reads the cached times moves with it: `--shard` splits,
+  `-n auto` worker counts and `--budget` picks can change once, after the
+  first run with this version. Upgrade all shards of a run together.
+  `--durations-regress` still compares call time only.
 
 ### Fixes
 

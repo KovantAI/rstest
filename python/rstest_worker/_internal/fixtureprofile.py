@@ -206,6 +206,10 @@ class FixtureProfileMixin:
         # Wide setups in progress: one fetched from another's body (a dynamic
         # request.getfixturevalue) is already inside the outer one's time.
         self._wide_depth = 0
+        # The same for teardown: seconds since the last non-teardown report,
+        # shipped on the teardown report, and wide teardowns in progress.
+        self._wide_teardown = 0.0
+        self._wide_teardown_depth = 0
         # Doctor: one frame per fixture setup in progress, innermost last. A
         # frame is [tainted]; a narrower-than-session setup starting inside it
         # (request.getfixturevalue in the body) taints every enclosing frame.
@@ -236,14 +240,25 @@ class FixtureProfileMixin:
         entry = self._fixture_times.setdefault(key, [0, 0.0, 0.0])
         entry[0] += 1
         entry[1] += secs
-        started = self._teardown_started
-        fixturedef.addfinalizer(lambda: started.__setitem__(id(fixturedef), time.perf_counter()))
+        fixturedef.addfinalizer(lambda: self._start_teardown(fixturedef))
+
+    def _start_teardown(self, fixturedef) -> None:
+        self._wide_teardown_depth += fixturedef.scope in _COSTED_SCOPES
+        self._teardown_started[id(fixturedef)] = time.perf_counter()
 
     def pytest_fixture_post_finalizer(self, fixturedef, request):
         t0 = self._teardown_started.pop(id(fixturedef), None)
+        if t0 is None:
+            return
+        secs = time.perf_counter() - t0
+        if fixturedef.scope in _COSTED_SCOPES:
+            self._wide_teardown_depth -= 1
+            # One finished from another's teardown is inside the outer's time.
+            if not self._wide_teardown_depth:
+                self._wide_teardown += secs
         entry = self._fixture_times.get(_fixture_key(fixturedef))
-        if t0 is not None and entry is not None:
-            entry[2] += time.perf_counter() - t0
+        if entry is not None:
+            entry[2] += secs
 
     def _fixture_setup(self, fixturedef, request):
         if not self._doctor:

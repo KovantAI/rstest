@@ -512,7 +512,7 @@ fn requests_doctests_spots_both_doctest_flags() {
 
 #[test]
 fn auto_lazy_declines_on_path_selection() {
-    // Paths resolve against the cwd, which sibling tests change.
+    // Reads the CWD, which sibling tests change.
     let _held = crate::test_env::lock();
     // The cached count is suite-wide; a path selection (explicit or
     // --changed narrowing) may be one file, which strict affinity would

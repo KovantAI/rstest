@@ -85,6 +85,9 @@ pub struct Segment {
     /// no measured setup.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub setups: HashMap<String, f64>,
+    /// The same for own teardown seconds.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub teardowns: HashMap<String, f64>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -145,6 +148,9 @@ pub struct Base {
     /// Own fixture setup seconds per test, as [`Segment::setups`].
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub setups: HashMap<String, f64>,
+    /// The same for own teardown seconds.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub teardowns: HashMap<String, f64>,
 }
 
 /// The merged result written into the local `.rstest_cache` on pull.
@@ -162,6 +168,8 @@ pub struct Merged {
     /// Own fixture setup seconds of the tests in `durations` whose newest
     /// timing carried one (a build that predates them sent none).
     pub setups: HashMap<String, f64>,
+    /// The same for own teardown seconds.
+    pub teardowns: HashMap<String, f64>,
 }
 
 /// Merge a base (optional) and a set of segments into the local cache shape.
@@ -183,6 +191,7 @@ fn merge_inner(base: Option<Base>, segments: Vec<Segment>) -> (Merged, HashMap<S
     let mut durations = base.durations;
     let mut scope_costs = base.scope_costs;
     let mut setups = base.setups;
+    let mut teardowns = base.teardowns;
     let mut flakes = base.flakes;
     let mut cov = base.cov_index;
     let mut cov_ts = base.cov_ts;
@@ -216,9 +225,11 @@ fn merge_inner(base: Option<Base>, segments: Vec<Segment>) -> (Merged, HashMap<S
         for (nodeid, secs) in seg.durations {
             // A newer timing without a setup must not keep an older one's.
             setups.remove(&nodeid);
+            teardowns.remove(&nodeid);
             durations.insert(nodeid, secs); // oldest→newest order => newest wins
         }
         setups.extend(seg.setups);
+        teardowns.extend(seg.teardowns);
         scope_costs.extend(seg.scope_costs); // newest wins, as durations
         for ev in seg.flake_events {
             let e = flakes.entry(ev.nodeid).or_default();
@@ -249,6 +260,7 @@ fn merge_inner(base: Option<Base>, segments: Vec<Segment>) -> (Merged, HashMap<S
             green_parts: newest.1,
             scope_costs,
             setups,
+            teardowns,
         },
         cov_ts,
     )
@@ -327,6 +339,7 @@ pub fn compact(base: Option<Base>, segments: Vec<Segment>) -> Base {
             green_parts,
             scope_costs,
             setups,
+            teardowns,
         },
         cov_ts,
     ) = merge_inner(base, segments);
@@ -344,6 +357,7 @@ pub fn compact(base: Option<Base>, segments: Vec<Segment>) -> Base {
         absorbed,
         scope_costs,
         setups,
+        teardowns,
     }
 }
 
@@ -411,9 +425,11 @@ pub fn segment_from_run(
 ) -> Segment {
     let mut durations = HashMap::new();
     let mut setups = HashMap::new();
-    for (k, call, setup) in run.learned_timings() {
+    let mut teardowns = HashMap::new();
+    for (k, call, setup, teardown) in run.learned_timings() {
         durations.insert(k.clone(), call);
         setups.insert(k.clone(), setup);
+        teardowns.insert(k.clone(), teardown);
     }
     let mut flake_events: Vec<FlakeEvent> = run
         .flaky
@@ -443,6 +459,7 @@ pub fn segment_from_run(
             .map(|(k, v)| (k.clone(), v))
             .collect(),
         setups,
+        teardowns,
     }
 }
 
@@ -485,6 +502,7 @@ fn write_local_in(dir: &Path, merged: &Merged) {
                 &dir.join(durations::FILE),
                 &merged.durations,
                 &merged.setups,
+                &merged.teardowns,
             );
         }
         if !merged.scope_costs.is_empty() {

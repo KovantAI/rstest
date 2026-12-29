@@ -30,6 +30,19 @@ jobs:
       - name: clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
 
+  msrv:
+    name: minimum supported Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Not dev-setup: `cargo +<version>` overrides rust-toolchain.toml.
+      - name: cargo check with Cargo.toml's rust-version
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          rustup toolchain install "$msrv" --profile minimal
+          cargo "+$msrv" check --locked --all-features
+
   bench-scaling:
     name: decode scaling gate (no algorithmic regressions)
     runs-on: ubuntu-latest
@@ -356,7 +369,7 @@ jobs:
           rust-components: llvm-tools-preview
           dev-deps: "true"
 
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-llvm-cov@0.9.1
 
@@ -412,6 +425,7 @@ jobs:
     if: always()
     needs:
       - rust-lint
+      - msrv
       - bench-scaling
       - cargo-deny
       - pip-audit

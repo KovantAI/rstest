@@ -1,0 +1,37 @@
+name: fuzz
+
+# Fuzzes the decoder for worker messages (crates/rstest-cli/fuzz). A crash
+# fails the job and uploads the input; reproduce it with
+# `cargo +nightly fuzz run decode_event <file>` from crates/rstest-cli.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  decode-event:
+    name: decode_event
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: install nightly and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo +nightly install cargo-fuzz --version 0.13.2 --locked
+
+      - name: fuzz for 10 minutes
+        working-directory: crates/rstest-cli
+        run: cargo +nightly fuzz run decode_event -- -max_total_time=600
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fuzz-crashes
+          path: crates/rstest-cli/fuzz/artifacts
+          if-no-files-found: ignore
