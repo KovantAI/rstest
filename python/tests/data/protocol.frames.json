@@ -271,6 +271,7 @@
    "wasxfail": true,
    "when": "s",
    "wide_setup": 1.5,
+   "wide_teardown": 1.5,
    "xfail_reason": "s",
    "xleak": "s"
   }

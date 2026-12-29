@@ -23,6 +23,7 @@ fn regression_rows_respect_floors() {
                 skip_reason: None,
                 cpu: None,
                 wide_setup: None,
+                wide_teardown: None,
                 thread_delta: None,
                 fd_delta: None,
                 sections: Vec::new(),
@@ -67,6 +68,7 @@ fn call_report(id: &str, outcome: &str, d: f64) -> crate::proto::Report {
         skip_reason: None,
         cpu: None,
         wide_setup: None,
+        wide_teardown: None,
         thread_delta: None,
         fd_delta: None,
         sections: Vec::new(),
@@ -216,7 +218,7 @@ fn learned_timings_skip_failed_and_regressed() {
         run.mark_duration_regressed(&r.nodeid, r.baseline, r.new);
     }
     // ...but only the passing, non-regressed one is learned.
-    let learned: Vec<(&String, f64)> = run.learned_timings().map(|(id, c, _)| (id, c)).collect();
+    let learned: Vec<(&String, f64)> = run.learned_timings().map(|(id, c, ..)| (id, c)).collect();
     assert_eq!(learned, vec![(&"t/a.py::ok".to_string(), 0.3)]);
 }
 
@@ -229,7 +231,7 @@ fn an_absorbed_wait_is_neither_learned_nor_judged() {
     assert_eq!(regressions(&run, &base, &History::default(), 2.0).len(), 1);
     run.mark_absorbed("t/a.py::next", "t/a.py::timeout", 0.5);
     assert_eq!(regressions(&run, &base, &History::default(), 2.0), []);
-    let learned: Vec<(&String, f64)> = run.learned_timings().map(|(id, c, _)| (id, c)).collect();
+    let learned: Vec<(&String, f64)> = run.learned_timings().map(|(id, c, ..)| (id, c)).collect();
     assert_eq!(learned, vec![(&"t/a.py::next".to_string(), 0.5)]);
     // The report keeps what happened.
     assert_eq!(run.durations().next().map(|(_, d)| d), Some(10.0));

@@ -115,6 +115,7 @@ impl Run {
             "teardown" => {
                 entry.teardown = outcome;
                 entry.teardown_seconds = r.duration;
+                entry.wide_teardown_seconds = r.wide_teardown.unwrap_or(0.0);
                 entry.teardown_cpu = r.cpu;
                 // Leak deltas ride the teardown report (measured after teardown).
                 if r.thread_delta.is_some() {

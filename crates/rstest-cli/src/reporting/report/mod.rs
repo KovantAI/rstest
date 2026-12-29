@@ -421,14 +421,14 @@ impl Run {
     /// previous cached timing stays.
     /// A test that absorbed a wait left by the test before it teaches its
     /// fastest recorded time instead (the wait was not its own).
-    /// Each comes with its own setup seconds
-    /// ([`TestEntry::own_setup_seconds`]): `(nodeid, call, setup)`.
-    pub fn learned_timings(&self) -> impl Iterator<Item = (&String, f64, f64)> {
+    /// Each comes with its own setup and teardown seconds
+    /// ([`TestEntry::own_setup_seconds`]): `(nodeid, call, setup, teardown)`.
+    pub fn learned_timings(&self) -> impl Iterator<Item = (&String, f64, f64, f64)> {
         self.durations().filter_map(|(id, d)| {
             let e = self.tests.get(id)?;
             (!e.any_phase_failed() && e.duration_regressed.is_none()).then(|| {
                 let call = e.absorbed.as_ref().map_or(d, |(_, fast)| *fast);
-                (id, call, e.own_setup_seconds())
+                (id, call, e.own_setup_seconds(), e.own_teardown_seconds())
             })
         })
     }
@@ -734,6 +734,12 @@ impl TestEntry {
     /// phase minus the wider fixtures it happened to set up first.
     pub fn own_setup_seconds(&self) -> f64 {
         (self.setup_seconds - self.wide_setup_seconds).max(0.0)
+    }
+
+    /// [`TestEntry::own_setup_seconds`] for the teardown phase. The last test
+    /// of a scope tears down that scope's fixtures too.
+    pub fn own_teardown_seconds(&self) -> f64 {
+        (self.teardown_seconds - self.wide_teardown_seconds).max(0.0)
     }
 
     /// CPU time of the whole protocol, when the call phase's CPU was measured.

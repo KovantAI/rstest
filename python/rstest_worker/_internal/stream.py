@@ -615,12 +615,16 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
             # anything counted after this one's (a module fixture fetched in
             # its call phase) is not that.
             self._wide_setup = 0.0
+        else:
+            # A wide fixture torn down before the teardown phase (its next
+            # param's setup does that) is no part of it.
+            self._wide_teardown = 0.0
         if (
             when != "call"
             and report.outcome == "passed"
             and not report.sections
             and self._lean_ok
-            and not (when == "setup" and self._wide_setup)
+            and not (self._wide_setup if when == "setup" else self._wide_teardown)
         ):
             # A plain passed setup or teardown: nothing but the outcome and
             # its duration to say (the orchestrator fills in the rest), and
@@ -687,6 +691,9 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
         if report.when == "setup" and self._wide_setup:
             payload["wide_setup"] = round(self._wide_setup, 4)
             self._wide_setup = 0.0
+        if report.when == "teardown" and self._wide_teardown:
+            payload["wide_teardown"] = round(self._wide_teardown, 4)
+            self._wide_teardown = 0.0
         if report.when == "setup":
             # Sent even when empty: "declares none" replaces what the
             # orchestrator recorded before; a report without it changes nothing.
