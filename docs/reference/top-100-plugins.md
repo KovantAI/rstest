@@ -89,7 +89,7 @@ plugin's row from its own test suite
 | 54 | pytest-flakefinder | 2.1M | ✅ Works | V | Multiplies each item N× at collection; the copies distribute across workers like any parametrization. Own suite: 16 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
 | 55 | pytest-profiling | 1.9M | ✅ Works | V | One whole-suite `prof/combined.prof`, `combined.svg` (`--profile-svg`) and summary table at any `-n`, merged after the run ([replay](#report-plugins-under-the-pool)). At `-n ≥ 2` the per-test `.prof` files are in `prof/gwN/` (`<pstats-dir>/gwN/`), one folder per worker (e2e gate). |
 | 56 | pytest-celery | 1.9M | ⚠️ Caveat | i | Its broker, backend and worker containers are per test (function-scoped, parametrized), so there is nothing to share. celery's own `celery_session_app` / `celery_session_worker` run per worker and are refused in [`shared-fixtures`](../guides/parallel-safety.md#share-one-session-fixture-across-workers); for one broker per run, list your own session fixture that returns its URL. |
-| 57 | pytest-watcher | 1.8M | 🟦 Native | i | External file-watch rerun wrapper around the pytest process, with no pytest plugin to load; rstest has native watch (`rstest --watch`). |
+| 57 | pytest-watcher | 1.8M | 🟦 Native | V | External file-watch rerun wrapper around the pytest process, with no pytest plugin to load; rstest has native watch (`rstest --watch`, e2e gates). |
 | 58 | pytest-datadir | 1.8M | ✅ Works | V | Per-test copied data-dir fixture; isolated per test/worker. Own suite: 17 tests identical to pytest at `-n 3` ([plugin sweep](#plugin-sweep)). |
 | 59 | pytest-docker-tools | 1.7M | ⚠️ Caveat | V | Session-scoped fixtures (images, `scope="session"` containers) run **per worker**; [`shared-fixtures = ["@docker"]`](../guides/parallel-safety.md#share-one-session-fixture-across-workers) shares them all, Docker client included (e2e gate, Linux). |
 | 60 | pytest-test-groups | 1.6M | 🟦 Native | V | `--test-group`/`--test-group-count` selection is deselection (honored under the pool); rstest sharding is native `--shard K/N`. Own suite: 17 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
@@ -109,7 +109,7 @@ plugin's row from its own test suite
 | 74 | pytest-reportportal | 1.0M | ✅ Works | V | One launch for the run: rstest starts a controller session before the pool for `--reportportal` ([live controller](../guides/plugins.md#live-controller-pytest-reportportal)). |
 | 75 | pytest-ansible | 983K | ✅ Works | V | Per-test ansible host/inventory fixtures. Own suite: 394 tests identical to pytest at `-n 14` ([plugin sweep](#plugin-sweep)). |
 | 76 | pytest-find-dependencies | 983K | ✅ Works | V | `--find-dependencies` reorders the whole suite to detect inter-test coupling; rstest runs it in one process with pytest's own output automatically. Own suite: 35 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
-| 77 | pytest-watch | 946K | 🟦 Native | i | External rerun wrapper (`ptw`) with no pytest plugin to load; rstest has native watch. |
+| 77 | pytest-watch | 946K | 🟦 Native | V | External rerun wrapper (`ptw`) with no pytest plugin to load; rstest has native watch (`rstest --watch`, e2e gates). |
 | 78 | pytest-azurepipelines | 858K | ✅ Works | V | Under Azure Pipelines (`TF_BUILD`) a pool run replays its reports controller-side, so the `##vso[results.publish` line and its NUnit file cover the whole suite (e2e gate). |
 | 79 | pytest-picked | 819K | 🟦 Native | V | Runs tests from git-changed files (selection = deselection); rstest has native changed-based selection. Own suite: 39 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
 | 80 | pytest-anyio | 809K | ✅ Works | V | An empty package that installs `anyio`, whose built-in plugin runs the async tests per worker; that plugin is corpus-loaded in parallel (7 suites). |
@@ -126,7 +126,7 @@ plugin's row from its own test suite
 | 91 | pytest-nunit | 629K | ✅ Works | V | NUnit XML at `-n ≥ 2`: one file with every test, replayed controller-side after the run (e2e gate). |
 | 92 | pytest-pylint | 616K | ✅ Works | V | Pylint-as-tests collected per file; runs per worker (shared pylint cache is a mild contention caveat). Own suite: 40 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
 | 93 | pytest-lazy-fixture | 608K | ⚠️ Caveat | V | Legacy `lazy_fixture`; value-level, no parallel hazard. But 0.6.3, its last release (2020), breaks on pytest 8+: with it installed, every file with a parametrized test fails to collect (`CallSpec` has no `funcargs`), under pytest 9.2 as under rstest. Switch to pytest-lazy-fixtures (#53). Checked by hand. |
-| 94 | pylint-pytest | 601K | ➖ N/A | i | A **pylint** plugin (lints pytest code), not a pytest runtime plugin, never loaded by the test session. |
+| 94 | pylint-pytest | 601K | ➖ N/A | V | A **pylint** plugin: it runs inside `pylint`, never in the test session, so rstest doesn't affect it. It needs the pytest package in the lint environment; 1.1.9.post1 crashes on pytest 9.2, so use `pytest<9.2` there until the [merged upstream fix](https://github.com/pylint-dev/pylint-pytest/pull/164) is released. Checked by hand. |
 | 95 | pytest-examples | 595K | ✅ Works | V | Code-example / docstring testing. Own suite: 83 tests identical to pytest at `-n 7` ([plugin sweep](#plugin-sweep)). |
 | 96 | pytest-pytestrail | 566K | ✅ Works | V | One TestRail run for the pool run, created and closed by rstest's controller session; a steps case runs on one worker ([pytest-pytestrail](../guides/plugins.md#pytest-pytestrail)). |
 | 97 | pytest-mypy | 557K | ✅ Works | V | **Dead controller path closed.** Its worker branch reads `workerinput["mypy_config_stash_serialized"]`, a key only its xdist controller sets, so merely installing it `KeyError`'d every `-n ≥ 2` run. rstest now seeds a unique per-worker mypy results-cache path; mypy runs lazily per worker (`MypyResults.from_session`), so type errors surface identically at `-n auto` and `-n 0` (e2e gate). |
@@ -138,9 +138,8 @@ plugin's row from its own test suite
 the plugin at `-n auto`, the plugin's own suite passes the
 [plugin sweep](#plugin-sweep), or a check by hand the note describes); `V*` = for pytest-django,
 [verified only on SQLite](corpus-plugins.md#what-pytest-djangos-evidence-covers); `i` = inferred from
-the plugin's category, not yet runtime-verified. Five rows are still `i`:
-pytest-celery and pytest-testinfra need Docker, and pytest-watcher,
-pytest-watch and pylint-pytest have no pytest plugin to load.
+the plugin's category, not yet runtime-verified. Two rows are still `i`:
+pytest-celery and pytest-testinfra, which need Docker.
 
 ### Plugin sweep
 
