@@ -9,7 +9,7 @@ pub(crate) mod classify;
 pub use audit::{not_run_doc as audit_not_run_doc, run_audit};
 pub use bisect::{run_bisect, write_error_json as write_bisect_error_json};
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::Result;
@@ -166,6 +166,7 @@ pub(crate) fn parallel_n() -> String {
 /// runs. Reruns are pinned off: a `[tool.rstest] reruns` would route `-n 0`
 /// through the one-worker pool (which reorders by the duration cache) and a
 /// passing rerun would hide the very failure the preflight is looking for.
+/// Nothing is recorded in the project's cache (see [`session_cache`]).
 pub(crate) fn run_session(python: &Path, config: &[&str], args: &[String]) -> Result<Outcomes> {
     Ok(run_session_report(python, config, args)?.unwrap_or_default())
 }
@@ -217,6 +218,7 @@ pub(crate) fn run_session_capture(
         .arg("--")
         .arg("-q")
         .args(args)
+        .env("RSTEST_CACHE", session_cache())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(err_file);
@@ -228,6 +230,33 @@ pub(crate) fn run_session_capture(
         .map(|doc| parse_outcomes(&doc, true));
     let _ = std::fs::remove_file(&tmp);
     Ok((out, String::from_utf8_lossy(&stderr).into_owned()))
+}
+
+/// The cache every child session of this process uses instead of the project's:
+/// they are experiments, and must not change its durations, flakes, walls or
+/// `replay/latest.json`. It starts as a copy of the project's, so a session is
+/// scheduled as a real run would be; the replay journals (a subfolder) stay
+/// behind. Deleted with the scratch folder.
+// ponytail: at a monorepo root the projects' own caches are not copied, so
+// their sessions run cold; seed `<cache>/<slug>` per project if that matters.
+fn session_cache() -> &'static Path {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = crate::scratch::dir().join("session-cache");
+        seed_cache(&crate::cache::dir(), &dir);
+        dir
+    })
+}
+
+/// Copy the files directly in `from` to `to`. Best-effort: a missing cache is
+/// a cold one.
+fn seed_cache(from: &Path, to: &Path) {
+    let _ = std::fs::create_dir_all(to);
+    for e in std::fs::read_dir(from).into_iter().flatten().flatten() {
+        if e.path().is_file() {
+            let _ = std::fs::copy(e.path(), to.join(e.file_name()));
+        }
+    }
 }
 
 pub(crate) fn run_session_seq() -> u64 {

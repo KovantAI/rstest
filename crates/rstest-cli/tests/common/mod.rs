@@ -10,6 +10,7 @@
 //! `python3` with pytest, so the probe alone would not skip them there.
 #![allow(dead_code)]
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -103,4 +104,31 @@ pub fn skip_or_fail<T>(required: bool, why: &str) -> Option<T> {
     }
     eprintln!("skipping: {why}");
     None
+}
+
+/// Every file under `dir` with its content; empty when `dir` is missing.
+pub fn files_under(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.path().is_dir() {
+            out.extend(files_under(&e.path()));
+        } else {
+            out.insert(e.path(), std::fs::read(e.path()).unwrap());
+        }
+    }
+    out
+}
+
+/// Panics naming the files that differ between two [`files_under`] snapshots.
+pub fn assert_same_files(
+    before: &BTreeMap<PathBuf, Vec<u8>>,
+    after: &BTreeMap<PathBuf, Vec<u8>>,
+    context: &str,
+) {
+    let changed: Vec<_> = before
+        .keys()
+        .chain(after.keys().filter(|p| !before.contains_key(*p)))
+        .filter(|p| before.get(*p) != after.get(*p))
+        .collect();
+    assert!(changed.is_empty(), "files changed: {changed:#?}\n{context}");
 }

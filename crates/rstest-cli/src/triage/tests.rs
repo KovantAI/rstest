@@ -96,3 +96,25 @@ fn check_workers_never_exceed_the_test_files() {
     assert_eq!(cap_workers_by_files(8, 0), 8);
     assert_eq!(cap_workers_by_files(2, 5), 2);
 }
+
+/// Sessions are scheduled from the recorded durations, but the journals of
+/// real runs are not theirs to see.
+#[test]
+fn a_session_cache_starts_with_the_projects_files_but_not_its_journals() {
+    let base = std::env::temp_dir().join(format!("rstest-seed-cache-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (from, to) = (base.join("project"), base.join("session"));
+    std::fs::create_dir_all(from.join("replay")).unwrap();
+    std::fs::write(from.join("durations.json"), "{}").unwrap();
+    std::fs::write(from.join("replay/latest.json"), "{}").unwrap();
+    super::seed_cache(&from, &to);
+    let durations = std::fs::read_to_string(to.join("durations.json"));
+    let journals = to.join("replay").exists();
+    // No project cache: an empty one, not an error.
+    super::seed_cache(&base.join("missing"), &base.join("cold"));
+    let cold = base.join("cold").is_dir();
+    let _ = std::fs::remove_dir_all(&base);
+    assert_eq!(durations.unwrap(), "{}");
+    assert!(!journals);
+    assert!(cold);
+}
