@@ -88,12 +88,12 @@ plugin's row from its own test suite
 | 53 | pytest-lazy-fixtures | 2.2M | ➖ N/A | V | Resolves fixture *values* inside `parametrize`; no parallel interaction. Own suite: 43 tests identical to pytest at `-n 4` ([plugin sweep](#plugin-sweep)). |
 | 54 | pytest-flakefinder | 2.1M | ✅ Works | V | Multiplies each item N× at collection; the copies distribute across workers like any parametrization. Own suite: 16 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
 | 55 | pytest-profiling | 1.9M | ✅ Works | V | One whole-suite `prof/combined.prof`, `combined.svg` (`--profile-svg`) and summary table at any `-n`, merged after the run ([replay](#report-plugins-under-the-pool)). At `-n ≥ 2` the per-test `.prof` files are in `prof/gwN/` (`<pstats-dir>/gwN/`), one folder per worker (e2e gate). |
-| 56 | pytest-celery | 1.9M | ⚠️ Caveat | i | Its broker, backend and worker containers are per test (function-scoped, parametrized), so there is nothing to share. celery's own `celery_session_app` / `celery_session_worker` run per worker and are refused in [`shared-fixtures`](../guides/parallel-safety.md#share-one-session-fixture-across-workers); for one broker per run, list your own session fixture that returns its URL. |
+| 56 | pytest-celery | 1.9M | ⚠️ Caveat | V | **Set `PYTHONHASHSEED=0` for the run:** the plugin parametrizes over sets of brokers and backends, so test order differs per process and rstest usually refuses to start with `workers collected different test sets` ([why](../concepts/compatibility.md#unstable-parametrize-ids)). With it set, its own unit and integration suites (338 tests) match pytest at `-n 14`; its smoke tests were not run. Its broker, backend and worker containers are per test (function-scoped, parametrized), so there is nothing to share. celery's own `celery_session_app` / `celery_session_worker` run per worker and are refused in [`shared-fixtures`](../guides/parallel-safety.md#share-one-session-fixture-across-workers); for one broker per run, list your own session fixture that returns its URL. |
 | 57 | pytest-watcher | 1.8M | 🟦 Native | V | External file-watch rerun wrapper around the pytest process, with no pytest plugin to load; rstest has native watch (`rstest --watch`, e2e gates). |
 | 58 | pytest-datadir | 1.8M | ✅ Works | V | Per-test copied data-dir fixture; isolated per test/worker. Own suite: 17 tests identical to pytest at `-n 3` ([plugin sweep](#plugin-sweep)). |
 | 59 | pytest-docker-tools | 1.7M | ⚠️ Caveat | V | Session-scoped fixtures (images, `scope="session"` containers) run **per worker**; [`shared-fixtures = ["@docker"]`](../guides/parallel-safety.md#share-one-session-fixture-across-workers) shares them all, Docker client included (e2e gate, Linux). |
 | 60 | pytest-test-groups | 1.6M | 🟦 Native | V | `--test-group`/`--test-group-count` selection is deselection (honored under the pool); rstest sharding is native `--shard K/N`. Own suite: 17 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
-| 61 | pytest-testinfra | 1.5M | ✅ Works | i | Per-test host/connection fixtures (ssh/docker/local); isolated per test. Not run: its own suite builds Docker images. |
+| 61 | pytest-testinfra | 1.5M | ✅ Works | V | Per-test host/connection fixtures (ssh/docker/local); isolated per test. Its own suite (187 tests, Docker backends included) matches pytest at `-n 3`. |
 | 62 | pytest-flask | 1.5M | ✅ Works | V | `live_server` binds an ephemeral port per worker; app/client fixtures are per-test. Own suite: 35 tests identical to pytest at `-n 6` ([plugin sweep](#plugin-sweep)). |
 | 63 | pytest-freezegun | 1.4M | ✅ Works | V | In-process time freeze per worker (see the freezegun note in [Tested compatibility](../guides/plugins.md#tested-compatibility): don't put `now()` in parametrize IDs). It imports `distutils`: from Python 3.12 on, install setuptools too. Own suite: 13 tests identical to pytest at `-n 2`, on Python 3.11 ([plugin sweep](#plugin-sweep)). |
 | 64 | pytest-freezer | 1.4M | ✅ Works | V | Same in-process time-freeze model as pytest-freezegun. Own suite: 6 tests identical to pytest at `-n 2` ([plugin sweep](#plugin-sweep)). |
@@ -138,8 +138,7 @@ plugin's row from its own test suite
 the plugin at `-n auto`, the plugin's own suite passes the
 [plugin sweep](#plugin-sweep), or a check by hand the note describes); `V*` = for pytest-django,
 [verified only on SQLite](corpus-plugins.md#what-pytest-djangos-evidence-covers); `i` = inferred from
-the plugin's category, not yet runtime-verified. Two rows are still `i`:
-pytest-celery and pytest-testinfra, which need Docker.
+the plugin's category, not yet runtime-verified. No row is `i` today.
 
 ### Plugin sweep
 
