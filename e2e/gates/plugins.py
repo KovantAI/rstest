@@ -395,9 +395,11 @@ def gate_small_plugins(g, args, binary):
         all("[pytest-clarity diff shown]" in d for d in diffs),
         diffs[1][-600:],
     )
+    # The sleep keeps one worker from running all seven before the other starts.
     gp.write(
         "harvest/test_h.py",
-        "import pytest\n@pytest.mark.parametrize('i', range(6))\ndef test_a(i): pass\n"
+        "import time\nimport pytest\n@pytest.mark.parametrize('i', range(6))\n"
+        "def test_a(i): time.sleep(0.2)\n"
         "def test_z(module_results_dct):\n    assert len(module_results_dct) == 6\n",
     )
     r = gp.run("harvest", "-n", "0")
