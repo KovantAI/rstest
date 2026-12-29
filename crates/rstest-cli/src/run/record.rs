@@ -283,6 +283,24 @@ pub(super) fn write_merged_lastfailed(cache_dir: &str, run: &report::Run) {
     }
 }
 
+/// Whether the run reported every test its pytest args select. `--shard`,
+/// `--budget` and `--incremental` leave tests out without showing in those
+/// args, and `-x`, a signal or `pytest.exit()` stops the run early: recorded,
+/// such a run would make the rest look deselected. Pool runs only: a single
+/// session stops on `-x` without saying so.
+fn covers_selection(ctx: GateCtx, outcome: &pool::PoolOutcome) -> bool {
+    let run = &outcome.run;
+    ctx.cfg.path.is_pool()
+        // 2 to 4: a collection error, an internal error or bad usage.
+        && matches!(outcome.exitstatus, 0 | 1)
+        && ctx.post.shard.is_none()
+        && ctx.cfg.budget.is_none()
+        && !ctx.post.incremental_active
+        && run.stopped_after.is_none()
+        && run.interruption.is_none()
+        && run.session_exit.is_none()
+}
+
 /// Save this run's durations, scope costs, walls, peak RSS, flake and run
 /// history, then publish it with `--cache-push`.
 fn save_run_records(
@@ -323,24 +341,28 @@ fn save_run_records(
     // real cost here, so weighting by call time alone starves it to one
     // worker on the warm run. See `mono::project_cost`.
     walls::save_wall(start.elapsed().as_secs_f64(), outcome.run.work_seconds());
+    // What the automatic lazy choice reads, all of it per selection, so a run
+    // of a few files leaves the whole suite's records alone.
+    let selection = selection::selection_key(args);
     // Per-worker whole-suite collection, auto-lazy's long-pole budget.
     if let Some(secs) = outcome.collect_seconds {
-        walls::save_collect(secs);
+        walls::save_collect(&selection, secs);
     }
-    // The wall per collection mode, so auto-lazy can stop picking lazy
-    // where it measured slower. Warm parallel pool runs only.
-    let selection = selection::selection_key(args);
-    if cfg.parallel() && warm {
-        walls::save_mode_wall(
-            outcome.lazy,
-            start.elapsed().as_secs_f64(),
-            n,
-            outcome.run.tests().len(),
-            selection.clone(),
-        );
+    if covers_selection(ctx, outcome) {
+        // The wall per collection mode, so auto-lazy can stop picking lazy
+        // where it measured slower. Warm parallel pool runs only.
+        if cfg.parallel() && warm {
+            walls::save_mode_wall(
+                &selection,
+                n,
+                outcome.lazy,
+                start.elapsed().as_secs_f64(),
+                outcome.run.tests().len(),
+            );
+        }
+        // What this selection's tests cost per file.
+        selection::save_selected_files(&selection, &outcome.run);
     }
-    // The files this selection touched, so auto-lazy judges only those.
-    selection::save_selected_files(&selection, &outcome.run);
     // The workers' peak RSS, for the next memory-aware `-n auto`.
     if let Some(peak) = outcome.peak_rss {
         crate::scheduling::memory::record(peak);

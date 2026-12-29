@@ -10,8 +10,9 @@ use super::preflight::names_a_selection;
 use super::workers::PER_TEST_OVERHEAD_SECS;
 use crate::cli::Cli;
 use crate::reporting::sink::Sink;
-use crate::scheduling::pool::lazy::Steal;
-use crate::scheduling::{durations, pool, selection, walls};
+use crate::scheduling::pool::lazy::{is_over_share, Steal};
+use crate::scheduling::selection::{self, FileCosts};
+use crate::scheduling::{durations, pool, walls};
 use crate::{collect, config};
 
 /// Auto-lazy floor: below this many known tests, full collection's locality
@@ -283,19 +284,20 @@ pub(super) fn collect_lazy(
                 })
                 .collect();
             let key = selection::selection_key(args);
-            let selected = selection::load_selected_files(&key);
+            // `--dist` and `[tool.rstest] dist`, merged; `dist_name` hides an
+            // implicit default.
             let fits = lazy_layout_fits(
-                cache.get(),
-                selected.as_ref(),
+                cache.file_costs(args),
                 &rel,
                 n,
-                walls::load_collect(),
+                walls::load_collect(&key),
+                lazy_steal(cli.dist.as_deref()),
             );
-            let recorded = walls::load_mode_walls();
-            if !fits || lazy_measured_slower(&recorded, n) {
+            let recorded = walls::load_mode_walls(&key, n);
+            if !fits || lazy_measured_slower(&recorded) {
                 return Ok(false);
             }
-            let remeasure = full_needs_measuring(&recorded, n, &key);
+            let remeasure = full_needs_measuring(&recorded);
             if remeasure {
                 sink.warn(
                     "rstest: using full collection for this run, to compare its time \
@@ -327,49 +329,49 @@ pub(super) fn requests_doctests<'a>(mut opts: impl Iterator<Item = &'a str>) -> 
 /// would never recurse into (`norecursedirs`, `collect_ignore`, `--ignore`) is
 /// reported empty by the lazy worker, which replays pytest's ignore checks.
 ///
-/// Judged as if lazy never steals, so each file runs whole on one worker,
-/// whatever `--dist` says: lazy can split a file over the share, but the
-/// split still lost to full collection (aiohttp at `-n 8`: 81s against 67s;
-/// counting it as no floor made auto pick lazy there, 158s before the split
-/// worked). A
-/// file whose cached time exceeds an even per-worker share would be the long
-/// pole the eager pool avoids by spreading its tests (this also covers
-/// `files < n`). Lazy pays that excess but saves each worker most of the
+/// Judged against what full collection could reach: an even per-worker share,
+/// or the longest single test, which neither mode can split. A file well over
+/// the share that `steal` lets the pool split (the pool's own rule,
+/// [`is_over_share`]) spreads its tests too, so it holds nothing up. Any other
+/// file runs whole on one worker, and its excess is the long pole the eager
+/// pool avoids. Lazy pays that excess but saves each worker most of the
 /// whole-suite collection eager repeats per worker: `collect` (cached seconds
 /// one worker spends collecting, `walls::COLLECT_FILE`) times
 /// `(1 - 1/n)`. The excess may use that saving, never less than
 /// [`LAZY_LONG_POLE_SLACK_SECS`] (the whole budget while nothing is recorded).
+/// What a split costs (each helper collects the file again) is not modelled;
+/// [`lazy_measured_slower`] catches a suite where it matters.
 ///
-/// `selected`, when earlier runs with these args recorded it, limits the
-/// judgment to the files those runs reported: cached files only an opt-in
-/// selection (`-m slow_tier`) reaches neither pin a long pole nor fail the
-/// walk check for a run that deselects them. `None` judges the whole cache.
+/// `costs` holds only the tests this selection runs, once a run of it is
+/// recorded: a tier only `-m slow_tier` reaches neither pins a long pole nor
+/// fails the walk check for a run that deselects it.
 pub(super) fn lazy_layout_fits(
-    cache: &std::collections::HashMap<String, f64>,
-    selected: Option<&std::collections::HashSet<String>>,
+    costs: &FileCosts,
     files: &[String],
     n: usize,
     collect: Option<f64>,
+    steal: Steal,
 ) -> bool {
-    // A file's weight counts the per-test overhead its cached call times
-    // miss: packaging's tests/test_version.py holds 84% of 61k sub-millisecond
-    // tests, ~0.4s of call time but ~10s on the one worker lazy pins it to.
-    let mut per_file: std::collections::HashMap<&str, f64> = std::collections::HashMap::new();
-    for (id, secs) in cache {
-        let file = crate::text::nodeid_file(id);
-        if selected.is_some_and(|s| !s.contains(file)) {
-            continue;
-        }
-        *per_file.entry(file).or_insert(0.0) += secs + PER_TEST_OVERHEAD_SECS;
-    }
     let walked: std::collections::HashSet<&str> = files.iter().map(String::as_str).collect();
-    if !per_file.keys().all(|f| walked.contains(f)) {
+    if !costs.keys().all(|f| walked.contains(f.as_str())) {
         return false;
     }
-    let total: f64 = per_file.values().sum();
-    let longest = per_file.values().copied().fold(0.0, f64::max);
-    let saved = collect.unwrap_or(0.0) * (1.0 - 1.0 / n as f64);
-    longest - total / n as f64 <= saved.max(LAZY_LONG_POLE_SLACK_SECS)
+    let workers = n as f64;
+    let share = costs.values().map(|c| c.secs).sum::<f64>() / workers;
+    // A file's weight counts the per-test overhead its cached times miss:
+    // packaging's tests/test_version.py holds 84% of 61k sub-millisecond
+    // tests, ~0.4s of call time but ~10s on the one worker lazy pins it to.
+    // The pool never splits such a file, so `is_over_share` leaves it out.
+    let weight = |c: &selection::FileCost| c.secs + c.tests as f64 * PER_TEST_OVERHEAD_SECS;
+    let total: f64 = costs.values().map(weight).sum();
+    let longest_test = costs.values().map(|c| c.longest).fold(0.0, f64::max);
+    let pole = costs
+        .values()
+        .filter(|c| steal == Steal::None || !is_over_share(c.secs, share))
+        .map(weight)
+        .fold(0.0, f64::max);
+    let saved = collect.unwrap_or(0.0) * (1.0 - 1.0 / workers);
+    pole - (total / workers).max(longest_test) <= saved.max(LAZY_LONG_POLE_SLACK_SECS)
 }
 
 /// How much slower than full collection a recorded lazy run may be before
@@ -377,45 +379,41 @@ pub(super) fn lazy_layout_fits(
 /// percent.
 pub(super) const LAZY_SLOWER_MARGIN: f64 = 1.05;
 
-/// Whether the recorded runs say lazy collection loses here: the last lazy and
-/// the last full run both used `n` workers on about the same suite (within 5%
-/// of each other's test count, so a narrowed run never decides), and lazy took
+/// Whether the recorded runs (`walls`: this selection at this worker count) say
+/// lazy collection loses here: the last lazy and the last full run covered
+/// about the same suite (within 5% of each other's test count), and lazy took
 /// more than [`LAZY_SLOWER_MARGIN`] times as long. The layout checks above can't
 /// see every cost: agent-platform-backend passes them all yet ran 52s lazy
 /// against 47s full (its files share one-time setup that full collection
 /// pays once per worker). An aged-out record (`RSTEST_WALL_TTL_DAYS`) lets
 /// auto try lazy again.
-pub(super) fn lazy_measured_slower(walls: &walls::ModeWalls, n: usize) -> bool {
+pub(super) fn lazy_measured_slower(walls: &walls::ModeWalls) -> bool {
     let (Some(full), Some(lazy)) = (&walls.full, &walls.lazy) else {
         return false;
     };
-    lazy.workers == n && comparable(full, lazy) && lazy.secs > full.secs * LAZY_SLOWER_MARGIN
+    comparable(full, lazy) && lazy.secs > full.secs * LAZY_SLOWER_MARGIN
 }
 
-/// Same worker count, and test counts within 5% of each other.
+/// Test counts within 5% of each other.
 fn comparable(a: &walls::ModeWall, b: &walls::ModeWall) -> bool {
-    a.workers == b.workers && a.tests.abs_diff(b.tests) as f64 <= 0.05 * a.tests.max(b.tests) as f64
+    a.tests.abs_diff(b.tests) as f64 <= 0.05 * a.tests.max(b.tests) as f64
 }
 
 /// Whether auto-lazy should run full collection once, so that
-/// [`lazy_measured_slower`] has something to compare: this same selection
-/// already ran lazy at `n` workers, and no full run matches it (none recorded,
-/// aged out, or from another worker count or suite size). Auto on lazy never
-/// records a full run by itself, so without this a slower lazy stays picked.
+/// [`lazy_measured_slower`] has something to compare: this selection already
+/// ran lazy at this worker count, and no full run matches it (none recorded,
+/// aged out, or from another suite size). Auto on lazy never records a full
+/// run by itself, so without this a slower lazy stays picked.
 ///
 /// Only a whole-suite-sized lazy run asks for it: on a narrow `-k` run lazy
 /// clearly wins. A full run newer than the lazy one already had its turn: when
-/// it still doesn't match (`-x` cut it short), lazy goes next instead of full
-/// collection on every run.
-// ponytail: one record per mode, so a worker count that keeps changing
-// re-measures after each change; key the records by worker count if that shows.
-pub(super) fn full_needs_measuring(walls: &walls::ModeWalls, n: usize, selection: &str) -> bool {
+/// it still doesn't match, lazy goes next instead of full collection on every
+/// run.
+pub(super) fn full_needs_measuring(walls: &walls::ModeWalls) -> bool {
     let Some(lazy) = &walls.lazy else {
         return false;
     };
-    lazy.workers == n
-        && lazy.selection == selection
-        && lazy.tests >= AUTO_LAZY_MIN_TESTS
+    lazy.tests >= AUTO_LAZY_MIN_TESTS
         && walls
             .full
             .as_ref()
@@ -434,12 +432,23 @@ pub(super) const LAZY_LONG_POLE_SLACK_SECS: f64 = 1.0;
 /// not each pay for their own load.
 #[derive(Default)]
 pub(super) struct DurationCache(
-    pub(super) std::cell::OnceCell<std::collections::HashMap<String, f64>>,
+    std::cell::OnceCell<std::collections::HashMap<String, f64>>,
+    std::cell::OnceCell<FileCosts>,
 );
 
 impl DurationCache {
     pub(super) fn get(&self) -> &std::collections::HashMap<String, f64> {
         self.0.get_or_init(durations::load_costs)
+    }
+
+    /// What each file costs this run, whose pytest args are `args` (see
+    /// [`selection::file_costs`]). The lazy decision and the lazy pool share
+    /// it, so auto judges the split the pool will make.
+    pub(super) fn file_costs(&self, args: &[String]) -> &FileCosts {
+        self.1.get_or_init(|| {
+            let recorded = selection::load_selected_files(&selection::selection_key(args));
+            selection::file_costs(self.get(), recorded.as_ref())
+        })
     }
 }
 

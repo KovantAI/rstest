@@ -77,6 +77,23 @@ between 0.x releases and are listed here.
 - **`worker_id` and `testrun_uid` raise no pytest deprecation.** Every test
   using them failed in setup under `-W error::pytest.PytestDeprecationWarning`,
   the check the [pytest 9 guide](docs/guides/upgrade-to-pytest9.md) recommends.
+- **The automatic lazy choice counts on lazy splitting a long file.** Lazy
+  collection splits a file well over the fair share across workers, but the
+  choice still judged it as pinned to one, and kept full collection for any
+  suite with such a file. Only files lazy keeps whole count now (all of them
+  under `--dist loadfile`), and a single long test, which full collection can't
+  split either, no longer counts against lazy. See
+  [Lazy collection](docs/concepts/lazy-collection.md#auto-default).
+- **Tests a run deselects or skips no longer weigh on its lazy collection.** The
+  times of an opt-in tier stayed in the duration cache and counted for every
+  file the tier shares with other tests. They kept default runs on full
+  collection, and raised the fair share so far that a long file was not split.
+  rstest now records what each file's tests cost per set of run args.
+- **A run of a few files no longer replaces the whole suite's records.**
+  `collect.json` and `mode_wall.json` held one record each, so after any narrow
+  run the automatic lazy choice had nothing to compare. They are kept per set
+  of run args now, the wall times per worker count too. Files in the old format
+  are rebuilt.
 - **The automatic lazy choice can find out that lazy is slower.** It compares
   the last lazy run with the last full one, but once it picked lazy it never
   ran full collection again, so with the full record aged out, or taken at

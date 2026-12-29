@@ -2,6 +2,12 @@ use super::{file_batch, longest_first, order_files, usable_workers, wants_files,
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
+use crate::scheduling::selection::{file_costs, FileCosts};
+
+fn costs(cache: &HashMap<String, f64>) -> FileCosts {
+    file_costs(cache, None)
+}
+
 fn queue(n: usize) -> VecDeque<String> {
     (0..n).map(|i| format!("t{i}.py")).collect()
 }
@@ -52,8 +58,9 @@ fn usable_workers_exceeds_the_file_count_only_for_a_splittable_file() {
             .chain([("test_ok.py::t".to_string(), 0.1)])
             .collect()
     };
-    let usable =
-        |n, cache: &HashMap<String, f64>, steal| usable_workers(n, &files, cache, cwd, cwd, steal);
+    let usable = |n, cache: &HashMap<String, f64>, steal| {
+        usable_workers(n, &files, &costs(cache), cwd, cwd, steal)
+    };
     let even = cache(&[8.0; 16]);
     assert_eq!(usable(8, &even, Steal::OverShare), 8);
     assert_eq!(usable(8, &even, Steal::All), 8);
@@ -67,7 +74,10 @@ fn usable_workers_exceeds_the_file_count_only_for_a_splittable_file() {
     assert_eq!(usable(8, &cache(&[0.01; 16]), Steal::OverShare), 2);
     assert_eq!(usable(8, &HashMap::new(), Steal::OverShare), 2);
     assert_eq!(usable(1, &even, Steal::OverShare), 1);
-    assert_eq!(usable_workers(8, &[], &even, cwd, cwd, Steal::OverShare), 1);
+    assert_eq!(
+        usable_workers(8, &[], &costs(&even), cwd, cwd, Steal::OverShare),
+        1
+    );
 }
 
 #[test]
@@ -85,7 +95,7 @@ fn order_files_sorts_known_by_total_then_unknown_in_path_order() {
         ("test_b.py::t".to_string(), 5.0),
         // test_c.py absent => unknown, ordered last in input order.
     ]);
-    let ordered = order_files(files, &cache, cwd, cwd, 1).0;
+    let ordered = order_files(files, &costs(&cache), cwd, cwd, 1).0;
     assert_eq!(ordered, vec!["test_b.py", "test_a.py", "test_c.py"]);
 }
 
@@ -101,7 +111,7 @@ fn order_files_matches_backslash_paths_to_slash_cache_keys() {
         ("tests/test_a.py::t".to_string(), 1.0),
         ("tests/test_b.py::t".to_string(), 5.0),
     ]);
-    let ordered = order_files(files, &cache, cwd, cwd, 1).0;
+    let ordered = order_files(files, &costs(&cache), cwd, cwd, 1).0;
     assert_eq!(ordered, vec!["tests/test_b.py", "tests/test_a.py"]);
 }
 
@@ -119,7 +129,7 @@ fn order_files_matches_cache_keyed_on_a_rootdir_below_cwd() {
         ("tests/test_a.py::t".to_string(), 1.0),
         ("tests/test_b.py::t".to_string(), 5.0),
     ]);
-    let ordered = order_files(files, &cache, cwd, Path::new("/proj/pkg"), 1).0;
+    let ordered = order_files(files, &costs(&cache), cwd, Path::new("/proj/pkg"), 1).0;
     assert_eq!(ordered, vec!["pkg/tests/test_b.py", "pkg/tests/test_a.py"]);
 }
 
@@ -148,7 +158,7 @@ fn order_files_puts_only_long_poles_first_and_keeps_path_order() {
     // 21.2s over 2 workers: the pole cut is 21.2 / (16 * 2) = 0.66s, so
     // only test_big leads; the light files keep path order, not weight
     // order.
-    let ordered = order_files(files, &cache, cwd, cwd, 2).0;
+    let ordered = order_files(files, &costs(&cache), cwd, cwd, 2).0;
     assert_eq!(
         ordered,
         vec![
@@ -165,7 +175,7 @@ fn order_files_puts_only_long_poles_first_and_keeps_path_order() {
 fn order_files_all_unknown_keeps_input_order() {
     let cwd = Path::new("/proj");
     let files = vec![PathBuf::from("/proj/z.py"), PathBuf::from("/proj/a.py")];
-    let ordered = order_files(files, &HashMap::new(), cwd, cwd, 1).0;
+    let ordered = order_files(files, &costs(&HashMap::new()), cwd, cwd, 1).0;
     assert_eq!(ordered, vec!["z.py", "a.py"]); // no cache => unchanged
 }
 
@@ -175,7 +185,7 @@ fn order_files_keeps_full_path_when_outside_cwd() {
     // unmatched by the cwd-relative cache keys, lands in the unknown tail.
     let cwd = Path::new("/proj");
     let files = vec![PathBuf::from("/other/test_x.py")];
-    let ordered = order_files(files, &HashMap::new(), cwd, cwd, 1).0;
+    let ordered = order_files(files, &costs(&HashMap::new()), cwd, cwd, 1).0;
     assert_eq!(ordered, vec!["/other/test_x.py"]);
 }
 
@@ -199,7 +209,7 @@ fn order_files_strips_a_cwd_spelled_differently_from_the_walk() {
     }
     let files = vec![real.join("test_a.py"), real.join("test_b.py")];
     let cache = HashMap::from([("test_b.py::t".to_string(), 5.0)]);
-    let (ordered, weights, _) = order_files(files, &cache, &alias, &alias, 1);
+    let (ordered, weights, _) = order_files(files, &costs(&cache), &alias, &alias, 1);
     std::fs::remove_dir_all(&base).unwrap();
     assert_eq!(ordered, vec!["test_b.py", "test_a.py"]);
     assert_eq!(weights.get("test_b.py"), Some(&5.0));
@@ -222,13 +232,21 @@ fn order_files_marks_only_files_well_over_the_fair_share() {
         ("test_a.py::t".to_string(), 1.0),
         ("test_b.py::t".to_string(), 0.4),
     ]);
-    let (_, _, over) = order_files(files.clone(), &cache, cwd, cwd, 4);
+    let (_, _, over) = order_files(files.clone(), &costs(&cache), cwd, cwd, 4);
     assert_eq!(over, HashSet::from(["sub/test_big.py".to_string()]));
     // One worker: the share is the whole suite, nothing is over it.
-    assert!(order_files(files.clone(), &cache, cwd, cwd, 1).2.is_empty());
+    assert!(order_files(files.clone(), &costs(&cache), cwd, cwd, 1)
+        .2
+        .is_empty());
     // Keyed like the nodeids workers collect: relative to the rootdir
     // (`/proj/sub` here), not the cwd.
-    let (_, _, over) = order_files(files, &rootdir_keyed(&cache), cwd, &cwd.join("sub"), 4);
+    let (_, _, over) = order_files(
+        files,
+        &costs(&rootdir_keyed(&cache)),
+        cwd,
+        &cwd.join("sub"),
+        4,
+    );
     assert_eq!(over, HashSet::from(["test_big.py".to_string()]));
 }
 
@@ -254,7 +272,7 @@ fn order_files_never_splits_a_file_long_only_by_its_test_count() {
         .collect();
     cache.insert("test_a.py::t".into(), 0.3);
     cache.insert("test_b.py::t".into(), 0.3);
-    let (_, _, over) = order_files(files, &cache, cwd, cwd, 4);
+    let (_, _, over) = order_files(files, &costs(&cache), cwd, cwd, 4);
     assert!(over.is_empty(), "{over:?}");
 }
 

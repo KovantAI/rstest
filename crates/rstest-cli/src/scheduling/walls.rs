@@ -54,106 +54,133 @@ pub(crate) fn save_wall(secs: f64, work: f64) {
 /// each worker saves under lazy collection, the budget auto-lazy weighs a long
 /// pole against: the workers' median collection phase in the last full-
 /// collection pool run (under that run's contention). Lazy runs leave it as is.
-/// Same shape and TTL as [`WALL_FILE`].
+/// Kept per selection, so a run of a few files doesn't pass its short
+/// collection off as the suite's. Same TTL as [`WALL_FILE`].
 pub(crate) const COLLECT_FILE: &str = "collect.json";
 
-/// Record this run's per-worker whole-suite collection seconds.
-pub(crate) fn save_collect(secs: f64) {
-    save_stamped(COLLECT_FILE, secs, None);
+/// Records by [`selection_key`](super::selection::selection_key) (the per-mode
+/// walls add the worker count, see [`mode_key`]).
+type Records<T> = Vec<(String, T)>;
+
+/// A per-selection file as stored: `{"schema": 2, "runs": [[key, ..], ..]}`,
+/// most recent first. Schema 1 held a single record that any run overwrote.
+#[derive(Serialize, Deserialize)]
+struct Keyed<T> {
+    schema: u32,
+    runs: Records<T>,
 }
 
-/// The last recorded per-worker collection seconds, if still within the TTL.
-pub(crate) fn load_collect() -> Option<f64> {
-    load_stamped_in(&cache::dir(), COLLECT_FILE).map(|w| w.secs)
+impl<T: Serialize + serde::de::DeserializeOwned> cache::Versioned for Keyed<T> {
+    const SCHEMA: u32 = 2;
+    fn schema(&self) -> u32 {
+        self.schema
+    }
+}
+
+fn load_keyed<T: Serialize + serde::de::DeserializeOwned>(path: &Path) -> Records<T> {
+    cache::load_versioned::<Keyed<T>>(path)
+        .map(|k| k.runs)
+        .unwrap_or_default()
+}
+
+/// Update `key`'s record at `path` and move it to the front.
+fn update_keyed<T: Default + Serialize + serde::de::DeserializeOwned>(
+    path: &Path,
+    key: &str,
+    update: impl FnOnce(&mut T),
+) {
+    let mut runs = load_keyed::<T>(path);
+    let mut record = match runs.iter().position(|(k, _)| k == key) {
+        Some(i) => runs.remove(i).1,
+        None => T::default(),
+    };
+    update(&mut record);
+    runs.insert(0, (key.to_string(), record));
+    runs.truncate(super::selection::SELECTIONS_KEPT);
+    let _ = cache::store_versioned(path, &Keyed { schema: 2, runs });
+}
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+struct Collect {
+    secs: f64,
+    epoch: u64,
+}
+
+/// Record this run's per-worker whole-suite collection seconds.
+pub(crate) fn save_collect(selection: &str, secs: f64) {
+    let epoch = crate::time::now_epoch_secs();
+    cache::with_lock(|| {
+        update_keyed(&cache::file(COLLECT_FILE), selection, |c: &mut Collect| {
+            *c = Collect { secs, epoch }
+        })
+    });
+}
+
+/// The selection's last recorded per-worker collection seconds, if still
+/// within the TTL.
+pub(crate) fn load_collect(selection: &str) -> Option<f64> {
+    let (now, ttl) = (crate::time::now_epoch_secs(), wall_ttl_secs());
+    load_keyed::<Collect>(&cache::file(COLLECT_FILE))
+        .into_iter()
+        .find(|(k, _)| k == selection)
+        .filter(|(_, c)| !wall_expired(c.epoch, now, ttl))
+        .map(|(_, c)| c.secs)
 }
 
 /// The last parallel run's wall time per collection mode, so the automatic
 /// lazy choice can see where lazy collection measured slower than full and
-/// stop picking it. Same TTL as [`WALL_FILE`]: an aged-out record lets auto
-/// try lazy again.
+/// stop picking it. Kept per selection and worker count: one pair for all of
+/// them lost the whole suite's record to the next run of a few files. Same TTL
+/// as [`WALL_FILE`]: an aged-out record lets auto try lazy again.
 pub(crate) const MODE_WALL_FILE: &str = "mode_wall.json";
 
 /// One mode's last recorded run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ModeWall {
     pub secs: f64,
-    pub workers: usize,
-    /// Tests the run reported: a narrowed run (paths, `-k`, a shard) is not
-    /// comparable with a whole-suite one.
+    /// Tests the run reported: the suite may have changed size since.
     pub tests: usize,
     #[serde(default)]
     pub epoch: u64,
-    /// The run's [`selection_key`](super::selection::selection_key). Empty in
-    /// a file written before it was tracked.
-    #[serde(default)]
-    pub selection: String,
 }
 
 /// The last full- and lazy-collection runs, each `None` until recorded (or
 /// once aged out).
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ModeWalls {
     pub full: Option<ModeWall>,
     pub lazy: Option<ModeWall>,
 }
 
-/// `mode_wall.json` as stored: `{"schema": 1, "full": .., "lazy": ..}`.
-#[derive(Serialize, Deserialize)]
-struct StoredModeWalls {
-    schema: u32,
-    #[serde(flatten)]
-    walls: ModeWalls,
+fn mode_key(selection: &str, workers: usize) -> String {
+    format!("{selection}:{workers}")
 }
 
-impl cache::Versioned for StoredModeWalls {
-    const SCHEMA: u32 = SCHEMA;
-    fn schema(&self) -> u32 {
-        self.schema
-    }
-}
-
-fn load_mode_walls_from(path: &Path) -> ModeWalls {
-    cache::load_versioned::<StoredModeWalls>(path)
-        .map(|s| s.walls)
-        .unwrap_or_default()
-}
-
-/// Record a parallel run's wall time under its collection mode.
-pub(crate) fn save_mode_wall(
-    lazy: bool,
-    secs: f64,
-    workers: usize,
-    tests: usize,
-    selection: String,
-) {
+/// Record a parallel run's wall time under its selection, worker count and
+/// collection mode.
+pub(crate) fn save_mode_wall(selection: &str, workers: usize, lazy: bool, secs: f64, tests: usize) {
     let path = cache::file(MODE_WALL_FILE);
+    let wall = Some(ModeWall {
+        secs,
+        tests,
+        epoch: crate::time::now_epoch_secs(),
+    });
     cache::with_lock(|| {
-        let mut walls = load_mode_walls_from(&path);
-        let w = Some(ModeWall {
-            secs,
-            workers,
-            tests,
-            epoch: crate::time::now_epoch_secs(),
-            selection,
+        update_keyed(&path, &mode_key(selection, workers), |w: &mut ModeWalls| {
+            *(if lazy { &mut w.lazy } else { &mut w.full }) = wall;
         });
-        if lazy {
-            walls.lazy = w;
-        } else {
-            walls.full = w;
-        }
-        let _ = cache::store_versioned(
-            &path,
-            &StoredModeWalls {
-                schema: SCHEMA,
-                walls,
-            },
-        );
     });
 }
 
-/// The recorded per-mode walls, aged-out ones dropped.
-pub(crate) fn load_mode_walls() -> ModeWalls {
-    let mut walls = load_mode_walls_from(&cache::file(MODE_WALL_FILE));
+/// The selection's recorded per-mode walls at `workers`, aged-out ones
+/// dropped.
+pub(crate) fn load_mode_walls(selection: &str, workers: usize) -> ModeWalls {
+    let key = mode_key(selection, workers);
+    let mut walls = load_keyed::<ModeWalls>(&cache::file(MODE_WALL_FILE))
+        .into_iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, w)| w)
+        .unwrap_or_default();
     let (now, ttl) = (crate::time::now_epoch_secs(), wall_ttl_secs());
     for w in [&mut walls.full, &mut walls.lazy] {
         if w.as_ref().is_some_and(|m| wall_expired(m.epoch, now, ttl)) {

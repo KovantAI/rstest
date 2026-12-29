@@ -52,28 +52,53 @@ fn stamped_walls_round_trip_and_unstamped_ones_read_unrecorded() {
         assert_eq!(load_work_in(&dir), None);
     }
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_narrow_run_leaves_the_whole_suites_records_alone() {
+    // agent-library (2026-12-29): a 6-file run at 4 workers replaced the
+    // 14-worker whole-suite record, so lazy had nothing to be compared with.
+    let dir = std::env::temp_dir().join(format!(
+        "rstest-keyed-walls-{}-{}",
+        std::process::id(),
+        crate::time::now_epoch_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(MODE_WALL_FILE);
-    let m = ModeWall {
-        secs: 4.0,
-        workers: 2,
-        tests: 10,
-        epoch: now,
-        selection: "key".into(),
+    // Schema 1, one record for every selection, reads as unrecorded.
+    std::fs::write(
+        &path,
+        r#"{"schema":1,"full":{"secs":9.0,"workers":14,"tests":10,"epoch":5},"lazy":null}"#,
+    )
+    .unwrap();
+    assert!(load_keyed::<ModeWalls>(&path).is_empty());
+
+    let wall = |secs, tests| {
+        Some(ModeWall {
+            secs,
+            tests,
+            epoch: 5,
+        })
     };
-    let stored = StoredModeWalls {
-        schema: SCHEMA,
-        walls: ModeWalls {
-            full: Some(m.clone()),
-            lazy: None,
-        },
+    let save = |key: &str, full: Option<ModeWall>, lazy: Option<ModeWall>| {
+        update_keyed(&path, key, |w: &mut ModeWalls| {
+            if full.is_some() {
+                w.full = full;
+            }
+            if lazy.is_some() {
+                w.lazy = lazy;
+            }
+        });
     };
-    cache::store_versioned(&path, &stored).unwrap();
-    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(raw["schema"], 1);
-    assert_eq!(raw["full"]["secs"], 4.0, "walls stay flat beside schema");
-    assert_eq!(load_mode_walls_from(&path).full, Some(m));
-    std::fs::write(&path, serde_json::to_vec(&stored.walls).unwrap()).unwrap();
-    let old = load_mode_walls_from(&path);
-    assert!(old.full.is_none() && old.lazy.is_none());
+    save(&mode_key("all", 14), wall(150.0, 19_000), None);
+    save(&mode_key("six files", 4), wall(27.0, 396), None);
+    save(&mode_key("all", 4), wall(300.0, 19_000), None);
+    save(&mode_key("all", 14), None, wall(99.0, 19_000));
+    let runs = load_keyed::<ModeWalls>(&path);
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[0].0, "all:14");
+    assert_eq!(runs[0].1.full, wall(150.0, 19_000));
+    assert_eq!(runs[0].1.lazy, wall(99.0, 19_000));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -46,16 +46,19 @@ fn auto_lazy_ignores_a_cached_tier_this_selection_deselects() {
         )
         .unwrap();
     }
-    // The opt-in tier: one 5s file, a long pole past the slack and any
+    // The opt-in tier: 6s in a file that also holds a test every run selects.
+    // Kept whole (--dist loadfile), a long pole past the slack and any
     // collection saving 4,000 trivial tests record.
     std::fs::write(
         d.join("test_tier.py"),
         "import time\n\nimport pytest\n\n\n\
+         def test_always():\n    pass\n\n\n\
          @pytest.mark.slow\n\
-         def test_tier():\n    time.sleep(5)\n",
+         @pytest.mark.parametrize(\"i\", range(4))\n\
+         def test_tier(i):\n    time.sleep(1.5)\n",
     )
     .unwrap();
-    let n = ["-n", "4"];
+    let n = ["-n", "4", "--dist", "loadfile"];
     let (code, out) = run(&venv, &d, &[&n[..], &["-m", "slow"]].concat());
     assert_eq!(code, 0, "{out}");
     let default: Vec<&str> = [&n[..], &["-m", "not slow"]].concat();
@@ -64,10 +67,11 @@ fn auto_lazy_ignores_a_cached_tier_this_selection_deselects() {
     let (code, out) = run(&venv, &d, &default);
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains(AUTO_LAZY), "{out}");
-    // Now the selection's files are known: the deselected tier no longer counts.
+    // Now the selection's tests are known: the deselected ones no longer count,
+    // though their file does.
     let (code, out) = run(&venv, &d, &default);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("4000 passed"), "{out}");
+    assert!(out.contains("4001 passed"), "{out}");
     assert!(out.contains(AUTO_LAZY), "{out}");
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -103,19 +107,29 @@ fn auto_lazy_measures_full_collection_once_to_compare() {
     let read = || -> serde_json::Value {
         serde_json::from_slice(&std::fs::read(&walls).unwrap()).unwrap()
     };
+    // Runs that are not the whole suite, one of them with the same pytest
+    // args: neither may replace its records.
+    let partial_runs = || {
+        for extra in [&["test_cheap_0.py"][..], &["--shard", "1/2"]] {
+            let (code, out) = run(&venv, &d, &[&["-n", "4"], extra].concat());
+            assert_eq!(code, 0, "{out}");
+        }
+    };
     assert!(!auto_picks_lazy(), "cold cache: full");
     assert!(!walls.exists(), "a cold run's wall is not comparable");
     assert!(auto_picks_lazy(), "warm: lazy");
     assert!(!auto_picks_lazy(), "no full run to compare with: full once");
     // Settle the outcome, the real walls are too close to call.
     let mut v = read();
-    assert_eq!(v["full"]["tests"], 4000, "{v}");
-    v["full"]["secs"] = 100.0.into();
+    assert_eq!(v["runs"][0][1]["full"]["tests"], 4000, "{v}");
+    v["runs"][0][1]["full"]["secs"] = 100.0.into();
     std::fs::write(&walls, v.to_string()).unwrap();
+    partial_runs();
     assert!(auto_picks_lazy(), "full measured slower: back to lazy");
     let mut v = read();
-    v["lazy"]["secs"] = 1000.0.into();
+    v["runs"][0][1]["lazy"]["secs"] = 1000.0.into();
     std::fs::write(&walls, v.to_string()).unwrap();
+    partial_runs();
     assert!(!auto_picks_lazy(), "lazy measured slower: full");
     let _ = std::fs::remove_dir_all(&d);
 }
