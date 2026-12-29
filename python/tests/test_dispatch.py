@@ -1141,6 +1141,50 @@ def test_lazy_runtestloop_end_session_polled_mid_queue_starts_nothing_more():
     assert session.testscollected == 3
 
 
+def test_lazy_runs_each_collection_report_hook_once(pytester):
+    # Regression: `perform_collect` per batch re-fired pytest_report_collectionfinish,
+    # and tach's walks its whole test cache each time (~8s per worker on a
+    # 360-file suite). pytest_collection_finish still fires per batch: plugins
+    # use it to act on the newly collected items.
+    pytester.makeconftest(
+        """
+        from pathlib import Path
+
+        class Late:
+            def pytest_report_collectionfinish(self):
+                log("late")
+
+        def log(line):
+            with Path("calls.txt").open("a") as f:
+                f.write(line + "\\n")
+
+        def pytest_report_collectionfinish():
+            log("report")
+
+        def pytest_collection_finish(session):
+            log("finish")
+
+        def pytest_runtest_call(item):
+            if item.name == "test_b":
+                item.config.pluginmanager.register(Late())
+        """
+    )
+    names = ["a", "b", "c", "d"]
+    pytester.makepyfile(**{f"test_{n}": f"def test_{n}(): pass" for n in names})
+    commands: list[dict[str, Any]] = []
+    for n in names:
+        commands.append({"kind": "run_files", "payload": {"paths": [f"test_{n}.py"]}})
+        commands.append({"kind": "run_ids", "payload": {"ids": [f"test_{n}.py::test_{n}"]}})
+    commands.append({"kind": "no_more_items", "payload": {}})
+    commands.append({"kind": "end_session", "payload": {}})
+    # A test runs once its successor is queued, so test_b runs (registering
+    # `Late`) before test_d's batch is collected.
+    result = pytester.inline_run(plugins=[LazyDispatchPlugin(FakeConn(commands))])
+    result.assertoutcome(passed=4)
+    calls = (pytester.path / "calls.txt").read_text().split()
+    assert {c: calls.count(c) for c in set(calls)} == {"report": 1, "finish": 4, "late": 1}
+
+
 def test_lazy_collection_ships_the_resolved_maxfail():
     conn = FakeConn()
     config = SimpleNamespace(cache=None, option=SimpleNamespace(maxfail=2))

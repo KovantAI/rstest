@@ -103,6 +103,17 @@ def fixtureinfo(item: Any) -> Any:
     return getattr(item, "_fixtureinfo", None)
 
 
+# Hooks (pluggy)
+
+
+def drop_hookimpls(hook: Any, keep: Any) -> None:
+    """Remove every implementation of `hook` but `keep`'s; the plugins stay
+    registered for their other hooks."""
+    for impl in hook.get_hookimpls():
+        if impl.plugin is not keep:
+            hook._remove_plugin(impl.plugin)
+
+
 # Other plugins' state
 
 
