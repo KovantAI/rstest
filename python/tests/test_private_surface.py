@@ -261,6 +261,10 @@ def _probe(project: Path) -> dict:
             writer = pp.terminal_writer(tr)
             pp.set_terminal_writer(tr, writer)
             check(writer is not None and pp.terminal_writer(tr) is writer, "TerminalReporter._tw")
+            hook = config.hook.pytest_report_collectionfinish
+            kept = hook.get_hookimpls()[0].plugin
+            pp.drop_hookimpls(hook, keep=kept)
+            check([i.plugin for i in hook.get_hookimpls()] == [kept], "HookCaller._remove_plugin")
             rewritten, marked = pp.rewrite_names(config.stash[assertstate_key].hook)
             check(isinstance(rewritten, set) and isinstance(marked, set), "rewrite hook names")
             seen.add("session_end")

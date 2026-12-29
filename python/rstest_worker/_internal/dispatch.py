@@ -551,6 +551,19 @@ class LazyDispatchPlugin(PoolDebuggerGuard, StreamPlugin):
                 pp.fixture_manager(session).parsefactories(holder=plugin, node=node)
         return report
 
+    @pytest.hookimpl(wrapper=True)
+    def pytest_report_collectionfinish(self, config):
+        """Run each report hook once per worker, as full collection does.
+
+        Every batch's `perform_collect` fires it again, for lines nobody sees
+        (worker stdout is /dev/null), and it need not be cheap: tach's resolves
+        every test path in its cache. An implementation registered later (a
+        subdirectory conftest's) still gets its one call.
+        """
+        lines = yield
+        pp.drop_hookimpls(config.hook.pytest_report_collectionfinish, keep=self)
+        return lines
+
     def _collect_by_path(self, session, paths):
         """Collect `paths` in ONE `perform_collect`, grouping items by the
         path that produced them. Each call collects every directory on the

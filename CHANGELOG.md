@@ -85,6 +85,11 @@ between 0.x releases and are listed here.
   mode is kept. The first run with a cold cache no longer counts as the full
   measurement: it was scheduled without timings. See
   [Lazy collection](docs/concepts/lazy-collection.md#auto-default).
+- **Lazy collection calls `pytest_report_collectionfinish` once per worker.**
+  Each batch of files a lazy worker collected called every plugin's hook
+  again, for report lines a worker never shows. tach's plugin walks its whole
+  test cache there, even without `--tach`, which cost about 8s per worker on
+  a 360-file suite.
 - **`audit` and `bisect` no longer write to the project's `.rstest_cache`.**
   Their child runs were recorded like real ones: a test only `bisect` made
   fail gained failures in `flakes.json`, and `rstest replay` after an `audit`
