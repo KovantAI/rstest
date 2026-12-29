@@ -38,12 +38,13 @@ strategy automatically. rstest picks `lazy` when all of these hold, and
   items.
 - **File walk:** every cached test's file is found by the lazy walk; a
   missing one means lazy would lose tests.
-- **Balance:** no file that lazy keeps whole holds up the run. By default
+- **Balance:** no file holds up the run. By default
   lazy splits a file whose cached time is more than a second over an even
   per-worker share (`total time / workers`, see
   [When it doesn't](#when-it-doesnt)), so such a file doesn't count. Two kinds
   do: any file under `--dist loadfile`, and a file that is long only through
-  its number of very short tests, which lazy never splits. Such a file may run
+  its number of very short tests (under 1ms on average), since every worker that
+  helps with it collects all of it again. Such a file may run
   past the share, or past the longest single test when that is longer (full
   collection can't split a test either), by what lazy saves each worker. Under
   full collection every worker collects the whole suite, and lazy spares it all

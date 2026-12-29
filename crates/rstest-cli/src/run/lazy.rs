@@ -361,18 +361,29 @@ pub(super) fn lazy_layout_fits(
     // A file's weight counts the per-test overhead its cached times miss:
     // packaging's tests/test_version.py holds 84% of 61k sub-millisecond
     // tests, ~0.4s of call time but ~10s on the one worker lazy pins it to.
-    // The pool never splits such a file, so `is_over_share` leaves it out.
     let weight = |c: &selection::FileCost| c.secs + c.tests as f64 * PER_TEST_OVERHEAD_SECS;
     let total: f64 = costs.values().map(weight).sum();
     let longest_test = costs.values().map(|c| c.longest).fold(0.0, f64::max);
+    let spreads = |c: &selection::FileCost| {
+        steal != Steal::None
+            && is_over_share(c.secs, share)
+            && c.secs >= c.tests as f64 * SPLIT_PAYS_MEAN_SECS
+    };
     let pole = costs
         .values()
-        .filter(|c| steal == Steal::None || !is_over_share(c.secs, share))
+        .filter(|c| !spreads(c))
         .map(weight)
         .fold(0.0, f64::max);
     let saved = collect.unwrap_or(0.0) * (1.0 - 1.0 / workers);
     pole - (total / workers).max(longest_test) <= saved.max(LAZY_LONG_POLE_SLACK_SECS)
 }
+
+/// The average test time under which auto-lazy doesn't count on a split to
+/// spread a file: each worker that takes part collects the whole file again,
+/// which for very short tests costs about what running them does. packaging's
+/// 52k-test file (0.08ms a test) at `-n 14`: 5.8s split, 4.9s under full
+/// collection.
+pub(super) const SPLIT_PAYS_MEAN_SECS: f64 = 0.001;
 
 /// How much slower than full collection a recorded lazy run may be before
 /// auto-lazy stops picking lazy: run-to-run noise on a busy machine is a few

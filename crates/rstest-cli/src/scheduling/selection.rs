@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cache;
 use crate::reporting::report::Run;
+use crate::scheduling::durations::recorded_setup;
 
 /// Per selection, the files its last whole run reported tests from, with what
 /// those tests cost. The duration cache holds every test ever timed, so
@@ -94,7 +95,10 @@ fn run_costs(run: &Run) -> BTreeMap<String, FileCost> {
         files
             .entry(crate::text::nodeid_file(id).to_string())
             .or_default()
-            .add(call + e.own_setup_seconds() + e.own_teardown_seconds());
+            .add(
+                call + recorded_setup(e.own_setup_seconds())
+                    + recorded_setup(e.own_teardown_seconds()),
+            );
     }
     files
 }

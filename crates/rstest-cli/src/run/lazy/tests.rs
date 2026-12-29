@@ -427,12 +427,13 @@ fn full_is_measured_once_when_no_full_run_matches_the_lazy_one() {
 #[test]
 fn lazy_layout_weighs_files_by_test_count_too() {
     // packaging (corpus, 2026-11-17): 51,517 of 61,573 tests sit in one
-    // file and their call times round to ~0. By call time alone the suite
+    // file and their call times are ~0.1ms. By call time alone the suite
     // looked balanced (0.4s over a share) and auto-lazy pinned 84% of the
-    // tests on one worker: 18.1s against 10.4s under full collection. The
-    // pool doesn't split such a file, so the default steal must not excuse it.
+    // tests on one worker: 18.1s against 10.4s under full collection. Their
+    // sum (5s) is over the share, so the pool splits the file, but each worker
+    // that helps collects all of it again: the split must not excuse it.
     let mut cache: std::collections::HashMap<String, f64> = (0..51_517)
-        .map(|i| (format!("tests/test_version.py::t[{i}]"), 0.0))
+        .map(|i| (format!("tests/test_version.py::t[{i}]"), 0.0001))
         .collect();
     for f in ["test_requirements", "test_markers", "test_specifiers"] {
         cache.extend((0..3_000).map(|i| (format!("tests/{f}.py::t[{i}]"), 0.0)));

@@ -80,9 +80,10 @@ between 0.x releases and are listed here.
 - **The automatic lazy choice counts on lazy splitting a long file.** Lazy
   collection splits a file well over the fair share across workers, but the
   choice still judged it as pinned to one, and kept full collection for any
-  suite with such a file. Only files lazy keeps whole count now (all of them
-  under `--dist loadfile`), and a single long test, which full collection can't
-  split either, no longer counts against lazy. See
+  suite with such a file. A file counts against lazy now only when lazy keeps
+  it whole (`--dist loadfile`) or its tests are too short for a split to pay
+  off (under 1ms on average). A single long test, which full collection can't
+  split either, no longer counts. See
   [Lazy collection](docs/concepts/lazy-collection.md#auto-default).
 - **Tests a run deselects or skips no longer weigh on its lazy collection.** The
   times of an opt-in tier stayed in the duration cache and counted for every

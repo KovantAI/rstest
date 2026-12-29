@@ -103,11 +103,10 @@ fn order_files(
 
 /// How far over the fair share a file's cached call time must be before
 /// [`Steal::OverShare`] splits it: a fast suite's millisecond timings are
-/// noise, and splitting a file costs one more collection of it. Call time
-/// only, not the untimed per-test cost: a file of many sub-millisecond tests
-/// is collection-bound, and every worker that takes part of it collects the
-/// whole file again (packaging's 52k-test file at `-n 8`: 17s whole, 33s
-/// split, 5.6s under full collection).
+/// noise, and splitting a file costs one more collection of it. A file of many
+/// sub-millisecond tests gains too once they add up (packaging's 52k-test file
+/// at `-n 14`: 6s split, 18s whole), though auto-lazy prefers full collection
+/// there (`run::lazy::SPLIT_PAYS_MEAN_SECS`).
 pub(crate) const OVER_SHARE_MIN_EXCESS_SECS: f64 = 1.0;
 
 /// Whether a file of `secs` cached call time is over the fair share `share`.
