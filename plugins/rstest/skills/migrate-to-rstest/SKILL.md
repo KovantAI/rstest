@@ -58,7 +58,11 @@ may need the upgrade steps in `docs/guides/upgrade-to-pytest9.md`.
    classifies it. `try` also lists installed plugins and conftests that expect
    an xdist controller (`⚠ plugins that expect an xdist controller:`); handle
    each per `flag-map.md` § Unlisted plugins. On a normal run the same check is
-   `--warn-on-dead-master-path`.
+   `--warn-on-dead-master-path`. For an in-house plugin with its own test
+   suite, `rstest plugin-check` run in the plugin's repo says whether it works
+   in the pool, only at `-n 0`, or not at all. When the user has to justify the
+   switch to others, `rstest evaluate` adds a pytest-xdist leg and cold and
+   warm rstest legs and prints one markdown table; it costs four full runs.
 2. **Preflight + fix.** `rstest migrate-check --migrate-check-json findings.json`. Work each
    finding via `fix-playbook.md`; re-run until it reports **ready**. (It blocks
    on unstable-id "WILL bail" findings before the parallel phase can even run;

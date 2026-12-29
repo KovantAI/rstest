@@ -14,8 +14,8 @@ triaging.
 - since-green
 - report
 - --shuffle
-- Hangs: --timeout and --worker-timeout
-- Flaky controls: --reruns, --reruns-only-known-flaky, --quarantine, --auto-quarantine
+- Hangs: --timeout, --worker-timeout, --deadline, --stream-json
+- Flaky controls: --reruns, --reruns-only-known-flaky, --quarantine, --auto-quarantine, --stress-new
 - Manual discriminator runs
 
 ---
@@ -216,7 +216,7 @@ $ rstest --shuffle=1234 -n 2 --dist loadfile   # reproduce a failing order
 - In `load` mode the shuffle replaces duration ordering; affinity modes
   shuffle group order and keep in-group order.
 
-## Hangs: --timeout, --worker-timeout, --stream-json
+## Hangs: --timeout, --worker-timeout, --deadline, --stream-json
 
 - **Without any of these, a hung run tells you nothing.** Dots only print
   when a test finishes, and when CI's job timeout kills rstest it writes no
@@ -236,6 +236,11 @@ $ rstest --shuffle=1234 -n 2 --dist loadfile   # reproduce a failing order
   and a replacement worker joins. It replaces the per-test watchdog limits, so
   set it above the longest `@pytest.mark.timeout`. No traceback, but the
   failure names the test.
+- `--deadline DURATION` (`90s`, `25m`, `1h`; also `[tool.rstest] deadline`)
+  bounds the whole run, hangs outside a test included. When it passes, rstest
+  names each test still running, reports it failed, writes the summary, replay
+  journal, `--junitxml` and `--report-json`, and exits 2. Set it a few minutes
+  under the CI job's limit. Not with `--watch`.
 - `--stream-json FILE` writes each test phase report as it happens, flushed
   line by line, so it survives the job being killed. Upload it with
   `if: always()`. A test with a `setup` report and no `teardown` report hung
@@ -260,9 +265,16 @@ $ rstest --shuffle=1234 -n 2 --dist loadfile   # reproduce a failing order
   budget, honored at every `-n`, `-n 0` included; `condition=False` turns it
   off. `--only-rerun REGEX` (repeatable) limits retries to failures whose
   error text matches.
-- The marker's `only_rerun` and `reruns_delay` keywords are ignored: a
-  `flaky(only_rerun=["ConnectionError"])` test still retries an
-  `AssertionError`. Use the `--only-rerun` flag instead.
+- The marker also takes `only_rerun` and `rerun_except` (a regex, an exception
+  class, or a list), matched against `Type: message`, and `reruns_delay`
+  (seconds before a rerun). A global `--only-rerun` applies on top.
+- `--stress-new N`: after the run, reruns the tests that passed and are new or
+  edited in the diff N more times, each round a fresh process in shuffled
+  order; exits 1 if any ever fails and prints that round's traceback. The first
+  failing round's journal is kept for `rstest replay <run-id>`. Edited
+  fixtures, helpers and `conftest.py` stress nothing. The diff base is the
+  `--changed=REV` one, else the PR base in CI (needs `fetch-depth: 0`), else
+  `HEAD`. Costs about N times startup plus those tests' time.
 - `-x` / `--maxfail` count a test only once its reruns are used up, and never
   count a quarantined test (file or auto set).
 - The marker works without a global `--reruns`: a marked test that recovers

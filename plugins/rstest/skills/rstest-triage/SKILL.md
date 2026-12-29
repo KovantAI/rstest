@@ -67,7 +67,7 @@ analysis. The commands with no tool (`audit`, `--shuffle`, `since-green`,
 | "Dozens of tests failed at once" | the run's "failures by cause" block (or `failure_groups` in `--report-json`) | Groups failures by exception, message and the project line they went through: one broken helper, fixture or service shows as one cause |
 | "CI went red but nothing in our diff explains it" | `rstest since-green` (a red run also prints it on stderr) | Lists the commits, interpreter, package and environment changes since the last full run that exited 0: a transitive dependency bump names itself |
 | "Which of our tests are flaky? Is it getting worse?" | `rstest flaky` | Ranks every test that flipped between pass and fail from the run history, with trend and which ones the next run auto-quarantines |
-| A hang (run never finishes, or a worker stalls) | `--timeout SECS` on the command line, plus `--stream-json` | Fails the stuck test in-process with a traceback at the stuck line and arms a backstop; the stream names the test even if the job is killed. See "Hangs" in `references/commands.md` |
+| A hang (run never finishes, or a worker stalls) | `--timeout SECS` on the command line, plus `--deadline` and `--stream-json` | Fails the stuck test in-process with a traceback at the stuck line and arms a backstop; `--deadline` ends the run with its report and journal before CI kills the job, and the stream names the test even if the job is killed. See "Hangs" in `references/commands.md` |
 | A crashed worker | the run's own report | rstest names the test that was running, the worker's exit code or signal, and its last stderr lines |
 
 The usual chain for a CI-only failure is **replay → find the polluter → fix**:
@@ -163,13 +163,17 @@ Recommend persisting `.rstest_cache` across CI runs (or `--cache-pull
 whenever flake history matters; without it, `explain`, `--reruns-only-known-flaky` and
 `--auto-quarantine` have nothing to read on CI.
 
-One trap to steer around when writing the policy:
+To retry only transient errors, filter by error: `--only-rerun REGEX` applies
+to every rerun in the run, and `@pytest.mark.flaky(reruns=N, only_rerun=...)`
+to one test. The marker sets a per-test budget on its own, with or without a
+global `--reruns`; it also takes `rerun_except=`, `reruns_delay=` and
+`condition=`.
 
-- **The marker's `only_rerun=` and `reruns_delay=` keywords are ignored.**
-  `@pytest.mark.flaky(reruns=N)` (or `flaky(N)`) sets a per-test budget on its
-  own, with or without a global `--reruns`, and its `condition=` is honored.
-  To retry only transient errors, use the `--only-rerun REGEX` flag, which
-  applies to every rerun in the run.
+To stop new flakes at the door, add `--stress-new 20` to the PR job: it reruns
+the tests that are new or edited in the diff 20 more times, in shuffled order,
+and fails the run if any of them ever fails. An edited fixture, helper or
+`conftest.py` stresses nothing. In CI it needs the PR base commit in the clone
+(`fetch-depth: 0`).
 
 ## Report back
 
