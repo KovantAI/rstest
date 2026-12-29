@@ -13,6 +13,7 @@ fn call_report(id: &str, outcome: &str, d: f64) -> crate::proto::Report {
         skip_reason: None,
         cpu: None,
         wide_setup: None,
+        wide_teardown: None,
         thread_delta: None,
         fd_delta: None,
         sections: Vec::new(),
@@ -83,6 +84,7 @@ fn tagged(secs: f64, src: &str, hash: Option<String>) -> Timing {
         src: src.to_string(),
         hash: hash.unwrap_or_default(),
         setup: None,
+        teardown: None,
     }
 }
 
@@ -165,7 +167,7 @@ fn own_fixture_setup_is_learned_apart_from_the_call_and_scheduled_with_it() {
     run.record(None, call_report(a, "passed", 0.1));
     run.record(None, setup(tiny, 0.0004, None));
     run.record(None, call_report(tiny, "passed", 0.2));
-    let save = |add: Vec<(String, f64, Option<f64>)>| {
+    let save = |add: Vec<Learned>| {
         persist_to(
             &path,
             add.into_iter(),
@@ -175,7 +177,7 @@ fn own_fixture_setup_is_learned_apart_from_the_call_and_scheduled_with_it() {
     };
     save(
         run.learned_timings()
-            .map(|(id, call, setup)| (id.clone(), call, Some(setup)))
+            .map(|(id, call, setup, td)| (id.clone(), call, Some(setup), Some(td)))
             .collect(),
     );
     let raw = load_raw_from(&path);
@@ -195,17 +197,78 @@ fn own_fixture_setup_is_learned_apart_from_the_call_and_scheduled_with_it() {
     assert_eq!(costs_from(&path)[a], 1.1);
     assert_eq!(costs_from(&path)[tiny], 0.2);
     // An overlay without a setup (an older build's push) keeps the local one.
-    save(vec![(a.to_string(), 0.25, None)]);
+    save(vec![(a.to_string(), 0.25, None, None)]);
     assert_eq!(costs_from(&path)[a], 1.25);
     // One without a local one either leaves it unmeasured, for --budget to
     // fill from the history, as an entry written before setups were.
     let old = "src/lib.rs::old";
-    save(vec![(old.to_string(), 0.3, None)]);
+    save(vec![(old.to_string(), 0.3, None, None)]);
     assert_eq!(costs_from(&path)[old], 0.3);
     assert_eq!(
         setup_measured_from(&path),
         HashSet::from([a.to_string(), tiny.to_string()])
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn own_teardown_is_learned_apart_from_the_call_and_scheduled_with_it() {
+    let root = temp_root("own-teardown");
+    let path = root.join("durations.json");
+    let teardown = |id: &str, d: f64, wide: Option<f64>| crate::proto::Report {
+        when: "teardown".into(),
+        wide_teardown: wide,
+        ..call_report(id, "passed", d)
+    };
+    // Ids under the crate dir (the tests' cwd), so they stay fresh.
+    let (slow, last, tiny) = ("src/lib.rs::slow", "src/lib.rs::last", "src/lib.rs::tiny");
+    let mut run = Run::default();
+    for (id, secs, wide) in [
+        (slow, 3.0, None),
+        // Last of its module: 2s of it tears down the module's fixtures.
+        (last, 2.5, Some(2.0)),
+        (tiny, 0.0004, None),
+    ] {
+        run.record(None, call_report(id, "passed", 0.1));
+        run.record(None, teardown(id, secs, wide));
+    }
+    let save = |add: Vec<Learned>| {
+        persist_to(
+            &path,
+            add.into_iter(),
+            &Collected::default(),
+            &project_base(),
+        )
+    };
+    save(
+        run.learned_timings()
+            .map(|(id, call, setup, td)| (id.clone(), call, Some(setup), Some(td)))
+            .collect(),
+    );
+    let raw = load_raw_from(&path);
+    let learned = [slow, last, tiny].map(|id| raw[id].teardown);
+    assert_eq!(learned, [Some(3.0), Some(0.5), None]);
+    // --durations-regress and explain still read the call alone.
+    assert_eq!(load_from(&path)[slow], 0.1);
+    assert_eq!(costs_from(&path)[slow], 3.1);
+    assert_eq!(costs_from(&path)[tiny], 0.1);
+    // An older build's push sends none and keeps it; a measured fast one
+    // replaces it.
+    save(vec![(slow.to_string(), 0.25, None, None)]);
+    assert_eq!(costs_from(&path)[slow], 3.25);
+    save(vec![(slow.to_string(), 0.25, None, Some(0.0))]);
+    assert_eq!(costs_from(&path)[slow], 0.25);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_cache_written_before_teardowns_still_loads() {
+    let root = temp_root("no-teardown");
+    let path = root.join(FILE);
+    let id = "src/lib.rs::t";
+    let old = br#"{"schema":1,"tests":{"src/lib.rs::t":{"secs":1.0,"setup":0.5}}}"#;
+    std::fs::write(&path, old).unwrap();
+    assert_eq!(costs_from(&path)[id], 1.5);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -244,7 +307,7 @@ fn regressed_baseline_survives_an_edit_to_its_file() {
     persist_to(
         &path,
         run.learned_timings()
-            .map(|(id, call, setup)| (id.clone(), call, Some(setup)))
+            .map(|(id, call, setup, td)| (id.clone(), call, Some(setup), Some(td)))
             .chain(carried),
         &collected,
         &root,
@@ -313,6 +376,7 @@ fn entry_keyed_under_another_rootdir_is_dropped() {
         src: src.into(),
         hash: hash.clone(),
         setup: None,
+        teardown: None,
     };
     let map: HashMap<String, Timing> = [
         (
@@ -338,10 +402,20 @@ fn load_reparses_a_rewritten_file_and_revalidates_edits() {
     let id = "test_m.py::t".to_string();
     let path = base.join(FILE);
     let run = collected_at(&base, &[&id]);
-    persist_to(&path, [(id.clone(), 1.0, None)].into_iter(), &run, &base);
+    persist_to(
+        &path,
+        [(id.clone(), 1.0, None, None)].into_iter(),
+        &run,
+        &base,
+    );
     assert_eq!(secs_only(fresh(load_raw_from(&path), &base))[&id], 1.0);
     assert_eq!(parsed(&path)[&id].secs, 1.0);
-    persist_to(&path, [(id.clone(), 2.5, None)].into_iter(), &run, &base);
+    persist_to(
+        &path,
+        [(id.clone(), 2.5, None, None)].into_iter(),
+        &run,
+        &base,
+    );
     assert_eq!(parsed(&path)[&id].secs, 2.5, "rewrite re-parsed");
     let mut check = Freshness::new(&base);
     assert!(check.keep(&id, &parsed(&path)[&id]));
@@ -368,9 +442,19 @@ fn entries_from_different_rootdirs_coexist() {
     let path = base.join(FILE);
     let (x, y) = ("test_x.py::t".to_string(), "test_y.py::t".to_string());
     let run_a = collected_at(&base.join("pkg_a/tests"), &[&x]);
-    persist_to(&path, [(x.clone(), 1.0, None)].into_iter(), &run_a, &base);
+    persist_to(
+        &path,
+        [(x.clone(), 1.0, None, None)].into_iter(),
+        &run_a,
+        &base,
+    );
     let run_b = collected_at(&base.join("pkg_b/tests"), &[&y]);
-    persist_to(&path, [(y.clone(), 2.0, None)].into_iter(), &run_b, &base);
+    persist_to(
+        &path,
+        [(y.clone(), 2.0, None, None)].into_iter(),
+        &run_b,
+        &base,
+    );
 
     let raw = load_raw_from(&path);
     assert_eq!(
@@ -393,7 +477,7 @@ fn source_above_cwd_is_stored_with_parent_components() {
     let path = cwd.join(FILE);
     persist_to(
         &path,
-        [(id.clone(), 1.0, None)].into_iter(),
+        [(id.clone(), 1.0, None, None)].into_iter(),
         &collected_at(&root, &[&id]),
         &cwd,
     );
@@ -415,13 +499,13 @@ fn save_without_rootdir_reuses_known_source_else_untagged() {
     let path = root.join(FILE);
     persist_to(
         &path,
-        [(k.clone(), 1.0, None)].into_iter(),
+        [(k.clone(), 1.0, None, None)].into_iter(),
         &collected_at(&root, &[&k]),
         &root,
     );
     persist_to(
         &path,
-        [(k.clone(), 3.0, None), (n.clone(), 4.0, None)].into_iter(),
+        [(k.clone(), 3.0, None, None), (n.clone(), 4.0, None, None)].into_iter(),
         &Collected::default(),
         &root,
     );
@@ -454,7 +538,7 @@ fn save_tags_with_collection_time_hash() {
     let path = root.join(FILE);
     persist_to(
         &path,
-        [(e, 1.0, None), (s.clone(), 2.0, None)].into_iter(),
+        [(e, 1.0, None, None), (s.clone(), 2.0, None, None)].into_iter(),
         &collected,
         &root,
     );

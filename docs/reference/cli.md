@@ -312,8 +312,8 @@ tests, not a timeout: nothing is stopped when it runs out. Picked, in order:
    cheapest first within each group.
 3. The rest, shortest first, while they fit.
 
-A test costs its recorded call time plus its median setup time from the run
-history (a test with no record costs the median). Module and class fixtures
+A test costs its recorded call time plus the setup and teardown of its own
+function-scoped fixtures (a test with no record costs the median). Module and class fixtures
 are counted once, by the first picked test that needs them; package and
 session fixtures once per worker. Time already spent starting workers and
 collecting comes off the budget. One line on stderr says what was picked and

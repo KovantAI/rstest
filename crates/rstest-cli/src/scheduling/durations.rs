@@ -54,13 +54,22 @@ struct Timing {
     /// under [`MIN_SETUP_SECS`]; absent when never measured (an entry from an
     /// older build, or pulled from one). Kept apart from `secs` so the
     /// `--durations-regress` baseline stays the call alone; scheduling adds
-    /// the two ([`load_costs`]).
+    /// them ([`load_costs`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     setup: Option<f64>,
+    /// The same for the test's own teardown. Absent when under
+    /// [`MIN_SETUP_SECS`] too: unlike a setup, nothing else would fill it in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    teardown: Option<f64>,
 }
 
-/// Own fixture setup below this is stored as 0: it changes no schedule.
+/// Own fixture setup or teardown below this is stored as none: it changes no
+/// schedule.
 const MIN_SETUP_SECS: f64 = 0.001;
+
+/// One timing to store: `(nodeid, call, own setup, own teardown)` seconds. A
+/// `None` keeps what is already recorded.
+type Learned = (String, f64, Option<f64>, Option<f64>);
 
 impl Timing {
     fn untagged(secs: f64) -> Timing {
@@ -69,6 +78,7 @@ impl Timing {
             src: String::new(),
             hash: String::new(),
             setup: None,
+            teardown: None,
         }
     }
 
@@ -298,19 +308,13 @@ impl<'a> Freshness<'a> {
     }
 }
 
-/// Load→prune→fold `add` (id -> call seconds, own setup seconds; `None` keeps
-/// the setup already recorded)→write the cache at `path`. Each added
+/// Load→prune→fold `add`→write the cache at `path`. Each added
 /// entry is tagged with its source: from `collected` when the run reported its
 /// rootdir (hash as collected), else the source a previous run recorded for the
 /// same id (hash as it is now), else left untagged. `base` is the rootdir that
 /// relative `src` paths hang off. The caller holds the cache lock. Shared by
 /// `save` and `overlay_remote_in`.
-fn persist_to(
-    path: &Path,
-    add: impl Iterator<Item = (String, f64, Option<f64>)>,
-    collected: &Collected,
-    base: &Path,
-) {
+fn persist_to(path: &Path, add: impl Iterator<Item = Learned>, collected: &Collected, base: &Path) {
     // The run already parsed this file to schedule; reuse that unless it
     // changed since (another process saved: new len or mtime).
     let raw = Arc::unwrap_or_clone(parsed(path));
@@ -320,12 +324,17 @@ fn persist_to(
         .map(|(id, t)| (id.clone(), t.src.clone()))
         .collect();
     let mut cache = fresh(raw, base);
-    for (id, secs, setup) in add {
-        let setup = match setup {
-            Some(s) if s >= MIN_SETUP_SECS => Some((s * 1e4).round() / 1e4),
-            Some(_) => Some(0.0),
-            None => cache.get(&id).and_then(|t| t.setup),
-        };
+    let rounded = |s: f64| match s >= MIN_SETUP_SECS {
+        true => (s * 1e4).round() / 1e4,
+        false => 0.0,
+    };
+    for (id, secs, setup, teardown) in add {
+        let prev = cache.get(&id);
+        let setup = setup.map(rounded).or_else(|| prev?.setup);
+        let teardown = teardown
+            .map(rounded)
+            .or_else(|| prev?.teardown)
+            .filter(|&s| s > 0.0);
         let tagged = match collected.source(&id) {
             Some(abs) => {
                 let hash = match collected.hashes.get(&abs) {
@@ -349,9 +358,11 @@ fn persist_to(
                 src,
                 hash,
                 setup,
+                teardown,
             },
             None => Timing {
                 setup,
+                teardown,
                 ..Timing::untagged(secs)
             },
         };
@@ -377,19 +388,21 @@ pub fn load() -> HashMap<String, f64> {
     load_from(&cache::file(FILE))
 }
 
-/// [`load`] for scheduling: nodeid -> call plus own fixture setup seconds,
-/// what the test occupies its worker for. A test whose time goes into its
-/// function fixtures is a long pole too.
+/// [`load`] for scheduling: nodeid -> call plus own fixture setup and teardown
+/// seconds, what the test occupies its worker for. A test whose time goes into
+/// its function fixtures is a long pole too.
 pub fn load_costs() -> HashMap<String, f64> {
     costs_from(&cache::file(FILE))
 }
 
 pub(crate) fn costs_from(path: &Path) -> HashMap<String, f64> {
-    validated(path, |t| Some(t.secs + t.setup.unwrap_or(0.0)))
+    validated(path, |t| {
+        Some(t.secs + t.setup.unwrap_or(0.0) + t.teardown.unwrap_or(0.0))
+    })
 }
 
 /// The tests whose [`load_costs`] figure holds a measured own setup. The rest
-/// cost their call alone, so `--budget` adds their setup from the run history.
+/// cost no setup, so `--budget` adds their setup from the run history.
 pub fn setup_measured() -> HashSet<String> {
     setup_measured_from(&cache::file(FILE))
 }
@@ -468,7 +481,7 @@ pub fn save(run: &Run, collected: &Collected) {
         persist_to(
             &path,
             run.learned_timings()
-                .map(|(id, call, setup)| (id.clone(), call, Some(setup)))
+                .map(|(id, call, setup, td)| (id.clone(), call, Some(setup), Some(td)))
                 .chain(carried),
             collected,
             &project_base(),
@@ -480,12 +493,12 @@ pub fn save(run: &Run, collected: &Collected) {
 /// re-tagged with the file as collected. Leaving them out of the save is not
 /// enough: when the same change edited the test's file, the prune drops the
 /// old entry as stale, the next run has no baseline, and the regression passes.
-fn regressed_baselines(
-    raw: &HashMap<String, Timing>,
-    run: &Run,
-) -> Vec<(String, f64, Option<f64>)> {
+fn regressed_baselines(raw: &HashMap<String, Timing>, run: &Run) -> Vec<Learned> {
     run.duration_regressed_nodeids()
-        .filter_map(|id| raw.get(id).map(|t| (id.clone(), t.secs, t.setup)))
+        .filter_map(|id| {
+            raw.get(id)
+                .map(|t| (id.clone(), t.secs, t.setup, t.teardown))
+        })
         .collect()
 }
 
@@ -500,14 +513,16 @@ pub fn overlay_remote_in(
     path: &Path,
     remote: &HashMap<String, f64>,
     setups: &HashMap<String, f64>,
+    teardowns: &HashMap<String, f64>,
 ) {
     persist_to(
         path,
-        // A pulled test with no setup keeps the local one (an older build's
-        // segment sent none).
-        remote
-            .iter()
-            .map(|(k, v)| (k.clone(), *v, setups.get(k).copied())),
+        // A pulled test with no setup or teardown keeps the local one (an
+        // older build's segment sent none).
+        remote.iter().map(|(k, v)| {
+            let (setup, teardown) = (setups.get(k).copied(), teardowns.get(k).copied());
+            (k.clone(), *v, setup, teardown)
+        }),
         &Collected::default(),
         &project_base(),
     );

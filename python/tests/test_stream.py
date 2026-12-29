@@ -1609,6 +1609,63 @@ def test_wide_fixture_fetched_inside_another_is_counted_once(tmp_path, monkeypat
     assert 0.05 <= setup["wide_setup"] <= setup["duration"] - 0.03
 
 
+WIDE_TEARDOWN_SRC = """
+import time
+import pytest
+
+@pytest.fixture(scope="session")
+def engine():
+    yield
+    time.sleep(0.05)
+
+@pytest.fixture(scope="module", params=[0, 1])
+def db(engine, request):
+    yield
+    time.sleep(0.04)
+
+@pytest.fixture
+def row(db):
+    yield
+    time.sleep(0.03)
+
+def test_only(row):
+    pass
+"""
+
+
+@pytest.mark.parametrize("doctor", [False, True])
+def test_teardown_report_ships_the_wide_fixture_share_of_its_last_teardown(
+    tmp_path, monkeypatch, doctor
+):
+    from rstest_worker._internal import runner_pytest
+
+    monkeypatch.delenv("RSTEST_DOCTOR", raising=False)
+    if doctor:
+        monkeypatch.setenv("RSTEST_DOCTOR", "1")
+    (tmp_path / "test_wideteardown.py").write_text(WIDE_TEARDOWN_SRC)
+    plugin = StreamPlugin(FakeConn())
+    runner_pytest._pytest_main(
+        [
+            str(tmp_path / "test_wideteardown.py"),
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            "no:randomly",
+        ],
+        plugins=[plugin],
+    )
+    sys.modules.pop("test_wideteardown", None)
+    first, last = (p for k, p in plugin._conn.sent if k == "report" and p["when"] == "teardown")
+    # db[0] ends when db[1] is set up, or with the first test, depending on the
+    # pytest version. Either way the test's own teardown is `row`'s 30ms.
+    for report in (first, last):
+        own = report["duration"] - report.get("wide_teardown", 0.0)
+        assert own >= 0.03, report
+    # The last test also ends its module and the session.
+    assert last["wide_teardown"] >= 0.09
+
+
 def test_session_installs_network_recorder_and_leak_tracker_from_env(tmp_path, monkeypatch):
     plugin, reports, registered = _real_session(
         tmp_path, monkeypatch, env={"RSTEST_NETWORK": "record", "RSTEST_LEAKCHECK": "1"}

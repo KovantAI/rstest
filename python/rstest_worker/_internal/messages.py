@@ -76,6 +76,7 @@ class ReportPayload(_ReportRequired, total=False):
     start: float  # live stream: phase wall-clock start (epoch seconds)
     stop: float  # live stream: phase wall-clock stop (epoch seconds)
     wide_setup: float  # setup: seconds of session/package/module/class fixture setup in it
+    wide_teardown: float  # teardown: the same for their teardown
     fixtures: list[str]  # setup: the test's declared fixtures (baseid::argname), [] for none
     thread_delta: int  # leak-check: threads the test created, alive after teardown
     fd_delta: int  # leak-check: fds the test opened, still open after teardown

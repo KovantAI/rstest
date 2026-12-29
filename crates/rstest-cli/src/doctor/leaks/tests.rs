@@ -40,6 +40,7 @@ fn record_leak(
         skip_reason: None,
         cpu: None,
         wide_setup: None,
+        wide_teardown: None,
         thread_delta: td,
         fd_delta: fd,
         sections: Vec::new(),

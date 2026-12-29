@@ -178,6 +178,7 @@ fn remote_dir(root: &Path, name: &str, walls: &[f32]) -> String {
             green: None,
             scope_costs: HashMap::new(),
             setups: HashMap::new(),
+            teardowns: HashMap::new(),
         };
         crate::remote::push(&t, &seg).unwrap();
     }
@@ -445,6 +446,7 @@ impl crate::remote::gh::CommandRunner for FakeOrg {
             green: None,
             scope_costs: HashMap::new(),
             setups: HashMap::new(),
+            teardowns: HashMap::new(),
         };
         std::fs::write(
             dir.join(format!("seg-{name}.json")),
@@ -689,6 +691,7 @@ fn seg_zip(id: &str, wall: f32) -> Vec<u8> {
         green: None,
         scope_costs: HashMap::new(),
         setups: HashMap::new(),
+        teardowns: HashMap::new(),
     };
     crate::remote::gl::tests::zip(&[
         ("junit.xml", b"<x/>"),

@@ -634,6 +634,14 @@
               "null"
             ]
           },
+          "wide_teardown": {
+            "description": "Teardown report: seconds of this phase spent tearing down session,\npackage, module and class fixtures. The rest of `duration` is the\ntest's own teardown, which the duration cache learns.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "xfail_reason": {
             "default": null,
             "description": "An xfail/xpass report's reason (pytest's `report.wasxfail`), when set.",

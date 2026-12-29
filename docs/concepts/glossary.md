@@ -59,10 +59,10 @@ suggested timeouts, duration drift), also available as JSON or Markdown. See
 [Suite diagnostics](../guides/doctor.md).
 
 **Duration cache**{ #duration-cache }: `.rstest_cache/durations.json`, the
-per-test call-phase wall times (fixture setup and teardown excluded) that
-earlier runs recorded. It
+per-test call-phase wall times that earlier runs recorded, with the setup and
+teardown of each test's own function-scoped fixtures beside them. It
 drives [duration-aware scheduling](#duration-aware-scheduling), `--shard`
-balancing and `-n auto` sizing, and is the `--durations-regress` baseline for a test with fewer than 5
+balancing and `-n auto` sizing, and its call times are the `--durations-regress` baseline for a test with fewer than 5
 passing runs in the run history (with more, the baseline is their median).
 A failed test's duration is never recorded. Shared across CI jobs with
 [`--cache-push` / `--cache-pull`](caching.md#shared-cache-backend).
@@ -98,11 +98,10 @@ See [Lazy collection](lazy-collection.md).
 
 **Long pole**{ #long-pole }: the slowest single test in the run, setup +
 call + teardown (`long_pole_seconds` in the doctor report). Its duration is
-the [parallel floor](#parallel-floor). Tests whose cached call time in the
-[duration cache](#duration-cache) is long are dispatched first,
-individually, so the long pole usually starts early; a test whose cost sits
-in its fixtures is not pulled forward, because the cache holds call time
-only. Written "long-pole" only as an adjective ("long-pole tests").
+the [parallel floor](#parallel-floor). Tests that are long in the
+[duration cache](#duration-cache), their own function-scoped fixtures
+included, are dispatched first, individually, so the long pole usually starts
+early. Written "long-pole" only as an adjective ("long-pole tests").
 
 **Monorepo project**{ #monorepo-project }: a subdirectory with its own pytest
 configuration, found when you run rstest from a repo root that has none. Each

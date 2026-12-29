@@ -14,6 +14,7 @@ fn rep(nodeid: &str, when: &str, outcome: &str, longrepr: Option<&str>) -> proto
         skip_reason: None,
         cpu: None,
         wide_setup: None,
+        wide_teardown: None,
         sections: Vec::new(),
         lineno: None,
         thread_delta: None,

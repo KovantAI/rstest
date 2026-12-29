@@ -9,11 +9,11 @@ file of another version, or one written by an older rstest without the field,
 is ignored and rebuilt by the next run, as if it were missing.
 
 - `durations.json`: per-test call durations, merged over runs (a filtered
-  run updates only the tests it ran), and the setup time of each test's own
-  function-scoped fixtures (0 under 1ms). Scheduling adds the two;
-  the setup of wider (session, package, module, class) fixtures a test
-  happened to set up first is left out, as `scope_costs.json` holds it. Only passing tests are recorded: a
-  failed test keeps its previous timing, and so does a test
+  run updates only the tests it ran), and the setup and teardown time of each
+  test's own function-scoped fixtures (nothing under 1ms). Scheduling adds the
+  three. Wider (session, package, module, class) fixtures that a test happened
+  to set up first or tear down last are left out; `scope_costs.json` holds
+  their setup. Only passing tests are recorded: a failed test keeps its previous timing, and so does a test
   [`--durations-regress`](../reference/cli.md#-durations-regress-ratio)
   flagged, so the baseline it regressed from stays in place. Drives
   [duration-aware scheduling](glossary.md#duration-aware-scheduling) and the
