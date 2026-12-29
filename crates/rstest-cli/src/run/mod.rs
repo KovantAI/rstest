@@ -7,8 +7,8 @@
 //! [`incremental`], the lazy-collection choice in [`lazy`], cache maintenance
 //! in [`cache`], the hand-off of a resolved run to its execution path in
 //! [`dispatch`], `--quarantine` in [`quarantine`], and `rstest replay` in [`replay`]. Subcommands are routed in
-//! [`command`]; before a run's config is resolved ([`resolve`]) comes
-//! [`preflight`]; `--changed` selection is in [`changed`], and the notes about
+//! [`command`]; `--stress-new`'s extra rounds are in [`stress`]; before a run's
+//! config is resolved ([`resolve`]) comes [`preflight`]; `--changed` selection is in [`changed`], and the notes about
 //! how a run was asked for in [`warnings`].
 
 mod cache;
@@ -28,6 +28,7 @@ mod quarantine;
 mod record;
 mod replay;
 mod resolve;
+mod stress;
 mod summary;
 mod warnings;
 mod workers;
@@ -60,6 +61,7 @@ pub(crate) use workers::parse_numprocesses;
 /// state the post-run gates need that isn't part of the up-front [`RunConfig`]
 /// (it depends on the actual run — start time, the resolved cache remote, the
 /// incremental snapshot taken around the run).
+#[derive(Clone, Copy)]
 struct PostRun<'a> {
     start: Instant,
     started_epoch: u64,
@@ -69,6 +71,8 @@ struct PostRun<'a> {
     shard: Option<(usize, usize)>,
     /// `--changed`/`--changed-strict` diff base, as resolved for selection.
     changed_base: Option<&'a str>,
+    /// `--stress-new`, when it applies to this run.
+    stress: Option<&'a stress::Plan>,
     since_green: bool,
     /// The user narrowed a `--since-green` run (`-k`/`-m`/a path/`--deselect`/
     /// `--budget`/`--shard`): its green proves nothing about the tests left
@@ -441,6 +445,7 @@ fn run_pipeline(
     // Resolved once: selection and the post-run diff-coverage gate share it, so
     // a base that fails to resolve aborts here, before any test runs.
     let changed_base = resolve_changed_base(cli, sink)?;
+    let stress = stress::plan(cli, &cfg, changed_base.as_deref(), sink)?;
     // Judged on the user's args, before selection swaps in the affected paths.
     // A --budget run leaves tests out too.
     let since_green_narrowed = since_green
@@ -596,6 +601,7 @@ fn run_pipeline(
         cache_remote: cache_remote.as_deref(),
         shard: inc.shard,
         changed_base: changed_base.as_deref(),
+        stress: stress.as_ref(),
         since_green,
         // A shard is resolved after selection, so it is folded in here.
         since_green_narrowed: since_green_narrowed || inc.shard.is_some(),

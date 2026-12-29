@@ -48,6 +48,13 @@ fn each_breach() -> Vec<(&'static str, GateVerdicts)> {
                 ..none
             },
         ),
+        (
+            "stress",
+            GateVerdicts {
+                stress: true,
+                ..none
+            },
+        ),
     ]
 }
 
@@ -147,6 +154,7 @@ fn gate_verdicts_never_rewrite_a_red_run() {
         doctor: true,
         leaks: true,
         durations_regress: true,
+        stress: true,
     };
     for base in [1, 2, 3, 4, 5, 137, -1] {
         assert_eq!(all.exit_code(base), base, "all breached, base {base}");

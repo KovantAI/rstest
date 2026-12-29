@@ -369,6 +369,7 @@ pub(crate) const FORWARD: &[(&str, Fwd)] = &[
     ("--durations-regress", Fwd::Pass),
     ("--require-baseline", Fwd::Pass),
     ("--budget", Fwd::Pass),
+    ("--stress-new", Fwd::Pass),
     ("--cache-compact-threshold", Fwd::Pass),
     // A monorepo root refuses it; a matrix child takes the same shard.
     ("--shard", Fwd::Pass),

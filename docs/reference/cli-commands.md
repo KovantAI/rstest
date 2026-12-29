@@ -645,7 +645,8 @@ unlike pytest/xdist it can record that schedule and pin it back. Every parallel
 run (`-n >= 2`, except `--dist each` and `--shard`) journals
 its exact per-worker assignment and order to
 `.rstest_cache/replay/`: one file per run (`<run-uid>.json`, last 10 kept) plus a
-stable `latest.json`. Journaling is on by default and costs almost nothing (it is
+stable `latest.json`. A failing [`--stress-new`](cli.md#-stress-new-n) round is
+kept too, by its run uid and as `stress.json`. Journaling is on by default and costs almost nothing (it is
 the assignment rstest already tracks); disable it with
 `RSTEST_NO_REPLAY_JOURNAL=1` (`0`, `false` or empty leave it on). Replay itself
 writes no journal and leaves the duration and flake-history caches untouched:
@@ -676,7 +677,9 @@ replays it locally:
   if: failure()
   with:
     name: rstest-replay-${{ github.job }}-${{ strategy.job-index }}
-    path: .rstest_cache/replay/latest.json
+    path: |
+      .rstest_cache/replay/latest.json
+      .rstest_cache/replay/stress.json   # a failing --stress-new round
     include-hidden-files: true
     if-no-files-found: ignore
 ```
@@ -693,7 +696,9 @@ repo) or the run's URL, such as
 `https://github.com/OWNER/REPO/actions/runs/123` (a `/job/...` tail is fine).
 rstest looks for the run's `rstest-replay-*` artifact, which the bundled
 action uploads when tests fail (its `upload-replay` input), downloads it under
-`.rstest_cache/replay/ci/<run-id>/` and replays it. Needs `gh` on `PATH`,
+`.rstest_cache/replay/ci/<run-id>/` and replays it. If a `--stress-new` round
+failed, it replays the first failing round and prints the command for the main
+run's journal. Needs `gh` on `PATH`,
 logged in. Not with `<run-uid>` or `--journal`.
 
 #### `--leg <NAME>`

@@ -412,8 +412,6 @@ pub(super) fn module_hashes(
     python: &Path,
     files: &HashMap<String, Hashing>,
 ) -> HashMap<String, ModuleKey> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
     if files.is_empty() {
         return HashMap::new();
     }
@@ -428,6 +426,17 @@ pub(super) fn module_hashes(
         })
         .collect();
     let request = serde_json::json!({ "root": cache::base_dir(), "files": files });
+    ask_modhash(python, &request).unwrap_or_default()
+}
+
+/// One request to the `modhash` helper (`rstest_worker/modhash.py`) run under
+/// `python`; `None` when it can't run or its answer doesn't parse.
+pub(crate) fn ask_modhash<T: serde::de::DeserializeOwned>(
+    python: &Path,
+    request: &serde_json::Value,
+) -> Option<T> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
     let mut cmd = Command::new(python);
     cmd.args(["-m", "rstest_worker.modhash"])
         .env("PYTHONPATH", crate::scheduling::worker::worker_pythonpath())
@@ -435,16 +444,12 @@ pub(super) fn module_hashes(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     crate::scheduling::worker::scrub_secrets(&mut cmd);
-    let Ok(mut child) = cmd.spawn() else {
-        return HashMap::new();
-    };
+    let mut child = cmd.spawn().ok()?;
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(request.to_string().as_bytes());
     }
-    let Ok(out) = child.wait_with_output() else {
-        return HashMap::new();
-    };
-    serde_json::from_slice::<HashMap<String, ModuleKey>>(&out.stdout).unwrap_or_default()
+    let out = child.wait_with_output().ok()?;
+    serde_json::from_slice(&out.stdout).ok()
 }
 
 /// The current hash of each closure file in `deps`, taken the way it was

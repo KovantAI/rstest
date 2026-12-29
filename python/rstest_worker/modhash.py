@@ -25,6 +25,13 @@ Reads a JSON request on stdin and writes the answer on stdout:
 outside a call phase; `keep` (when checking) reuses the recorded names. A file
 that can't be read or parsed is left out of the answer: the caller falls back
 to the whole-file hash.
+
+`--stress-new` asks a second question, which functions of a file are new or
+edited since a base revision ([`changed_defs`]); `null` is a file the base
+does not have:
+
+    {"root": "<dir>", "base": {"<rel>": "<source at the base>" | null}}
+    -> {"<rel>": ["<qualname>", ...]}
 """
 
 from __future__ import annotations
@@ -144,6 +151,49 @@ def analyze(
     return digest.hexdigest(), sorted(set(kept)), defs
 
 
+def _def_hashes(src: str) -> dict[str, list[str]]:
+    """Qualified name -> the hash of each whole def of that name (decorators,
+    header and body), in source order. The decorators of the enclosing classes
+    count too: a class-level `parametrize` adds cases to every method. A class
+    itself maps to an empty list, so only its presence can differ."""
+    code = _code_lines(src, src.splitlines(keepends=True))
+    out: dict[str, list[str]] = {}
+
+    def text_of(first: int, last: int) -> str:
+        return "".join(line + "\n" for line in code[first - 1 : last] if line)
+
+    def visit(body: list[ast.stmt], prefix: str, outer: str) -> None:
+        for node in body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+                hashes = out.setdefault(prefix + node.name, [])
+                if isinstance(node, ast.ClassDef):
+                    decorators = text_of(first, node.lineno - 1)
+                    visit(node.body, f"{prefix}{node.name}.", outer + decorators)
+                else:
+                    whole = outer + text_of(first, node.end_lineno or node.lineno)
+                    hashes.append(hashlib.sha256(whole.encode()).hexdigest())
+            elif isinstance(node, _COMPOUND):
+                for field in ("body", "orelse", "finalbody"):
+                    visit(getattr(node, field, []), prefix, outer)
+                for handler in getattr(node, "handlers", []):
+                    visit(handler.body, prefix, outer)
+
+    visit(ast.parse(src).body, "", "")
+    return out
+
+
+def changed_defs(base: str | None, src: str) -> list[str]:
+    """The functions of `src` that are new or edited since `base`, and its new
+    classes (whose tests may be inherited, so have no def of their own here).
+    Everything is new when there is no base or it does not parse."""
+    try:
+        old = _def_hashes(base) if base is not None else {}
+    except (SyntaxError, ValueError):
+        old = {}
+    return sorted(name for name, h in _def_hashes(src).items() if old.get(name) != h)
+
+
 def code_lines(src: str) -> list[int]:
     """The numbers of the lines the hashes read: those left once comments and
     blank lines are stripped. A part of the file whose hash is unchanged
@@ -156,6 +206,16 @@ def code_lines(src: str) -> list[int]:
 def main() -> None:
     request = json.load(sys.stdin)
     root = request["root"]
+    if "base" in request:
+        changed: dict[str, list[str]] = {}
+        for rel, base in request["base"].items():
+            try:
+                with open(os.path.join(root, rel), encoding="utf-8") as fh:
+                    changed[rel] = changed_defs(base, fh.read())
+            except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
+                continue
+        json.dump(changed, sys.stdout)
+        return
     out: dict[str, dict[str, object]] = {}
     for rel, spec in request["files"].items():
         try:

@@ -208,7 +208,7 @@ inputs:
     required: false
     default: "false"
   upload-replay:
-    description: "When tests fail, upload the replay journal (.rstest_cache/replay/latest.json) as artifact rstest-replay-<artifact-suffix>, for `rstest replay --ci <run>`. Skipped under shard (sharded runs record no journal)."
+    description: "When tests fail, upload the replay journal (.rstest_cache/replay/latest.json, plus stress.json when a --stress-new round failed) as artifact rstest-replay-<artifact-suffix>[-shard-K], for `rstest replay --ci <run>`. Under shard only a failing --stress-new round has a journal."
     required: false
     default: "true"
   upload-history:
@@ -913,13 +913,16 @@ runs:
     # The schedule of a failed run, for `rstest replay --ci <run>`. Reads the
     # exit code, not failure(): fail-under-ratio can pass the step with tests
     # failed. include-hidden-files: upload-artifact skips dot-dirs otherwise.
-    # A run that journaled nothing (-n resolving to 1) uploads nothing.
+    # A run that journaled nothing (-n resolving to 1) uploads nothing. Two paths
+    # keep both files at the artifact's root even when only one exists.
     - name: Upload replay journal
-      if: always() && inputs.upload-replay == 'true' && inputs.shard == '' && steps.run.outputs.exit-code != '' && steps.run.outputs.exit-code != '0'
+      if: always() && inputs.upload-replay == 'true' && steps.run.outputs.exit-code != '' && steps.run.outputs.exit-code != '0'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
-        name: rstest-replay-${{ steps.cfg.outputs.artifact-suffix }}
-        path: ${{ inputs.working-directory }}/.rstest_cache/replay/latest.json
+        name: rstest-replay-${{ steps.cfg.outputs.artifact-suffix }}${{ inputs.shard != '' && format('-shard-{0}', inputs.shard) || '' }}
+        path: |
+          ${{ inputs.working-directory }}/.rstest_cache/replay/latest.json
+          ${{ inputs.working-directory }}/.rstest_cache/replay/stress.json
         include-hidden-files: true
         if-no-files-found: ignore
         # A "Re-run failed jobs" attempt replaces the earlier attempt's journal.

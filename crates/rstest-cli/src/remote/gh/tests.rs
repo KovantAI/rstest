@@ -11,6 +11,8 @@ pub(crate) struct FakeGh {
     pub payload: Vec<u8>,
     /// File the fake download writes the payload to.
     pub payload_name: &'static str,
+    /// Further files holding the same payload.
+    pub more_files: Vec<&'static str>,
     pub fail_list: bool,
     pub calls: RefCell<Vec<Vec<String>>>,
 }
@@ -21,6 +23,7 @@ impl FakeGh {
             artifacts: artifacts.to_vec(),
             payload: b"{}".to_vec(),
             payload_name: "latest.json",
+            more_files: vec![],
             fail_list: false,
             calls: RefCell::new(Vec::new()),
         }
@@ -48,7 +51,9 @@ impl CommandRunner for FakeGh {
         }
         let dir = &args[args.iter().position(|a| a == "-D").unwrap() + 1];
         std::fs::create_dir_all(dir).unwrap();
-        std::fs::write(Path::new(dir).join(self.payload_name), &self.payload).unwrap();
+        for name in self.more_files.iter().chain([&self.payload_name]) {
+            std::fs::write(Path::new(dir).join(name), &self.payload).unwrap();
+        }
         Ok(ok(vec![]))
     }
     fn program_exists(&self, program: &str) -> bool {

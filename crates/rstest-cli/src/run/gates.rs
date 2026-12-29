@@ -1,7 +1,7 @@
 //! Post-run gates for a single-project run ([`run_post_gates`]): coverage,
-//! doctor, leaks and duration regressions, each a flag in [`GateVerdicts`],
-//! plus the junit/html reports. Coverage plumbing is in [`super::coverage`],
-//! what the run saves in [`super::record`].
+//! doctor, leaks, duration regressions and `--stress-new`, each a flag in
+//! [`GateVerdicts`], plus the junit/html reports. Coverage plumbing is in
+//! [`super::coverage`], what the run saves in [`super::record`].
 
 use std::io::Write;
 use std::time::Instant;
@@ -13,7 +13,7 @@ use super::coverage::{
 };
 use super::record::{record_run, write_merged_lastfailed};
 use super::summary::merge_fixtures;
-use super::{GateCtx, PostRun, RunConfig, RunPath};
+use super::{stress, GateCtx, PostRun, RunConfig, RunPath};
 use crate::reporting::absorbed::{self, AbsorbedWait};
 use crate::reporting::sink::Sink;
 use crate::reporting::{history, html, junit, progress, report};
@@ -113,6 +113,8 @@ struct GateVerdicts {
     leaks: bool,
     /// `--durations-regress`: at least one test regressed vs the baseline.
     durations_regress: bool,
+    /// `--stress-new`: a new or edited test failed in a stress round.
+    stress: bool,
 }
 
 impl GateVerdicts {
@@ -126,8 +128,9 @@ impl GateVerdicts {
             doctor,
             leaks,
             durations_regress,
+            stress,
         } = self;
-        let breached = coverage || diff_coverage || doctor || leaks || durations_regress;
+        let breached = coverage || diff_coverage || doctor || leaks || durations_regress || stress;
         if base == 0 && breached {
             1
         } else {
@@ -143,7 +146,8 @@ impl GateVerdicts {
 ///    doctor report and `--doctor-fail-on`, `--fail-on-leak`
 ///    ([`evaluate_gates`]);
 /// 2. write artifacts: leak marks, junit/html, merged lastfailed
-///    ([`write_artifacts`]), then the `--durations-regress` gate;
+///    ([`write_artifacts`]), then the `--durations-regress` and `--stress-new`
+///    gates;
 /// 3. record: durations/flakes/history, `--cache-push`, report-json,
 ///    `--since-green`, coverage carry-forward, the green env ([`record_run`]).
 ///
@@ -237,6 +241,20 @@ pub(super) fn run_post_gates(
     if verdicts.doctor {
         sink.warn("rstest: --doctor-fail-on: threshold breach (see doctor gate failures above)");
     }
+    // The stress rounds are not part of this run: move its start past them, so
+    // the walls recorded below don't grow by their time.
+    let stress_start = Instant::now();
+    match stress::gate_stress(ctx, outcome, sink)? {
+        stress::Verdict::Passed => {}
+        stress::Verdict::Failed => verdicts.stress = true,
+        // Ctrl+C: the run was cut short, whatever its own tests did.
+        stress::Verdict::Interrupted => outcome.exitstatus = 2,
+    }
+    let post = PostRun {
+        start: start + stress_start.elapsed(),
+        ..*post
+    };
+    let ctx = GateCtx { post: &post, ..ctx };
     // Every exit-code gate is settled here, before the green records below.
     let exitstatus = verdicts.exit_code(outcome.exitstatus);
     record_run(

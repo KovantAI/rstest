@@ -67,6 +67,7 @@ means none.
 | [`--quarantine FILE`](#-quarantine-file) | make listed tests' failures non-fatal | none | `quarantine` | |
 | [`--auto-quarantine[=N]`](#-auto-quarantinen) | quarantine tests that flip pass/fail in history | 3 (`0` turns it off) | `auto-quarantine` | |
 | [`--auto-quarantine-max PCT`](#-auto-quarantine-max-pct) | ceiling on auto-quarantined failures per run | 5 | `auto-quarantine-max` | |
+| [`--stress-new N`](#-stress-new-n) | rerun new and edited tests N times, fail on any failure | off | | |
 | [`--timeout SECS`](#-timeout-secs) | per-test call-phase deadline | none | | |
 | [`--worker-timeout SECS`](#-worker-timeout-secs) | fixed per-test hang backstop | none (per-test watchdog when a test has a timeout) | `worker-timeout` | |
 | [`--deadline DURATION`](#-deadline-duration) | stop the whole run and write its reports | none | `deadline` | |
@@ -639,6 +640,49 @@ quarantines none of them, so their failures count as usual. That many
 flappers failing at once points at a broken environment, and that run should
 be red, not quarantined into green. Tests from the `--quarantine` file are
 still quarantined and don't count toward the cap. Accepts 0 to 100.
+
+### `--stress-new <N>`
+
+Catch a flaky test before it merges. After the run, rstest reruns the tests
+that are **new or edited** in the diff `N` more times and exits 1 if any of
+them ever fails:
+
+```sh
+rstest -n auto --stress-new 20
+```
+
+Each round is a fresh rstest process running only those tests, in parallel
+and in a different order (`--shuffle=1` to `--shuffle=N`), so it also catches a
+test that leans on another file, on import order or on hash order. A failing
+test is listed with its failure count, the first failing round and that round's
+traceback, and the first failing round's journal is kept, so
+[`rstest replay <run-id>`](cli-commands.md#replay) runs it again.
+
+- **Which tests.** Those that passed in this run and whose function changed:
+  body, signature or decorators, so a new `parametrize` case counts and a
+  comment or blank line does not. Every test in a new class or new file counts,
+  a renamed file's included. An edited fixture, helper, `conftest.py` or
+  module-level constant stresses nothing.
+- **The diff base** is `REV` of [`--changed=REV`](#-changedrev) when given, else
+  the PR base in CI (detected as for `--changed`), else `HEAD`, which means
+  your uncommitted work. The base commit must be in the clone (`fetch-depth: 0`);
+  if it isn't, rstest exits 1 before running any test.
+- **Cost** is about `N` times rstest's startup plus those tests' time. There
+  is no cap on how many tests a large diff stresses; under
+  [`--deadline`](#-deadline-duration) the rounds stop when it passes, and the
+  run reports how many finished and judges only those. If none finished, it
+  exits 1.
+- **What a round keeps from the run**: the pytest options, `--dist`,
+  `--timeout`, `--worker-timeout` and `--quarantine` (a failure on that list
+  doesn't count). Reruns, auto-quarantine, coverage and `-x` / `--maxfail` are
+  off. A pytest plugin that writes files of its own writes them in every round.
+- **Nothing is recorded.** Rounds leave the run history, flake history,
+  durations, coverage and `--lf` untouched.
+
+Refused with `-n 0` / `-n 1`, `-s` / `--pdb` / `--co`, `--dist each` and
+`--watch`. Under [`--shard`](#-shard-kn) each shard stresses the tests it ran.
+Monorepo runs forward it to every project, and skip it in one that sets
+`numprocesses = 0`.
 
 ## Timeouts and crashes
 

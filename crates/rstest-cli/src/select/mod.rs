@@ -24,7 +24,9 @@ pub use git::{
 };
 pub use graph::{affected_tests_cached, CollectionCache};
 // pub(crate) helpers reused elsewhere in the crate (not part of the public API).
-pub(crate) use git::{bare_sha, git_stdout, git_stdout_in, suspects, SuspectCommit};
+pub(crate) use git::{
+    bare_sha, commit_sha, file_at, git_stdout, git_stdout_in, suspects, SuspectCommit,
+};
 pub(crate) use graph::{import_closures, imports_of};
 
 /// Why a full run is required instead of a selection.

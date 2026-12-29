@@ -289,6 +289,7 @@ test:
     paths:
       - junit.xml
       - rstest-replay/latest.json
+      - rstest-replay/stress.json   # only when a --stress-new round failed
     reports:
       junit: junit.xml
 ```

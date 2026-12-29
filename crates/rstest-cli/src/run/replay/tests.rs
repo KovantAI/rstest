@@ -250,6 +250,22 @@ fn ci_fetched_journal_replaces_an_older_download() {
 }
 
 #[test]
+fn ci_fetch_prefers_a_failing_stress_round() {
+    use crate::remote::gh::tests::FakeGh;
+    let root = ci_root("stress");
+    let mut gh = FakeGh::new(&["rstest-replay-x"]);
+    gh.more_files = vec![STRESS];
+    let path = fetch_ci_journal(&gh, "9", None, &root).unwrap();
+    assert_eq!(path, root.join("9").join(STRESS));
+    // A sharded run has no journal of its own.
+    let mut gh = FakeGh::new(&["rstest-replay-x"]);
+    gh.payload_name = STRESS;
+    let path = fetch_ci_journal(&gh, "9", None, &root).unwrap();
+    assert_eq!(path, root.join("9").join(STRESS));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn ci_fetch_rejects_an_artifact_without_latest_at_its_root() {
     use crate::remote::gh::tests::FakeGh;
     let root = ci_root("nested");

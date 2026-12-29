@@ -112,6 +112,10 @@ pub struct TestEntry {
     /// recorded passing call, which is learned instead of this run's time.
     #[serde(skip)]
     pub absorbed: Option<(String, f64)>,
+    /// Position in the order the run's first reports arrived, so tests one
+    /// worker ran sort the way it ran them. Not serialized.
+    #[serde(skip)]
+    pub(crate) seq: usize,
     /// Source line of the test (0-based, from pytest's report.location),
     /// for editor mapping. Absent when pytest reports no location.
     #[serde(skip_serializing_if = "Option::is_none")]

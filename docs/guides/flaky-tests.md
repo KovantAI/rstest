@@ -42,6 +42,37 @@ See [`@pytest.mark.flaky`](../reference/markers.md#pytestmarkflaky).
 Reruns answer "don't redden this run." They don't answer "which tests
 keep doing this?": that's the history.
 
+## Keep new flakes out: `--stress-new`
+
+The history below needs a test to misbehave a few times before it can say so,
+and by then the test is on the main branch. On a pull request,
+[`--stress-new N`](../reference/cli.md#-stress-new-n) reruns only the tests the
+diff adds or edits, `N` times in fresh processes and different orders, and
+fails the run if any of them ever fails:
+
+```console
+$ rstest -n auto --stress-new 20
+```
+
+```text
+rstest: --stress-new: 3 new or edited tests x 20 rounds
+
+=========== flaky new or edited tests (--stress-new) ===========
+  tests/test_ws.py::test_reconnect  failed 2/20, first in round 7 (--shuffle=7)
+    ...
+rstest: --stress-new: reproduce the first failing round with: rstest replay 3f0c...
+```
+
+It catches the flakes that show up often: a test that fails once in 10 runs
+gets through 20 rounds about 1 time in 8, one that fails once in 100 runs
+about 4 times in 5.
+
+On GitHub Actions the bundled action uploads the failing round's schedule, and
+[`rstest replay --ci <run>`](replay.md#3-replay-it) re-runs it on your machine.
+Use it on pull requests: a push build has no base to compare with, so by
+default nothing is stressed. Keep it out of a job with `fail-under-ratio`,
+which can tolerate a failed round when other tests failed too.
+
 ## Remember: the flake history
 
 Every run (except `--dist each` and `rstest replay`) merges its events into

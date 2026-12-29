@@ -63,6 +63,32 @@ which in a clean checkout selects nothing and passes green (or exits 5 under
 `strict`). So the example above is safe on both `pull_request` and pushes to
 `main`.
 
+### Stress new and edited tests (`--stress-new`)
+
+```yaml
+- uses: actions/checkout@v7
+  with:
+    fetch-depth: 0            # finds where the PR branched off
+- uses: KovantAI/rstest-action@v0.17.0
+  if: github.event_name == 'pull_request'
+  with:
+    args: "-n auto --stress-new 20"
+```
+
+Needs an rstest release that has
+[`--stress-new`](https://python-rstest.readthedocs.io/en/stable/reference/cli/#-stress-new-n).
+When a round fails, the job fails and the first failing round's journal is
+uploaded with the run's, so `rstest replay --ci <run>` re-runs that round.
+
+- **Use it on pull requests.** On a push there is no PR base, and the action
+  passes one only when `changed` is on. Without it rstest compares the clean
+  checkout with `HEAD`, finds no new or edited test, and the job passes with
+  nothing stressed. With `changed: true` a push is compared with the commit
+  before it, but then only the affected tests run at all.
+- **Don't combine it with `fail-under-ratio`.** If the main run also has
+  failures within the ratio, the gate passes the job even though a stress
+  round failed. Run `--stress-new` in a job without the ratio.
+
 ### Real-LLM / nondeterministic suite (fail-ratio gate)
 
 ```yaml
@@ -334,7 +360,7 @@ covers GCS / Azure / HTTP.
 | `fail-under-ratio` | `""` | max tolerated assertion-failure fraction (0–1); non-test exit codes still fail (see [Security and matrix behavior](#security-and-matrix-behavior)) |
 | `hard-fail-on` | `""` | regex; matching failures fail immediately, bypassing the ratio |
 | `upload-junit` | `false` | upload JUnit as an artifact |
-| `upload-replay` | `true` | when tests fail, upload the replay journal as `rstest-replay-<artifact-suffix>` for `rstest replay --ci <run>` (not under `shard`) |
+| `upload-replay` | `true` | when tests fail, upload the replay journal as `rstest-replay-<artifact-suffix>` for `rstest replay --ci <run>` (under `shard`, only a failing `--stress-new` round has one) |
 | `upload-history` | `true` | on a push to the default branch with the `actions-cache` backend, upload the run's history segment for `rstest report --fleet gh:<org>`: see [Org-wide report](#org-wide-report) |
 
 ## Outputs
@@ -380,13 +406,14 @@ job; for a shard matrix use the `artifact` backend (see [Sharding](#sharding)).
   code first: an interrupt (2), internal error or lost worker (3), pytest usage
   error (4), or no tests collected (5) fails the job whatever the ratio, and so
   does exit 1 with no failing test in the JUnit (a gating flag such as
-  `doctor-fail-on` fired, or rstest refused the run). When tests failed *and* a
-  gating flag fired, the gate can't tell them apart and judges by the ratio.
+  `doctor-fail-on` or `--stress-new` fired, or rstest refused the run). When
+  tests failed *and* a gating flag fired, the gate can't tell them apart and
+  judges by the ratio.
 - **Each matrix leg gets its own artifact names.** Segments are named
   `rstest-seg-<suffix>--<run_id>-<attempt>-<shard>` (`upload-history` segments
   end in the segment's id instead of the shard), JUnit artifacts
   `rstest-junit-<suffix>[-shard-K]` and replay journals
-  `rstest-replay-<suffix>`, where `<suffix>` is `artifact-suffix`
+  `rstest-replay-<suffix>[-shard-K]`, where `<suffix>` is `artifact-suffix`
   (default: runner OS, Python version and `working-directory`, e.g.
   `Linux-py3.13-libs-core`). The warm step pulls only its own leg's segments, so
   interpreters and projects never mix. Set `artifact-suffix` yourself when legs

@@ -15,7 +15,9 @@ download it next to a checkout of the failing commit, and replay it.
     no journal, and neither do `-n 0`/`-n 1` and `--dist each`. To replay a
     failure from a sharded matrix, re-run the failing shard's tests unsharded
     with `-n` set to the CI worker count; that run records a journal you can
-    replay.
+    replay. The exception is a failing
+    [`--stress-new`](../reference/cli.md#-stress-new-n) round, which has a
+    journal under `--shard` too.
 
 ## 1. Upload the journal when the tests fail
 
@@ -23,6 +25,8 @@ The bundled action does this for you: when tests fail in a parallel,
 unsharded run, it uploads `latest.json` as the artifact
 `rstest-replay-<artifact-suffix>` (for example
 `rstest-replay-Linux-py3.13`). Turn it off with `upload-replay: false`.
+When a [`--stress-new`](flaky-tests.md#keep-new-flakes-out-stress-new) round
+failed, the artifact also holds that round's journal, `stress.json`.
 Two jobs in one run with the same OS, Python version and working directory
 get the same name, and the later upload replaces the earlier one. Give each
 its own `artifact-suffix` to keep both journals.
@@ -41,7 +45,9 @@ after the action:
         if: always() && steps.rstest.outputs.exit-code != '0'
         with:
           name: rstest-replay-${{ github.job }}-${{ strategy.job-index }}
-          path: .rstest_cache/replay/latest.json
+          path: |
+            .rstest_cache/replay/latest.json
+            .rstest_cache/replay/stress.json
           include-hidden-files: true
           if-no-files-found: ignore
 ```
@@ -62,7 +68,7 @@ in a run. Outside a matrix, `strategy.job-index` is `0`.
 With raw YAML, put the same `upload-artifact` step after your `rstest -n auto`
 step, with `if: failure()`. On other CI systems, save
 `.rstest_cache/replay/latest.json` as a failure artifact the same way you
-save `junit.xml`.
+save `junit.xml`, and `stress.json` beside it if you use `--stress-new`.
 
 ### Where the journal lands
 
@@ -105,6 +111,9 @@ rstest: replay: fetched .rstest_cache/replay/ci/123/latest.json
 When several matrix legs failed, the run has one journal per leg, and rstest
 lists them. Pick one with `--leg` and any part of its name:
 `rstest replay --ci 123 --leg py3.12`.
+
+If a `--stress-new` round failed, `--ci` replays the first failing round
+instead of the main run, and prints the command for the main run's journal.
 
 Elsewhere, or for a journal uploaded under another name, download it and pass
 the file:
