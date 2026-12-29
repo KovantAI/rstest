@@ -5,7 +5,7 @@
 //! `RSTEST_TEST_VENV=/path/to/venv cargo test -p rstest-cli --test stress_new`
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 mod common;
@@ -100,18 +100,8 @@ impl Repo {
 
     /// Every file under the project's caches, by relative path.
     fn caches(&self) -> BTreeMap<PathBuf, Vec<u8>> {
-        fn walk(dir: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
-            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-                if e.path().is_dir() {
-                    walk(&e.path(), out);
-                } else {
-                    out.insert(e.path(), std::fs::read(e.path()).unwrap());
-                }
-            }
-        }
-        let mut out = BTreeMap::new();
-        walk(&self.dir.join(".rstest_cache"), &mut out);
-        walk(&self.dir.join(".pytest_cache"), &mut out);
+        let mut out = common::files_under(&self.dir.join(".rstest_cache"));
+        out.extend(common::files_under(&self.dir.join(".pytest_cache")));
         out
     }
 

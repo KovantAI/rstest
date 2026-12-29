@@ -273,6 +273,33 @@ fn warm_duration_cache_still_audits_on_two_workers() {
     );
 }
 
+/// The child runs are experiments: the project's durations, flakes, walls and
+/// `replay/latest.json` stay the last real run's.
+#[test]
+fn audit_leaves_the_project_cache_alone() {
+    let Some(venv) = pytest_env() else { return };
+    let dir = fresh_dir("cache");
+    // Fails in a pool, so the serial and loadfile follow-up runs happen too.
+    for i in 0..2 {
+        std::fs::write(dir.join(format!("test_iso_{i}.py")), WORKER_ONLY).unwrap();
+    }
+    let cache = dir.join(".rstest_cache");
+    let (code, out) = run(&venv, &dir, &["audit"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(!cache.exists(), "audit created a project cache\n{out}");
+    let (_, warm) = run(&venv, &dir, &["-n", "2"]);
+    let before = common::files_under(&cache);
+    assert!(
+        before.contains_key(&cache.join("replay").join("latest.json")),
+        "{warm}"
+    );
+    let (code, out) = run(&venv, &dir, &["audit"]);
+    let after = common::files_under(&cache);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(code, 1, "{out}");
+    common::assert_same_files(&before, &after, &out);
+}
+
 /// A deterministic "flake": each test keeps a per-test run counter next to
 /// itself and fails on odd runs. Audit runs -n auto (1st, fail), then the
 /// serial oracle twice (2nd pass, 3rd fail), so the serial repeats disagree:

@@ -68,6 +68,12 @@ between 0.x releases and are listed here.
   mode is kept. The first run with a cold cache no longer counts as the full
   measurement: it was scheduled without timings. See
   [Lazy collection](docs/concepts/lazy-collection.md#auto-default).
+- **`audit` and `bisect` no longer write to the project's `.rstest_cache`.**
+  Their child runs were recorded like real ones: a test only `bisect` made
+  fail gained failures in `flakes.json`, and `rstest replay` after an `audit`
+  replayed the audit's run. They now use a private copy of the cache, deleted
+  at the end. `migrate-check` and `xdist-removal-check` do too, so a first
+  `migrate-check` no longer leaves recorded durations behind.
 - **Idle lazy workers no longer sit on their last test.** Under
   `--collect lazy` a worker holds its last test until no more work can reach
   it, and another worker's own queue or collection counted as such work even

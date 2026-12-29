@@ -866,6 +866,28 @@ fn bisect_runs_leave_no_flips_behind() {
     assert_eq!(code, 1, "the order bug must still fail the run\n{out}");
 }
 
+/// The child runs are experiments: the project's durations, flakes, walls and
+/// `replay/latest.json` stay the last real run's.
+#[test]
+fn bisect_leaves_the_project_cache_alone() {
+    let Some(venv) = pytest_env() else { return };
+    let dir = fresh_dir("cache");
+    std::fs::write(dir.join("test_pol.py"), POLLUTED).unwrap();
+    let cache = dir.join(".rstest_cache");
+    let bisect = ["bisect", "test_pol.py::test_victim"];
+    let (code, out) = run(&venv, &dir, &bisect);
+    assert_eq!(code, 0, "{out}");
+    assert!(!cache.exists(), "bisect created a project cache\n{out}");
+    let (_, warm) = run(&venv, &dir, &["-n", "2"]);
+    let before = common::files_under(&cache);
+    assert!(before.contains_key(&cache.join("durations.json")), "{warm}");
+    let (code, out) = run(&venv, &dir, &bisect);
+    let after = common::files_under(&cache);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(code, 0, "{out}");
+    common::assert_same_files(&before, &after, &out);
+}
+
 #[test]
 fn repro_reproduces_under_a_nested_config_with_no_root_config() {
     assert_repro_reproduces("reproini", |dir| {

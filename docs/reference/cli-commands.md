@@ -515,6 +515,10 @@ were selected" note; exit `2` is kept for a run rstest refused to dispatch or
 an error inside the audit (an `Error:` line on stderr). [`--audit-json`](#-audit-json-path) writes the findings, the serial set,
 and the conftest block for tooling.
 
+The audit's runs use a private copy of `.rstest_cache`, so your durations,
+flake history and `replay/latest.json` stay those of your last real run.
+`bisect`, `migrate-check` and `xdist-removal-check --xdist-trial` do the same.
+
 #### `--audit-json <path>`
 
 Write the `audit` findings as a versioned JSON document (schema `1`):
