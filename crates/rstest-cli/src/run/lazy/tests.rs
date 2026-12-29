@@ -1,6 +1,6 @@
 use super::{
-    auto_lazy, collect_lazy, lazy_layout_fits, lazy_measured_slower, lazy_steal, requests_doctests,
-    DurationCache, AUTO_LAZY_MIN_TESTS,
+    auto_lazy, collect_lazy, full_needs_measuring, lazy_layout_fits, lazy_measured_slower,
+    lazy_steal, requests_doctests, DurationCache, AUTO_LAZY_MIN_TESTS,
 };
 use crate::cli::Cli;
 use crate::config::RstestSettings;
@@ -381,6 +381,7 @@ fn lazy_measured_slower_only_on_a_comparable_slower_lazy_run() {
         workers,
         tests,
         epoch: 0,
+        selection: String::new(),
     };
     let walls = |full, lazy| ModeWalls {
         full: Some(full),
@@ -415,6 +416,40 @@ fn lazy_measured_slower_only_on_a_comparable_slower_lazy_run() {
         lazy: None,
     };
     assert!(!lazy_measured_slower(&only_full, 14));
+}
+
+#[test]
+fn full_is_measured_once_when_no_full_run_matches_the_lazy_one() {
+    use crate::scheduling::walls::{ModeWall, ModeWalls};
+    let w = |workers: usize, tests: usize, epoch: u64| {
+        Some(ModeWall {
+            secs: 10.0,
+            workers,
+            tests,
+            epoch,
+            selection: "all".into(),
+        })
+    };
+    let needs = |full, lazy| full_needs_measuring(&ModeWalls { full, lazy }, 8, "all");
+    // No full run (never recorded, or aged out), or one from another worker
+    // count or suite size: measure.
+    assert!(needs(None, w(8, 4000, 20)));
+    assert!(needs(w(4, 4000, 10), w(8, 4000, 20)));
+    assert!(needs(w(8, 3000, 10), w(8, 4000, 20)));
+    // A comparable one: the verdict stands on it.
+    assert!(!needs(w(8, 4000, 10), w(8, 4000, 20)));
+    // The full run just had its turn and still doesn't match: lazy goes next.
+    assert!(!needs(w(8, 50, 30), w(8, 4000, 20)));
+    // No lazy run at this worker count yet, or only a narrow one.
+    assert!(!needs(None, None));
+    assert!(!needs(None, w(4, 4000, 20)));
+    assert!(!needs(None, w(8, 15, 20)));
+    // Another selection than the recorded lazy run's.
+    let walls = ModeWalls {
+        full: None,
+        lazy: w(8, 4000, 20),
+    };
+    assert!(!full_needs_measuring(&walls, 8, "-k one"));
 }
 
 #[test]

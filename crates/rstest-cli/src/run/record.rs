@@ -313,6 +313,9 @@ fn save_run_records(
             ));
         }
     }
+    // Read before this run's timings land: a run with no duration cache
+    // dispatched blind, so its wall says nothing about a warm run's.
+    let warm = crate::cache::file(durations::FILE).exists();
     durations::save(&outcome.run, &outcome.sources);
     scope_costs::save_scope_costs(&outcome.run);
     // Whole-suite wall and work (fixtures included) for the monorepo planner:
@@ -325,17 +328,19 @@ fn save_run_records(
         walls::save_collect(secs);
     }
     // The wall per collection mode, so auto-lazy can stop picking lazy
-    // where it measured slower. Parallel pool runs only.
-    if cfg.parallel() {
+    // where it measured slower. Warm parallel pool runs only.
+    let selection = selection::selection_key(args);
+    if cfg.parallel() && warm {
         walls::save_mode_wall(
             outcome.lazy,
             start.elapsed().as_secs_f64(),
             n,
             outcome.run.tests().len(),
+            selection.clone(),
         );
     }
     // The files this selection touched, so auto-lazy judges only those.
-    selection::save_selected_files(&selection::selection_key(args), &outcome.run);
+    selection::save_selected_files(&selection, &outcome.run);
     // The workers' peak RSS, for the next memory-aware `-n auto`.
     if let Some(peak) = outcome.peak_rss {
         crate::scheduling::memory::record(peak);

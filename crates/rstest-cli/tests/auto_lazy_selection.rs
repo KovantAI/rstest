@@ -71,3 +71,51 @@ fn auto_lazy_ignores_a_cached_tier_this_selection_deselects() {
     assert!(out.contains(AUTO_LAZY), "{out}");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// Auto on lazy used to never run full collection again, so with no usable
+/// full record the "lazy measured slower" check could not fire. The cold first
+/// run is no such record: it dispatched without timings.
+#[test]
+fn auto_lazy_measures_full_collection_once_to_compare() {
+    let Some(venv) = common::pytest_env("pytest, rstest_worker") else {
+        return;
+    };
+    let d = std::env::temp_dir().join(format!("rstest-auto-lazy-cmp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("pytest.ini"), "[pytest]\n").unwrap();
+    for i in 0..8 {
+        std::fs::write(
+            d.join(format!("test_cheap_{i}.py")),
+            "import pytest\n\n\n\
+             @pytest.mark.parametrize(\"i\", range(500))\n\
+             def test_cheap(i):\n    pass\n",
+        )
+        .unwrap();
+    }
+    let walls = d.join(".rstest_cache/mode_wall.json");
+    let auto_picks_lazy = || {
+        let (code, out) = run(&venv, &d, &["-n", "4"]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("4000 passed"), "{out}");
+        out.contains(AUTO_LAZY)
+    };
+    let read = || -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(&walls).unwrap()).unwrap()
+    };
+    assert!(!auto_picks_lazy(), "cold cache: full");
+    assert!(!walls.exists(), "a cold run's wall is not comparable");
+    assert!(auto_picks_lazy(), "warm: lazy");
+    assert!(!auto_picks_lazy(), "no full run to compare with: full once");
+    // Settle the outcome, the real walls are too close to call.
+    let mut v = read();
+    assert_eq!(v["full"]["tests"], 4000, "{v}");
+    v["full"]["secs"] = 100.0.into();
+    std::fs::write(&walls, v.to_string()).unwrap();
+    assert!(auto_picks_lazy(), "full measured slower: back to lazy");
+    let mut v = read();
+    v["lazy"]["secs"] = 1000.0.into();
+    std::fs::write(&walls, v.to_string()).unwrap();
+    assert!(!auto_picks_lazy(), "lazy measured slower: full");
+    let _ = std::fs::remove_dir_all(&d);
+}

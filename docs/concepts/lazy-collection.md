@@ -58,6 +58,10 @@ strategy automatically. rstest picks `lazy` when all of these hold, and
   suite whose files share one-time setup can pass them all and still run
   slower lazy (52s against 47s full on a 360-file flat test directory).
   Records age out like `wall.json`, and auto then tries lazy again.
+  When a lazy run of the whole suite has no full run to compare with (none
+  recorded, aged out, or from another worker or test count), the next run with
+  the same args uses full collection once to measure it, and says so. A run
+  with a cold cache is not recorded: it was scheduled without timings.
 
 The file walk and balance checks weigh only the files earlier runs with the
 same args reported tests from (`.rstest_cache/selected_files.json`): a tier

@@ -47,7 +47,8 @@ is ignored and rebuilt by the next run, as if it were missing.
   full collection ([Lazy collection](lazy-collection.md)). Same TTL as
   `wall.json`. Safe to delete; the choice then allows one second.
 - `mode_wall.json`: the last parallel run's wall time under each collection
-  mode (full and lazy), with its worker count and test count. When lazy took
+  mode (full and lazy), with its worker count, test count and a hash of its
+  args. Runs with a cold duration cache are not recorded. When lazy took
   longer than full at the same worker count, the automatic choice keeps full
   collection ([Lazy collection](lazy-collection.md)). Same TTL as `wall.json`.
   Safe to delete; the choice then goes by the other checks alone.

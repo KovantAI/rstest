@@ -74,7 +74,7 @@ pub(crate) fn load_collect() -> Option<f64> {
 pub(crate) const MODE_WALL_FILE: &str = "mode_wall.json";
 
 /// One mode's last recorded run.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ModeWall {
     pub secs: f64,
     pub workers: usize,
@@ -83,11 +83,15 @@ pub(crate) struct ModeWall {
     pub tests: usize,
     #[serde(default)]
     pub epoch: u64,
+    /// The run's [`selection_key`](super::selection::selection_key). Empty in
+    /// a file written before it was tracked.
+    #[serde(default)]
+    pub selection: String,
 }
 
 /// The last full- and lazy-collection runs, each `None` until recorded (or
 /// once aged out).
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct ModeWalls {
     pub full: Option<ModeWall>,
     pub lazy: Option<ModeWall>,
@@ -115,7 +119,13 @@ fn load_mode_walls_from(path: &Path) -> ModeWalls {
 }
 
 /// Record a parallel run's wall time under its collection mode.
-pub(crate) fn save_mode_wall(lazy: bool, secs: f64, workers: usize, tests: usize) {
+pub(crate) fn save_mode_wall(
+    lazy: bool,
+    secs: f64,
+    workers: usize,
+    tests: usize,
+    selection: String,
+) {
     let path = cache::file(MODE_WALL_FILE);
     cache::with_lock(|| {
         let mut walls = load_mode_walls_from(&path);
@@ -124,6 +134,7 @@ pub(crate) fn save_mode_wall(lazy: bool, secs: f64, workers: usize, tests: usize
             workers,
             tests,
             epoch: crate::time::now_epoch_secs(),
+            selection,
         });
         if lazy {
             walls.lazy = w;
@@ -145,12 +156,13 @@ pub(crate) fn load_mode_walls() -> ModeWalls {
     let mut walls = load_mode_walls_from(&cache::file(MODE_WALL_FILE));
     let (now, ttl) = (crate::time::now_epoch_secs(), wall_ttl_secs());
     for w in [&mut walls.full, &mut walls.lazy] {
-        if w.is_some_and(|m| wall_expired(m.epoch, now, ttl)) {
+        if w.as_ref().is_some_and(|m| wall_expired(m.epoch, now, ttl)) {
             *w = None;
         }
     }
     walls
 }
+
 fn save_stamped(name: &str, secs: f64, work: Option<f64>) {
     let w = Wall {
         schema: SCHEMA,
