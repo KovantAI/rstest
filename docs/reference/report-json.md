@@ -122,6 +122,16 @@ so the object appears on the cycle that built it:
 "warm_template": {"denied": 4, "import_seconds": 1.83, "modules": 312}
 ```
 
+`meta.plugins` lists the `pytest11` entry-point plugins the workers loaded, as
+`"<name> <version>"` (no schema bump). It is absent when there were none, when
+no test session ran, or when the worker that reports it crashed. Plugins
+loaded by module name (`-p`, `pytest_plugins`) are not in it. A merged
+monorepo or `--python` report has it per project or interpreter:
+
+```json
+"plugins": ["anyio 4.16.0", "pytest-mock 3.15.1"]
+```
+
 `collect_errors` lists the file paths of collectors that failed outright.
 `collect_error_reprs` maps each of those paths to its traceback, and is
 absent when there are none. It also carries errors that escaped the whole

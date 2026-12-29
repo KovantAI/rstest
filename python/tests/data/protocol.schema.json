@@ -970,6 +970,34 @@
         "type": "object"
       },
       {
+        "description": "The entry-point plugins this worker loaded (`<name> <version>`), sent\nat session finish by gw0 or the standalone session.",
+        "properties": {
+          "kind": {
+            "const": "plugins",
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "dists": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "dists"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      {
         "description": "Aggregated warnings, sent at session finish.",
         "properties": {
           "kind": {

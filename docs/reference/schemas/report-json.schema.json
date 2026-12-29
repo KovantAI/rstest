@@ -179,6 +179,14 @@
           "type": "integer",
           "format": "int32"
         },
+        "plugins": {
+          "description": "The `pytest11` entry-point plugins the workers loaded, as\n`<name> <version>`. Absent when none were, or no worker reported them\n(nothing ran, or the reporting worker crashed).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
         "runner": {
           "description": "Constant producer tag: always `\"rstest\"`.",
           "type": "string"

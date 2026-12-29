@@ -48,15 +48,17 @@ def gate_pytest_html_real_plugin(g, args, binary):
     doc = passed.read_text() if passed.exists() else ""
     check(
         "html plugin: `-n 0 -- --html=...` reaches the plugin",
-        "pytest-html" in doc,
+        "pypi/pytest-html" in doc,
         f"exists={passed.exists()} {r.stdout[-200:]}",
     )
+    # The plugin's footer link: its bare name is in the native report too, whose
+    # embedded run data lists the loaded plugins.
     native = hp / "native.html"
     r = gh.run("-n", "0", "--html", str(native), cwd=hp)
     doc = native.read_text() if native.exists() else ""
     check(
         "html plugin: a command-line --html is rstest's native report, even at -n 0",
-        native.exists() and "pytest-html" not in doc,
+        native.exists() and "pypi/pytest-html" not in doc,
         f"exists={native.exists()}",
     )
 

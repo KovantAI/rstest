@@ -50,6 +50,9 @@ pub fn merge_reports(
                 }
                 entry.insert("counts".into(), serde_json::json!(doc.meta.counts));
             }
+            if !doc.meta.plugins.is_empty() {
+                entry.insert("plugins".into(), doc.meta.plugins.into());
+            }
         }
         projects.insert(rel.clone(), entry.into());
     }

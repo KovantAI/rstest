@@ -373,6 +373,7 @@ pub(crate) fn fold_run_event(
         | proto::Event::FixtureTimes { .. }
         | proto::Event::FixtureLeaks { .. }
         | proto::Event::TerminalSummary { .. }
+        | proto::Event::Plugins { .. }
         | proto::Event::JunitCase { .. }
         | proto::Event::JunitSuite { .. }
         | proto::Event::Warnings { .. }

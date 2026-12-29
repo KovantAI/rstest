@@ -103,8 +103,10 @@ These three were inferred until the corpus evidence below was confirmed; the
   has no pytest-xdist; the with-xdist path is covered by an e2e gate. How
   both work: [xdist hooks](../concepts/xdist-hooks.md#numprocesses-visibility).
 
-The reverse also applies: `pytest-examples` and `pytest-pretty` are marked `i`
-in the matrix because their only corpus evidence is the `-n 0` pydantic run.
+`pytest-examples` and `pytest-pretty` have only the `-n 0` pydantic run here;
+their `V` in the matrix comes from the
+[plugin sweep](top-100-plugins.md#plugin-sweep), which runs each plugin's own
+suite under the pool.
 
 ### What pytest-django's evidence covers
 

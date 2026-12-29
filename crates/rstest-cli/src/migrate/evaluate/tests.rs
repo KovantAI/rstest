@@ -22,6 +22,7 @@ fn timed(out: Option<Outcomes>, wall: f64, code: i32) -> TimedRun {
         collect_errors: vec![],
         workers: Some(8),
         versions: Some("Python 3.12.1, pytest 9.2.0".into()),
+        plugins: vec![],
         wall,
         code,
     }

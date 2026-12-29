@@ -1,7 +1,7 @@
 //! The plain data of a run's report: per-test entries, run metadata and the
 //! `--report-json` document shape. [`super::Run`] folds worker reports into them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
@@ -277,6 +277,11 @@ pub struct SnapshotMeta<'a> {
     /// `--cov-fail-under`, `--cov-diff-fail-under`) can raise the process
     /// exit to 1.
     pub exitstatus: i32,
+    /// The `pytest11` entry-point plugins the workers loaded, as
+    /// `<name> <version>`. Absent when none were, or no worker reported them
+    /// (nothing ran, or the reporting worker crashed).
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub plugins: &'a BTreeSet<String>,
     /// Constant producer tag: always `"rstest"`.
     pub runner: &'static str,
     /// Document schema version.

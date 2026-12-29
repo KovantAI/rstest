@@ -242,6 +242,10 @@ class PluginSummaryPayload(TypedDict):
     text: str  # one plugin's pytest_terminal_summary output, as it painted it
 
 
+class PluginsPayload(TypedDict):
+    dists: list[str]  # "<name> <version>" of each loaded entry-point plugin
+
+
 class CollectErrorPayload(TypedDict):
     path: str
     longrepr: str
@@ -283,6 +287,7 @@ EventKind = Literal[
     "scope_costs",
     "fixture_leaks",
     "terminal_summary",
+    "plugins",
     "warnings",
     "collection_done",
     "lazy_ready",

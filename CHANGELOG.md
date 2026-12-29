@@ -16,6 +16,18 @@ between 0.x releases and are listed here.
   and in order. See
   [when lazy doesn't win](docs/concepts/lazy-collection.md#when-it-doesnt).
 
+### Features
+
+- **`rstest plugin-check` catches more of what the pool changes.** A plugin
+  that paints the terminal (a `TerminalReporter` subclass or a
+  `pytest_report_teststatus` hook) is now ⚠️ Caveat instead of ✅ Works, so
+  the exit code is `1`. The row names the plugin's flags that rstest owns, and
+  a note says when the workers never loaded the plugin. `--plugin-check-json`
+  has them as `plugin.terminal`, `plugin.shadowed_flags` and `plugin.loaded`.
+  See [`plugin-check`](docs/reference/cli-commands.md#plugin-check).
+- **`--report-json` lists the loaded plugins** in `meta.plugins`, with their
+  versions.
+
 ### Performance
 
 - **A slow test no longer waits behind a slower one.** A worker is sent the
@@ -41,6 +53,10 @@ between 0.x releases and are listed here.
   run rstest merges them into one `prof/combined.prof`, one `combined.svg`
   with `--profile-svg`, and one summary table.
   See [the plugin table](docs/reference/top-100-plugins.md).
+- **`rstest plugin-check` no longer reports a difference for plugins that
+  remember passed files.** Its runs shared one pytest cache, so pytest-pylint
+  skipped in the later runs what had passed in the first. Each run has its own
+  cache directory now.
 - **Windows: plugin summary sections are no longer lost in single-process
   runs.** At `-n 0`, rstest took a piped stdout for `NUL` and dropped what
   plugins print in `pytest_terminal_summary`, such as pytest-profiling's

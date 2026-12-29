@@ -132,9 +132,27 @@
             "type": "string"
           }
         },
+        "loaded": {
+          "description": "Whether the pool's workers loaded it through its entry point (report-json's\n`meta.plugins`). False also when the suite loads it by module name.",
+          "type": "boolean"
+        },
         "name": {
           "description": "The distribution installed from the cwd, else `[project].name` from\n`./pyproject.toml`, else the cwd's name; PEP 503-normalized.",
           "type": "string"
+        },
+        "shadowed_flags": {
+          "description": "Its command-line flags that rstest owns too: before a `--`, rstest\ntakes them and the plugin never sees them.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "terminal": {
+          "description": "What it paints on the terminal while tests run, not shown at `-n >= 2`:\n`pytest_report_teststatus`, or its `TerminalReporter` subclasses.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "version": {
           "description": "The installed distribution's version; absent when it isn't installed.",
@@ -146,19 +164,22 @@
       },
       "required": [
         "name",
-        "entry_points"
+        "entry_points",
+        "shadowed_flags",
+        "terminal",
+        "loaded"
       ]
     },
     "Verdict": {
       "description": "The compatibility verdict, a subset of the top-100 marks: 🟦 Native and\n➖ N/A are judgment calls this command never makes.",
       "oneOf": [
         {
-          "description": "Identical to pytest in the pool, and no controller-gated code found.",
+          "description": "Identical to pytest in the pool, and nothing found that the pool drops.",
           "type": "string",
           "const": "works"
         },
         {
-          "description": "Identical to pytest in the pool, but the dead-master scan flagged code\nthat waits for an xdist controller: check that path by hand.",
+          "description": "Identical to pytest in the pool, but the plugin has code that waits for\nan xdist controller, or paints the terminal, which rstest owns.",
           "type": "string",
           "const": "caveat"
         },

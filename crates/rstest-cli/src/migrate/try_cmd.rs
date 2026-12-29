@@ -25,6 +25,9 @@ pub(super) struct TimedRun {
     pub(super) workers: Option<u64>,
     /// "Python X, pytest Y" from the pytest recorder's meta; `None` for rstest.
     pub(super) versions: Option<String>,
+    /// `meta.plugins` from rstest's report-json: the entry-point plugins its
+    /// workers loaded. Empty for the pytest recorder.
+    pub(super) plugins: Vec<String>,
     pub(super) wall: f64,
     pub(super) code: i32,
 }
@@ -52,6 +55,7 @@ pub(super) fn time_run(mut cmd: std::process::Command, record_path: &Path) -> Ti
                 m.pytest.as_deref()?
             ))
         }),
+        plugins: doc.map(|d| d.meta.plugins).unwrap_or_default(),
         wall,
         code,
     }

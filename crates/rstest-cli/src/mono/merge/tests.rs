@@ -16,7 +16,7 @@ fn merges_with_root_relative_keys() {
     let b = dir.join("b.json");
     std::fs::write(
         &b,
-        r#"{"meta":{"schema":3,"exitstatus":1,"counts":{"passed":0,"failed":1}},
+        r#"{"meta":{"schema":3,"exitstatus":1,"counts":{"passed":0,"failed":1},"plugins":["pytest-foo 1.0"]},
                "collect_errors":["broken.py"],
                "collect_error_reprs":{"broken.py":"ImportError: nope"},
                "tests":{"tests/test_y.py::t2":{"call":"failed"}}}"#,
@@ -51,6 +51,11 @@ fn merges_with_root_relative_keys() {
     assert_eq!(doc["meta"]["counts"]["passed"], 1);
     assert_eq!(doc["meta"]["counts"]["failed"], 1);
     assert_eq!(doc["meta"]["projects"]["libs/b"]["counts"]["failed"], 1);
+    assert_eq!(
+        doc["meta"]["projects"]["libs/b"]["plugins"],
+        serde_json::json!(["pytest-foo 1.0"])
+    );
+    assert!(doc["meta"]["projects"]["libs/a"].get("plugins").is_none());
     assert_eq!(doc["meta"]["duration_seconds"], 12.35);
     assert_eq!(doc["meta"]["projects"]["libs/c"]["skipped"], true);
     assert_eq!(doc["meta"]["projects"]["libs/b"]["exitstatus"], 1);

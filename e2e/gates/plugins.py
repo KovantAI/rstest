@@ -294,6 +294,7 @@ def gate_plugin_check(g, args, binary):
         "plugin-check: JSON verdict, entry point and both legs",
         doc.get("verdict") == "works"
         and doc.get("plugin", {}).get("entry_points") == ["toyplug = pytest_toyplug"]
+        and doc["plugin"]["loaded"] is True
         and [leg["label"] for leg in doc.get("legs", [])] == ["pytest", "rstest"]
         and all(leg["tests"] == 8 for leg in doc["legs"]),
         json.dumps(doc)[:600],
@@ -323,6 +324,85 @@ def gate_plugin_check(g, args, binary):
         and [(leg["label"], leg.get("differ")) for leg in doc.get("legs", [])]
         == [("pytest", None), ("rstest", 1), ("rstest -n 0", 0)],
         json.dumps(doc)[:600],
+    )
+
+
+_ALEMBIC_ENV = """from alembic import context
+conn = context.config.attributes["connection"]
+with conn.connect() as c:
+    context.configure(connection=c, target_metadata=None)
+    with context.begin_transaction():
+        context.run_migrations()
+"""
+
+_ALEMBIC_TESTS = """import pytest, sqlalchemy
+from pytest_alembic.tests import (
+    test_single_head_revision, test_up_down_consistency, test_upgrade
+)
+
+@pytest.fixture
+def alembic_engine(tmp_path):
+    return sqlalchemy.create_engine(f"sqlite:///{tmp_path}/t.db")
+
+@pytest.mark.parametrize("i", range(5))
+def test_migrated(i, alembic_runner, alembic_engine):
+    alembic_runner.migrate_up_to("r2")
+    with alembic_engine.connect() as c:
+        assert c.execute(sqlalchemy.text("select count(*) from t2")).scalar() == 0
+"""
+
+
+def _alembic_project(gp, root):
+    """Two linear revisions, each creating a table, and pytest-alembic's tests."""
+    gp.write(f"{root}/pytest.ini", "[pytest]\n")
+    gp.write(f"{root}/alembic.ini", "[alembic]\nscript_location = migrations\n")
+    gp.write(f"{root}/migrations/env.py", _ALEMBIC_ENV)
+    for rev, down in (("r1", None), ("r2", "r1")):
+        gp.write(
+            f"{root}/migrations/versions/{rev}.py",
+            "import sqlalchemy as sa\nfrom alembic import op\n"
+            f"revision, down_revision = {rev!r}, {down!r}\n"
+            f"def upgrade(): op.create_table('t{rev[1]}', sa.Column('id', sa.Integer))\n"
+            f"def downgrade(): op.drop_table('t{rev[1]}')\n",
+        )
+    gp.write(f"{root}/test_mig.py", _ALEMBIC_TESTS)
+
+
+def gate_small_plugins(g, args, binary):
+    print("== pytest-alembic / pytest-clarity / pytest-harvest ==")
+    # setuptools: clarity imports pkg_resources, harvest distutils.
+    gp = _plugin_gate(
+        binary,
+        args,
+        "-small",
+        ["pytest-alembic", "pytest-clarity", "pytest-harvest", "setuptools<81"],
+    )
+    _alembic_project(gp, "alembic")
+    r = gp.run("-n", "3", cwd=str(gp.tmp / "alembic"))
+    check(
+        "pytest-alembic: a SQLite migration suite passes at -n 3",
+        "8 passed" in r.stdout and r.returncode == 0,
+        r.stdout[-600:] + r.stderr[-400:],
+    )
+    gp.write("clarity/test_diff.py", "def test_diff():\n    assert 'left word' == 'right word'\n")
+    diffs = [gp.run("clarity", "-vv", "-n", n).stdout for n in ("0", "2")]
+    check(
+        "pytest-clarity: its diff reaches the failure output at -n 0 and -n 2",
+        all("[pytest-clarity diff shown]" in d for d in diffs),
+        diffs[1][-600:],
+    )
+    gp.write(
+        "harvest/test_h.py",
+        "import pytest\n@pytest.mark.parametrize('i', range(6))\ndef test_a(i): pass\n"
+        "def test_z(module_results_dct):\n    assert len(module_results_dct) == 6\n",
+    )
+    r = gp.run("harvest", "-n", "0")
+    check("pytest-harvest: the store is whole at -n 0", "7 passed" in r.stdout, r.stdout[-400:])
+    r = gp.run("harvest", "-n", "2")
+    check(
+        "pytest-harvest: a worker's store holds only its own results at -n 2",
+        "1 failed, 6 passed" in r.stdout and "FAILED harvest/test_h.py::test_z" in r.stdout,
+        r.stdout[-600:],
     )
 
 

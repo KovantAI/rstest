@@ -129,6 +129,7 @@ from gates.plugins import (
     gate_pytest_subtests,
     gate_pytest_timeouts,
     gate_pytest_unordered,
+    gate_small_plugins,
 )
 from gates.plugins_ordering import (
     gate_pytest_dependency,
@@ -293,6 +294,7 @@ def main():
         gate_pytest_dotenv,
         gate_pytest_metadata,
         gate_pytest_icdiff,
+        gate_small_plugins,
         gate_pytest_snapshot,
         gate_pytest_deadfixtures,
         gate_pytest_profiling_pool,

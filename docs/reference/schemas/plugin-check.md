@@ -44,7 +44,10 @@ The plugin under test, from the probe.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `entry_points` | array of string | yes | Its `pytest11` entry points (`name = module`); empty when it has none, in which case workers load it only through the suite's own conftest. |
+| `loaded` | boolean | yes | Whether the pool's workers loaded it through its entry point (report-json's `meta.plugins`). False also when the suite loads it by module name. |
 | `name` | string | yes | The distribution installed from the cwd, else `[project].name` from `./pyproject.toml`, else the cwd's name; PEP 503-normalized. |
+| `shadowed_flags` | array of string | yes | Its command-line flags that rstest owns too: before a `--`, rstest takes them and the plugin never sees them. |
+| `terminal` | array of string | yes | What it paints on the terminal while tests run, not shown at `-n >= 2`: `pytest_report_teststatus`, or its `TerminalReporter` subclasses. |
 | `version` | string or null | no | The installed distribution's version; absent when it isn't installed. |
 
 ### Verdict

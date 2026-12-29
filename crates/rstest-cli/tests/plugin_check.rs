@@ -141,28 +141,7 @@ fn plugin_installed_from_cwd_is_found_without_pyproject_name() {
     let dir = fresh_dir("setuppy");
     std::fs::write(dir.join("setup.py"), "").unwrap();
     std::fs::write(dir.join("test_p.py"), "def test_a():\n    pass\n").unwrap();
-    let site = fresh_dir("setuppy-site");
-    let info = site.join("pytest_pcfake-1.0.dist-info");
-    std::fs::create_dir_all(&info).unwrap();
-    std::fs::write(
-        info.join("METADATA"),
-        "Metadata-Version: 2.1\nName: pytest_pcfake\nVersion: 1.0\n",
-    )
-    .unwrap();
-    std::fs::write(
-        info.join("entry_points.txt"),
-        "[pytest11]\npcfake = pcfake_plugin\n",
-    )
-    .unwrap();
-    std::fs::write(
-        info.join("direct_url.json"),
-        format!(
-            "{{\"url\": \"file://{}\", \"dir_info\": {{\"editable\": true}}}}",
-            dir.display()
-        ),
-    )
-    .unwrap();
-    std::fs::write(site.join("pcfake_plugin.py"), "").unwrap();
+    let site = install_plugin("setuppy-site", &dir, "");
     let out_json = dir.join("pc.json");
     let (code, out, err) = run_env(
         &venv,
@@ -318,4 +297,107 @@ fn rstest_only_collection_error_is_no_verdict() {
         out.contains("no verdict: rstest hit 1 collection error"),
         "{out}"
     );
+}
+
+/// A fake editable install of `plugin` (module `pcfake_plugin`) from `dir`, as
+/// a site dir to put on PYTHONPATH.
+fn install_plugin(tag: &str, dir: &Path, plugin: &str) -> PathBuf {
+    let site = fresh_dir(tag);
+    let info = site.join("pytest_pcfake-1.0.dist-info");
+    std::fs::create_dir_all(&info).unwrap();
+    std::fs::write(
+        info.join("METADATA"),
+        "Metadata-Version: 2.1\nName: pytest_pcfake\nVersion: 1.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        info.join("entry_points.txt"),
+        "[pytest11]\npcfake = pcfake_plugin\n",
+    )
+    .unwrap();
+    std::fs::write(
+        info.join("direct_url.json"),
+        format!("{{\"url\": \"file://{}\"}}", dir.display()),
+    )
+    .unwrap();
+    std::fs::write(site.join("pcfake_plugin.py"), plugin).unwrap();
+    site
+}
+
+#[test]
+fn shadowed_flag_and_terminal_painting_are_reported() {
+    let Some(venv) = common::pytest_env("pytest") else {
+        return;
+    };
+    let dir = suite("paint", "def test_a():\n    pass\n");
+    // `--timeout` is rstest's too, `--pcfake` isn't; the reporter class is
+    // registered in pytest_configure, as pytest-sugar's is. It prints on
+    // import, which must not break the probe.
+    let site = install_plugin(
+        "paint-site",
+        &dir,
+        "from _pytest.terminal import TerminalReporter\n\
+         print('hello')\n\
+         class FakeReporter(TerminalReporter):\n    pass\n\
+         def pytest_addoption(parser):\n\
+         \x20   g = parser.getgroup('pcfake')\n\
+         \x20   g.addoption('--timeout', type=float)\n\
+         \x20   g.addoption('--pcfake', action='store_true')\n\
+         \x20   parser.addini('pcfake', 'x')\n",
+    );
+    let out_json = dir.join("pc.json");
+    let args = ["--plugin-check-json", out_json.to_str().unwrap()];
+    let path = [("PYTHONPATH", site.to_str().unwrap())];
+    let (code, out, err) = run_env(&venv, &dir, &args, &path);
+    let doc = json(&out_json);
+    // Blocked by the suite's own addopts: identical, but proves little.
+    std::fs::write(dir.join("pytest.ini"), "[pytest]\naddopts = -p no:pcfake\n").unwrap();
+    let (_, _, blocked_err) = run_env(&venv, &dir, &args, &path);
+    let blocked = json(&out_json);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&site);
+    assert_eq!(code, 1, "{out}\n{err}");
+    assert!(
+        out.contains("| ⚠️ Caveat |") && out.contains("it paints the terminal (FakeReporter)"),
+        "{out}"
+    );
+    assert!(
+        out.contains("rstest owns `--timeout` on its command line"),
+        "{out}"
+    );
+    assert_eq!(
+        doc["plugin"]["shadowed_flags"],
+        serde_json::json!(["--timeout"])
+    );
+    assert_eq!(
+        doc["plugin"]["terminal"],
+        serde_json::json!(["FakeReporter"])
+    );
+    assert_eq!(doc["plugin"]["loaded"], true);
+    assert!(!err.contains("did not load"), "{err}");
+    assert_eq!(blocked["plugin"]["loaded"], false);
+    assert!(
+        blocked_err.contains("the workers did not load pytest-pcfake"),
+        "{blocked_err}"
+    );
+}
+
+#[test]
+fn pytest_cache_does_not_carry_over_between_legs() {
+    let Some(venv) = common::pytest_env("pytest") else {
+        return;
+    };
+    // Skips what an earlier run already passed, as pytest-pylint does.
+    let dir = suite(
+        "cache",
+        "import pytest\n\
+         @pytest.mark.parametrize('i', range(4))\n\
+         def test_once(i, pytestconfig):\n\
+         \x20   if pytestconfig.cache.get(f'pc/{i}', False):\n\
+         \x20       pytest.skip('passed last time')\n\
+         \x20   pytestconfig.cache.set(f'pc/{i}', True)\n",
+    );
+    let (code, out, err) = run(&venv, &dir, &[]);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(code, 0, "{out}\n{err}");
 }

@@ -352,6 +352,11 @@ pub enum Event {
     TerminalSummary {
         text: String,
     },
+    /// The entry-point plugins this worker loaded (`<name> <version>`), sent
+    /// at session finish by gw0 or the standalone session.
+    Plugins {
+        dists: Vec<String>,
+    },
     /// Aggregated warnings, sent at session finish.
     Warnings {
         entries: Vec<WarningEntry>,
@@ -748,6 +753,7 @@ mod property {
             )
             .prop_map(|leaks| Event::FixtureLeaks { leaks }),
             small_str().prop_map(|text| Event::TerminalSummary { text }),
+            small_strs().prop_map(|dists| Event::Plugins { dists }),
             prop::collection::vec(arb_warning(), 0..4)
                 .prop_map(|entries| Event::Warnings { entries }),
             arb_collection_done(),
