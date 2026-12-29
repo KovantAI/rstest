@@ -464,7 +464,7 @@ as `migrate-check` does; repeat with [`--audit-repeat`](#-audit-repeat-n), since
 probabilistic), then diffs against the `-n 0` oracle and classifies every test
 that fails **only** under parallelism, reusing `migrate-check`'s discriminators
 (`-n 0` at least twice + `--dist loadfile`, repeated with `--audit-repeat` and scoped to the failing files, plus one `-n 0` run of the whole selection) and verdicts
-(ISOLATION / WALL-CLOCK / ORDER-DEPENDENCY / INTRINSIC FLAKE / pre-existing).
+(ISOLATION / WALL-CLOCK / CONCURRENT RACE / ORDER-DEPENDENCY / INTRINSIC FLAKE / pre-existing).
 
 Where `migrate-check` is the onboarding preflight (unstable ids first, verbose
 per-verdict classification), `audit` is the focused fix-loop: it prints the
@@ -492,9 +492,9 @@ only `_RSTEST_SERIAL` and add the loop to your existing hook. A second
 definition of the same name replaces the first, so your original hook would
 silently stop running.
 
-Only ISOLATION and WALL-CLOCK failures go in the block. Serial is a **stopgap**
-for those; the report also names the real fix (reset leaked state, mock the
-clock). When a failure's error text names a shared resource, a `CAUSE:` line
+Only ISOLATION, WALL-CLOCK and CONCURRENT RACE failures go in the block. Serial
+is a **stopgap** for those; the report also names the real fix (reset leaked
+state, mock the clock, give each worker its own resource). When a failure's error text names a shared resource, a `CAUSE:` line
 under the test names it and the fix: a fixed port (bind port 0, e.g.
 pytest-asyncio's `unused_tcp_port`), one shared database (pytest-postgresql,
 pytest-django, or a `worker_id` suffix) or one shared home directory

@@ -262,8 +262,11 @@ default-branch pushes. The action uploads them with no setup:
 - `remote` and `cache: false`: nothing is uploaded. Pass the remote itself to
   `--fleet` instead.
 
-A segment holds test ids, outcomes, timings and fixture names. On a public
-repository anyone can download it.
+A segment holds test ids, outcomes, timings and fixture names. After a green
+run of the whole suite it also holds the commit, the installed packages with
+their versions, and the values of `PYTEST_ADDOPTS`, `PYTHONPATH` and a few
+other variables ([full list](https://python-rstest.readthedocs.io/en/stable/reference/security/#what-a-cache-segment-holds)),
+so keep secrets out of those. On a public repository anyone can download it.
 
 ### Object store (S3 / GCS / HTTP): OIDC, no secrets in the URL
 
@@ -280,9 +283,13 @@ steps:
       python-version: "3.13"
       cache-remote: s3://ci-cache/rstest        # gs://… or https://… too
       cache-compact-threshold: "50"             # fold segments inline past N (keep 20-50)
-      shard: ${{ matrix.shard }}
-      shard-total: 4
 ```
+
+This is for an unsharded job. Don't add `shard` to it: shards that read a live
+remote can each see a different cache, and tests can be dropped or run twice
+while the build stays green. Use the
+[snapshot layout](https://python-rstest.readthedocs.io/en/stable/guides/ci-shared-cache/#one-snapshot-per-shard-matrix)
+for a matrix.
 
 Setting `cache-remote` selects the `remote` backend automatically. A shared
 mount (`cache-remote: /mnt/ci-cache/rstest`) needs no pull/push bookends beyond

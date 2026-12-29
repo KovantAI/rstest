@@ -12,6 +12,9 @@ You are moving a suite off pytest-xdist and need one lookup: for each xdist flag
   `-n 1` takes the same path unless `--reruns` turns it into a one-worker
   rerun pool. In that mode rstest itself handles only the [few flags it
   shares with pytest or a plugin](cli.md#shadowed-flags).
+  [Auto-quarantine](../guides/flaky-tests.md#let-the-history-decide-auto-quarantine) also
+  stays on, so failures of tests that keep flipping don't fail the run;
+  `auto-quarantine = 0` turns it off.
 - **Replace, not wrap.** rstest replaces xdist rather than wrapping it. The
   worker environment is xdist-shaped on purpose, so plugins keep working,
   and the worker-identity fixtures (`worker_id`, `testrun_uid`) are provided

@@ -234,17 +234,22 @@ or not.
 For teams already on cloud storage, point `--cache-remote` straight at the
 bucket: rstest drives the `aws` / `gcloud` CLI the runner already has, with
 credentials from the OIDC role (no SDK). Immutable, uniquely-named segments
-make concurrent pushes safe. For a single, unsharded job that is the whole
-recipe:
+make concurrent pushes safe. A single, unsharded job needs one step. It pulls
+on every event and pushes only from `main`, because whoever can push can steer
+later runs ([trust boundary](../concepts/caching.md#trust-boundary)):
 
 ```yaml
 permissions: { id-token: write, contents: read }
 steps:
   - uses: aws-actions/configure-aws-credentials@v4
     with: { role-to-assume: arn:aws:iam::…:role/ci, aws-region: us-east-1 }
-  - run: rstest -n auto --cache-remote s3://ci-cache/rstest --cache-pull --cache-push
-           --cache-compact-threshold 50
+  - run: >-
+      rstest -n auto --cache-remote s3://ci-cache/rstest --cache-pull
+      ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--cache-push --cache-compact-threshold 50' || '' }}
 ```
+
+The condition keeps honest PR jobs from writing; the role is the real control.
+Let only `main` assume a role that can write, and give PR jobs a read-only one.
 
 **A shard matrix needs the snapshot layout** from
 [One snapshot per shard matrix](#one-snapshot-per-shard-matrix): one job

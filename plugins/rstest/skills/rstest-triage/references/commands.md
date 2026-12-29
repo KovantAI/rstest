@@ -38,8 +38,6 @@ $ rstest replay --journal ci.json --python .venv/bin/python
 - **CI side.** Upload `.rstest_cache/replay/latest.json` as an artifact on
   failure (`if: failure()`, `if-no-files-found: ignore`). The journal keys on
   nodeid, so it survives the hop to another machine.
-- **`--python` goes after the subcommand.** Before it, `replay` is read as a
-  test path.
 - **Session args come from the journal**, not the command line (paths, `-k`,
   `-m`, plugins), and are printed as `rstest: replay: args: ...`. They go to
   pytest as-is, so only replay journals from runs you trust.
@@ -300,7 +298,7 @@ $ rstest --shuffle=1234 -n 2 --dist loadfile   # reproduce a failing order
   a pass on the same commit with no uncommitted edits and the same env, or a `flaky` pass); the
   set is printed on stderr at run start.
   Steadily failing tests flip once and are never caught. `=0` turns it off.
-  Attach N with `=` (`--auto-quarantine 5` makes `5` a test path).
+  Attach N with `=` (`--auto-quarantine 5` is a usage error, exit `2`).
   `--auto-quarantine-max PCT` (default 5): if more auto-quarantined tests
   fail than PCT% of the run's tests (at least one), none of them is
   quarantined and the run warns about a broken environment. `[tool.rstest]`

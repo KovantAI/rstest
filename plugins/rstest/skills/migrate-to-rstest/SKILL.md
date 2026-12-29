@@ -113,7 +113,7 @@ may need the upgrade steps in `docs/guides/upgrade-to-pytest9.md`.
 - **`migrate-check` or `audit`?** `migrate-check` is the onboarding preflight
   (unstable ids first, then classification). Once it's clean, `rstest audit`
   is the faster repeat check and prints a paste-ready `@pytest.mark.serial`
-  block for the isolation and wall-clock failures.
+  block for the isolation, wall-clock and concurrent-race failures.
 
 ---
 

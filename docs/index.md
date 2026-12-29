@@ -17,20 +17,31 @@ Evaluating rstest for your team? Start with
     related to the Rust fixture crate [`rstest`](https://crates.io/crates/rstest)
     on crates.io.
 
-Illustrative run of rich's 981-test suite at `-n 4`. The wall time is left
-out because it depends on the machine; measured timings, at `-n 8`, are in
-[Benchmarks](reference/benchmarks.md):
+## Try it on your suite
+
+In a project where plain pytest already works, with no config or test changes:
 
 ```console
 $ pip install rstest
-$ rstest -n 4      # -n is optional; plain `rstest` picks a worker count
-rstest 0.17.0 — 4 workers (parallel by default; -n 0 for single-worker mode)
-........................................................................ [ 34%]
-........................................................................ [ 69%]
-......................................................                   [100%]
-
-956 passed, 25 skipped in [...]s
+$ rstest try
 ```
+
+`rstest try` runs your suite once under pytest and once under rstest in
+parallel, then reports whether every test had the same outcome and how much
+faster rstest was. A typical report:
+
+```text
+================= rstest try =================
+  ✓ parity:  8337 tests — identical outcomes to pytest
+  ⚡ speed:   pytest 1m36s  →  rstest 21.0s   (4.6× at -n auto = -n 8)
+  💸 saves   1m15s per run — ≈ 52m30s over your last 30 days (42 commits ≈ CI runs)
+================================================
+  → drop-in ready: `rstest` is `pytest`, in parallel. Switch with confidence.
+```
+
+From then on, run `rstest` where you ran `pytest`. If outcomes differ, `try`
+points you at the next step
+([how it works](getting-started/evaluating.md#try-it-first)).
 
 ## Highlights
 
@@ -91,6 +102,10 @@ depends on suite *shape* and a warm duration cache:
   [few flags rstest shares with pytest or a plugin](reference/cli.md#shadowed-flags),
   which rstest handles itself at every worker count; see
   [Compatibility](concepts/compatibility.md#the-contract).
+- The exit code has one exception, at `-n 0` too:
+  [auto-quarantine](guides/flaky-tests.md#let-the-history-decide-auto-quarantine)
+  is on by default, so a run whose only failures are tests that keep flipping
+  exits 0. Set `auto-quarantine = 0` to fail on every failure.
 - In parallel modes, outcomes are preserved for parallel-safe tests. Tests
   with hidden timing, ordering, or shared-state assumptions can flake under
   high concurrency, exactly as under pytest-xdist. The

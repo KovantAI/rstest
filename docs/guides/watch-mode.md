@@ -37,7 +37,7 @@ test_h.py .                                                              [100%]
 ============================== 1 passed in 0.00s ===============================
 ```
 
-Under the default `-n auto` rstest starts about one worker per 2 seconds of
+Under the default `-n auto` rstest starts at most one worker per 0.25 seconds of
 cached test time, so a quick suite like this one reruns on a single worker and
 prints pytest's own session output; a slower suite reruns in parallel and
 prints rstest's summary.
@@ -199,7 +199,7 @@ save. Pair it with `-x`/`--maxfail=1` to stop at that first red; pass
 Ordering only applies with two or more workers.
 
 Without `-n`, rstest uses `-n auto`, which caps the pool by the selected work (test files on a
-cold cache, tests once timings are cached) and by cached suite time (about one worker per 2s of tests), and sizes it
+cold cache, tests once timings are cached) and by cached suite time (one worker per 0.25s of tests), and sizes it
 again on every cycle. A small, fast suite with a warm cache therefore often
 runs a single worker locally:
 [single-worker mode](../concepts/glossary.md#single-worker-mode), no worker

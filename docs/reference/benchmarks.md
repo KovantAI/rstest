@@ -12,8 +12,8 @@ measured under the [methodology](#methodology) below.
 | Machine | Apple M4 Max, 10 performance + 4 efficiency cores, 14 logical CPUs |
 | OS | macOS 26.6.1 (arm64) |
 | Python | CPython 3.13.13 (langgraph: CPython 3.12.12) |
-| Runners | rstest 0.14.0 (langgraph: 0.17.0), pytest 9.2.0, pytest-xdist 3.8.0 |
-| Date | 2026-12-12 (result files are named `2026-12-11-*`, the day the run queue started); langgraph 2026-12-28 |
+| Runners | rstest 0.14.0 (aiohttp cold: 0.16.0, langgraph: 0.17.0), pytest 9.2.0, pytest-xdist 3.8.0 |
+| Date | 2026-12-12 (result files are named `2026-12-11-*`, the day the run queue started); aiohttp cold 2026-12-24 (`2026-12-23-aiohttp-cold.json`); langgraph 2026-12-28 |
 
 Suite versions: pandas 3.0.5 (wheel), aiohttp `12ea5a58`, django-allauth
 `d7d5d39a`, rich `46cebbb0`, sympy `d701e594`, scikit-learn 1.9.1 (wheel),
@@ -27,11 +27,11 @@ warm-up counts, warm or cold cache, the Python version running the bench, the
 xdist `--dist` mode, and, per suite venv, the Python, pytest, pytest-xdist and
 rstest worker versions (`suite_runtimes`). Per point it stores the median and
 min-max of the timed walls and the parity counts. Recorded load at the start:
-2.19 (suite table), 2.35 (aiohttp worksteal), 1.71 (aiohttp cold), 1.02
+2.19 (suite table), 2.35 (aiohttp worksteal), 2.67 (aiohttp cold), 1.02
 (sympy and scikit-learn sweep), 2.17 (scikit-learn BLAS grid), 5.82
 (langgraph), 1.67 (scikit-learn memory), 2.89 (cpu-bench). rstest commit:
-`4730283` (the 0.14.0 release commit) for every file except langgraph
-(`50706764`, 0.17.0), plus the worker
+`4730283` (the 0.14.0 release commit) for every file except aiohttp cold
+(`7896b971`, 0.16.0) and langgraph (`50706764`, 0.17.0), plus the worker
 event-stream change committed next in `1d2f91e`
 (`python/rstest_worker/_internal/stream.py`). The Python running
 the bench is 3.14.6, except 3.13.13 for the memory run (it needs psutil);
@@ -56,8 +56,8 @@ runs, never during one.
 <!-- --8<-- [start:suite-table] -->
 | Suite | Tests | pytest serial | xdist `-n 8` | rstest `-n 8` | Outcome parity |
 |---|---|---|---|---|---|
-| pandas | 193,843 | 194s | 114s | **34s** | 100% |
-| aiohttp | 4,469 | 193s | 160s (73s with `--dist worksteal`) | **67s** warm (150s cold) | 100% warm, 99.96% cold (socket-leak flake) |
+| pandas | 193,843 | 194s | 114s | **34s** | 3 tests differ ([lazy collection](https://python-rstest.readthedocs.io/en/stable/reference/parity-divergences/#11-lazy-collection-import-side-effects)) |
+| aiohttp | 4,469 | 193s | 160s (73s with `--dist worksteal`) | **67s** warm (70s cold) | 100% (0-4 tests differ in other runs, socket-leak flake) |
 | django-allauth | 2,050 | 25s | 8.6s | **5.1s** (8.2s at its recommended `-n 4`) | 100% |
 | rich | 981 | 3.7s | 2.7s | **2.4s** | 100% |
 <!-- --8<-- [end:suite-table] -->
@@ -68,11 +68,17 @@ faster, with no overlap in the min-max spreads (they are in
 Warm means rstest had its duration cache from a prior run; cold means it was
 deleted before every run.
 
+pandas' three tests rely on a sibling test module having been imported, which
+[lazy collection](../concepts/lazy-collection.md) doesn't do. They are the same
+three in every recorded run, and xdist, which collects everything, matches
+pytest on them; see
+[Parity divergences §11](parity-divergences.md#11-lazy-collection-import-side-effects).
+
 aiohttp's parity gap: some of its tests leak sockets, which are
 garbage-collected inside whichever test runs next, and that test fails under
 the suite's warnings-as-errors config. Any parallel runner moves that point:
-rstest measured 100% in the table and worksteal runs and 99.96% (two
-tests) in the cold run; xdist at `-n 8` measured 99.98% (one test) in the
+rstest measured 100% in the table, worksteal and cold runs here, and
+99.91-99.98% (one to four tests) in earlier cold runs; xdist at `-n 8` measured 99.98% (one test) in the
 table run and 100% in the worksteal run; see
 [Parity divergences §10](parity-divergences.md#10-leaked-resource-warning-attribution).
 
@@ -289,8 +295,10 @@ with 4 workers there are fewer per-worker imports to save. Raw:
   rstest dispatches every test with a cached duration of 1s or more first,
   longest first and one at a time, so those tests spread across workers
   (67s, close to the single ~55s test). Without the cache the first run is
-  collection-ordered: 150s at `-n 8`. The speedup arrives on run two, so
-  persist `.rstest_cache` in CI.
+  collection-ordered but sent in
+  [small chunks](../concepts/scheduling.md#dispatch-order), which already
+  spreads that file: 70.0s (60.0-70.0) at `-n 8`. Before rstest 0.15 a cold run
+  took 150s.
 - **Against xdist `--dist worksteal`, the aiohttp gap mostly closes.**
   Worksteal lets an idle worker take queued tests from a busy one, so the
   slow file spreads out without any duration history. Measured the same day,
@@ -336,7 +344,7 @@ with 4 workers there are fewer per-worker imports to save. Raw:
   with suite size and is largest for wait-heavy suites.
 - **Parity is the real claim.** 100% means every test's
   setup/call/teardown outcome matched the pytest baseline exactly on the
-  measured run, with each suite's real plugins active. A few tests are
+  measured run; where some differ, the table gives the count. Each suite ran with its real plugins active. A few tests are
   intermittently flaky *under plain pytest itself* (not rstest): those
   cases and their ~99.x% run-to-run rates are catalogued in
   [Parity divergences](parity-divergences.md).

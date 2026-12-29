@@ -14,6 +14,10 @@ GitLab, Azure, CircleCI, Jenkins, Buildkite, pre-commit), see [More CI
 systems](ci-recipes.md). For a shard matrix that needs a cache no native CI
 cache can merge, see [Shared cache across CI jobs](ci-shared-cache.md).
 
+Already have a pytest or pytest-xdist job? Run rstest beside it first, without
+making it required:
+[shadow job](migrate-from-pytest.md#rolling-out-in-stages-and-rolling-back).
+
 --8<-- "docs/_snippets/ci-pin-tip.md"
 
 ## Which layout do I want?
@@ -318,6 +322,12 @@ refuses a monorepo root with an error that names the subprojects.
   just the code. A malformed command line (a flag missing its value, `-n -5`)
   exits **2**, the same as an interrupted run. The full table and each gating
   flag's codes are in [Exit codes](../reference/exit-codes.md).
+- **A known-flaky failure can exit 0.** Auto-quarantine is on by default and
+  reads the run history in the `.rstest_cache` you persist: once a test has
+  flipped between pass and fail 3 times, its failures are reported but don't
+  fail the run. For a gate that fails on every failure, set
+  `auto-quarantine = 0` under `[tool.rstest]`. See
+  [Flaky tests](flaky-tests.md#let-the-history-decide-auto-quarantine).
 - **Nothing affected, no reports.** A single-project `--changed` run that
   selects no tests exits before running and writes no `--junitxml` or
   `--report-json`. Set `if-no-files-found: ignore` on artifact uploads and make

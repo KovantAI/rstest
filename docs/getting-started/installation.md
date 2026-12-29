@@ -116,8 +116,19 @@ already provides the `rstest` command, which makes a tool install optional.
 
 ## From a wheel or git
 
-For an air-gapped install, point pip or uv at a downloaded release wheel (no
-index access needed):
+For an air-gapped install, download rstest together with its
+[dependencies](#requirements) on a connected machine with the same OS,
+architecture and Python version, then install from that folder:
+
+```console
+$ pip download rstest==0.17.0 -d wheels/        # connected machine
+$ pip install --no-index --find-links wheels/ rstest
+$ uv pip install --no-index --find-links wheels/ rstest   # or with uv
+```
+
+The rstest wheel alone is not enough offline: installing it still resolves
+its dependencies from an index. With an index or an internal mirror in reach,
+a downloaded release wheel installs directly:
 
 ```console
 $ pip install rstest-*.whl
@@ -140,7 +151,8 @@ repository's release workflow:
 $ gh attestation verify rstest-*.whl --repo KovantAI/rstest
 ```
 
-Each release also ships a `SHA256SUMS` file.
+GitHub releases from `v0.14.0` on also carry a `SHA256SUMS` file. Several older
+versions are on PyPI without a published GitHub release.
 
 [GitHub artifact attestations]: https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations
 

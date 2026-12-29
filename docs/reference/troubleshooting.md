@@ -302,8 +302,9 @@ writes no file at `-n 2` or more. `addopts = --cov=pkg --cov-report=xml`
 measures in every worker but nothing combines or reports it (no
 `coverage.xml`, exit 0); rstest warns `--cov is set only in addopts`, see
 [Coverage](../guides/coverage.md).
-Move these flags to the command line or
-`[tool.rstest]`. The rstest-owned flags that share a name with a pytest or
+Copy these flags to the command line or
+`[tool.rstest]`, and delete them from `addopts` once no pytest job reads them
+([why](../guides/migrate-from-pytest.md#addopts-and-pytest_addopts)). The rstest-owned flags that share a name with a pytest or
 plugin flag are listed under
 [Owned flags that shadow plugin or pytest flags](cli.md#shadowed-flags).
 

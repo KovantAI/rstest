@@ -32,7 +32,7 @@ among flag values: the argument parser rejects it, so it exits **2** with
 clap's lowercase `error:` line:
 
 ```text
-error: invalid value 'logical' for '--numprocesses <NUMPROCESSES>': expected a non-negative integer or "auto"
+error: invalid value 'abc' for '--numprocesses <NUMPROCESSES>': expected a non-negative integer or "auto"
 ```
 
 The same value in `[tool.rstest] numprocesses` is not an error: it is

@@ -196,8 +196,8 @@ files are not watched.
 It needs the parallel pool with full collection and `--dist load`. Under
 `-n 0`/`-n 1`, another `--dist`, `--collect lazy`, `--shard` or `--shuffle`,
 it runs everything with a note (`--incremental needs the parallel pool with
-full collection and --dist load ...`). `-n auto` sizes a quick suite (a few
-seconds of cached test time) down to one worker, which trips this: pass an
+full collection and --dist load ...`). `-n auto` sizes a very quick suite
+(under 0.25 seconds of cached test time) down to one worker, which trips this: pass an
 explicit `-n N` there.
 
 ## Telling what was skipped
@@ -222,7 +222,7 @@ CI steps that expect a report file must tolerate its absence, as for
 **Locally** both work out of the box: `.rstest_cache` sits at the rootdir and
 survives between runs. A typical loop is `rstest --since-green` while
 committing as you go, with a full `--cov --cov-context=test` run now and then
-to keep the index tight; or `rstest -n auto --incremental --cov=. --cov-context=test`
+to keep the index tight; or `rstest -n 4 --incremental --cov=. --cov-context=test`
 if you'd rather not commit to advance anything.
 
 **In CI** the state must survive the job:

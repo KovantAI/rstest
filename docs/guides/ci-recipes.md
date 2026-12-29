@@ -123,7 +123,7 @@ build, where every shard would save its own partial cache.
                 --report-json "shard.$SHARD.json" --junitxml "junit.$SHARD.xml" || code=$?
               aws s3 cp "shard.$SHARD.json" "$REPORTS/"
               # Default branch only: publish the segment this shard wrote.
-              if [ "$CODEBUILD_WEBHOOK_HEAD_REF" = refs/heads/main ]; then
+              if [ "$CODEBUILD_WEBHOOK_TRIGGER" = branch/main ]; then
                 for f in rcache/segments/seg-*.json; do
                   [ -e "$f" ] || continue
                   grep -qxF "$(basename "$f")" .warm-segs || aws s3 cp "$f" "$LIVE/segments/"
@@ -146,11 +146,15 @@ build, where every shard would save its own partial cache.
 
     The service role needs `s3:ListBucket` + `s3:{Get,Put}Object` on the three
     prefixes (add `s3:DeleteObject` for the job that compacts). Pull-request builds
-    skip the upload; give them a role that can't write `rstest/` at all. Expire
+    (`CODEBUILD_WEBHOOK_TRIGGER` is `pr/<number>`) skip the upload; give them a
+    role that can't write `rstest/` at all. Don't test
+    `CODEBUILD_WEBHOOK_HEAD_REF` for this: on a pull request it is the source
+    branch, which a fork can also name `main`. Expire
     `rstest-snap/` and `rstest-reports/` with a bucket lifecycle rule after a day.
     For a single unsharded build, the S3 remote needs no snapshot:
-    `rstest -n auto --cache-remote s3://ci-cache/rstest --cache-pull --cache-push
-    --cache-compact-threshold 50`. Keep that threshold low (20 to 50): each pull
+    `rstest -n auto --cache-remote s3://ci-cache/rstest --cache-pull`, plus
+    `--cache-push --cache-compact-threshold 50` on `branch/main` builds only.
+    Keep that threshold low (20 to 50): each pull
     reads every loose segment with its own `aws` process, one after another.
 
 ## Google Cloud Build
@@ -190,7 +194,9 @@ stays clean; the JUnit file is the machine-readable surface for any
 downstream test-reporting tool.
 
 For a single build, `--cache-remote gs://$PROJECT_ID-ci-cache/rstest
---cache-pull --cache-push` replaces the rsync bookends: rstest drives the
+--cache-pull` replaces the rsync bookends; add `--cache-push` only in the
+default-branch trigger
+([trust boundary](../concepts/caching.md#trust-boundary)). rstest drives the
 `gcloud storage` (or `gsutil`) CLI in the step, so run that step in an image
 that has it.
 
@@ -831,6 +837,7 @@ pipeline {
     stage('test') {
       steps {
         sh '''
+          python -m venv .venv && . .venv/bin/activate
           pip install -r requirements.txt
           pip install rstest
           rstest -n auto --junitxml junit.xml
@@ -846,6 +853,9 @@ pipeline {
 }
 ```
 
+The virtualenv is needed because Jenkins runs the container as the agent's
+user, who can't write to the image's `site-packages`.
+
 Persist `.rstest_cache` between runs to keep scheduling warm: stash/unstash
 it (with `excludes: '.rstest_cache/replay/**'`), or use a shared
 workspace/volume on the agent. If you run a TAP harness
@@ -858,7 +868,7 @@ plugin](https://plugins.jenkins.io/tap/).
     NFS/volume mount, which can be the [shared-cache
     remote](ci-shared-cache.md#self-hosted-shared-mount-zero-glue) with no
     stash/unstash. For a single job, `--cache-remote /mnt/ci-cache/rstest
-    --cache-pull --cache-push` is the whole setup. For parallel shards, copy the
+    --cache-pull` is the whole setup, plus `--cache-push` on `main` only. For parallel shards, copy the
     mount once per build, run every shard against that copy, and gate on
     `shard-verify`:
 
@@ -887,6 +897,7 @@ plugin](https://plugins.jenkins.io/tap/).
                   sh '''
                     rm -rf rcache && cp -R "/mnt/ci-cache/snap/$BUILD_TAG" rcache
                     ls rcache/segments > .warm-segs
+                    python -m venv .venv && . .venv/bin/activate
                     pip install -r requirements.txt && pip install rstest
                     code=0
                     rstest -n 4 --shard "$SHARD/4" \
@@ -894,6 +905,7 @@ plugin](https://plugins.jenkins.io/tap/).
                       --report-json "shard.$SHARD.json" --junitxml "junit.$SHARD.xml" || code=$?
                     # Default branch only: publish the segment this shard wrote.
                     if [ "$BRANCH_NAME" = main ]; then
+                      mkdir -p /mnt/ci-cache/rstest/segments
                       for f in rcache/segments/seg-*.json; do
                         [ -e "$f" ] || continue
                         grep -qxF "$(basename "$f")" .warm-segs || cp "$f" /mnt/ci-cache/rstest/segments/
@@ -916,7 +928,10 @@ plugin](https://plugins.jenkins.io/tap/).
           agent { docker { image 'python:3.13' } }
           steps {
             script { ['1', '2', '3', '4'].each { unstash "shard-${it}" } }
-            sh 'pip install rstest && rstest shard-verify shard.*.json'
+            sh '''
+              python -m venv .venv && . .venv/bin/activate
+              pip install rstest && rstest shard-verify shard.*.json
+            '''
           }
         }
       }
@@ -953,8 +968,10 @@ Feed `junit.xml` to the [Test Engine
 collector](https://buildkite.com/docs/test-engine) or the JUnit annotate plugin
 for a test report. Buildkite agents usually don't persist `.rstest_cache`
 between builds, so without a cache every run schedules cold. For a single
-step, `--cache-remote s3://ci-cache/rstest --cache-pull --cache-push` (an
-`s3://` prefix works well on AWS-hosted agents) keeps scheduling warm.
+step, `--cache-remote s3://ci-cache/rstest --cache-pull` (an `s3://` prefix
+works well on AWS-hosted agents) keeps scheduling warm; add `--cache-push` on
+default-branch builds only
+([trust boundary](../concepts/caching.md#trust-boundary)).
 
 ??? example "Sharding (`parallelism:`, shared cache)"
 

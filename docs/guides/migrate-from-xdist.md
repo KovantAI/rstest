@@ -18,7 +18,9 @@ The short version, in order:
 3. **Shadow-run both** with the same `-n`, following the
    [staged rollout](migrate-from-pytest.md#rolling-out-in-stages-and-rolling-back);
    the pytest checklist (pytest 9, `rstest try`, `migrate-check`) applies as
-   is ([checklist](migrate-from-pytest.md#a-migration-checklist)).
+   is ([checklist](migrate-from-pytest.md#a-migration-checklist)). If the xdist
+   job uses `--dist loadgroup`, move it to pytest-xdist 3.9.0 or later before
+   it goes to pytest 9.2: 3.8.0 silently stops grouping there.
 4. **Remove pytest-xdist** once no job needs it, after
    `rstest xdist-removal-check --fix --xdist-trial` prints `ready`
    ([Removing pytest-xdist](#removing-pytest-xdist)).
@@ -331,7 +333,8 @@ pytest-xdist and drop it from your dependency lists. See
   most (see [Benchmarks](../reference/benchmarks.md#reading-the-numbers)).
 - **Flaky tests**: retries are built in, and the run history quarantines
   tests that keep flipping between pass and fail, with no list to maintain
-  ([Flaky tests](flaky-tests.md)).
+  ([Flaky tests](flaky-tests.md)). Quarantined failures don't fail the run;
+  set `auto-quarantine = 0` if your gate must fail on every failure.
 - **Monorepos**: one command at the root runs every package under its own
   pytest config, with one worker budget and one merged exit code
   ([Monorepos](monorepo.md)).

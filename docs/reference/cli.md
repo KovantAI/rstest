@@ -109,8 +109,8 @@ Worker count. Default `auto`.
   `testpaths` from the rootdir) can use. With no cached timings, at most one
   worker per selected test file or nodeid, so one selected test runs in
   single-worker mode. With a warm duration cache, at most the cached test
-  count (`--dist load` splits a file across workers) and one worker per ~2 s
-  of cached time. On Linux the core count honors the CPU affinity mask and
+  count (`--dist load` splits a file across workers) and one worker per 0.25 s
+  of cached time (plus 0.2 ms per test). On Linux the core count honors the CPU affinity mask and
   cgroup quota, so a CPU-limited container sees its allocation. Memory caps
   it last: once a run has recorded the workers' peak RSS (in
   `.rstest_cache/memory.json`), `auto` runs no more workers than fit in 80%
@@ -118,6 +118,7 @@ Worker count. Default `auto`.
   says so on stderr: `-n auto capped at 3 workers by memory (peak worker RSS
   2.1 GiB recorded, 8.0 GiB available)`. Not on Windows yet.
 - `-n 4`: four workers.
+- `-n logical` (pytest-xdist's spelling) is accepted and runs as `-n auto`.
 - `-n 0` or `-n 1`: **single-worker mode**, one pytest session with
   byte-exact pytest semantics and no worker identity; `-n auto` runs this
   mode when it resolves to one worker. With `--reruns`, `-n 0/1` runs a
@@ -135,7 +136,7 @@ which `auto` never does (see the
 Load-sensitive suites (tight timing assertions) may need `-n` *below* cores;
 see [Parallel safety](../guides/parallel-safety.md#choosing-the-worker-count).
 Because `auto` can resolve to one worker (one test file, or a warm cache under
-~2 s) and [`--shard`](#-shard-kn) refuses one worker, pass `-n 2` or higher
+0.25 s) and [`--shard`](#-shard-kn) refuses one worker, pass `-n 2` or higher
 with `--shard`.
 
 `-s`, `--capture=…`, `--pdb`, `--trace`, `--debug` and the stepwise flags

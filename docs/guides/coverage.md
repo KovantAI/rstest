@@ -28,16 +28,16 @@ gate compares the `TOTAL` line with pytest-cov's for every report mode, at
     `.coverage.<host>.pid<N>.*` data files are left behind. The run still
     exits 0, so a CI step that uploads `coverage.xml` fails later, or
     uploads a stale file. rstest warns
-    `rstest: --cov is set only in addopts/PYTEST_ADDOPTS` on stderr. Move the
-    flags to the command line:
+    `rstest: --cov is set only in addopts/PYTEST_ADDOPTS` on stderr. Repeat the
+    flags on the command line:
 
     ```console
     $ rstest --cov=pkg --cov-report=xml
     ```
 
-    (At `-n 0` the `addopts` flags do write `coverage.xml`, but the
-    terminal table is not shown.) To keep them in `addopts` anyway, combine after the run
-    yourself: `coverage combine && coverage xml`.
+    Leave them in `addopts` while a pytest job still reads them; the copy on
+    the command line is the one rstest uses. (At `-n 0` the `addopts` flags
+    work as under pytest.)
 
 ## How it works
 

@@ -14,6 +14,14 @@ What rstest promises about matching pytest's behavior, how that promise is measu
    rstest's native timeout too (its SIGALRM timer is armed for marked tests
    even without `--timeout`). To give one of these flags to pytest instead,
    pass it after `--`.
+
+    The **exit code** has one exception, also at `-n 0`:
+    [auto-quarantine](../guides/flaky-tests.md#let-the-history-decide-auto-quarantine) is on
+    by default. A test that flipped between pass and fail 3 or more times in
+    recent history is still reported when it fails, but a run with no other
+    failures exits 0 where pytest exits 1. `--auto-quarantine=0`, or
+    `auto-quarantine = 0` under `[tool.rstest]`, turns it off.
+
 2. **In parallel modes: outcomes preserved for parallel-safe tests.**
    Identical per-test outcomes (setup/call/teardown, skips, xfails) for
    tests without hidden timing/ordering/shared-state assumptions. Tests
@@ -75,8 +83,10 @@ pytest-cov. The recorded runs in
 (django-allauth's recommended count is `-n 4`, because its
 rate-limit-window tests can flake at high worker counts).
 
-pandas, django-allauth and rich measured 100% parity on the recorded runs;
-aiohttp measured 99.91-99.98%, from a socket-leak warning flake that moves
+django-allauth, rich and aiohttp measured 100% parity on the recorded runs.
+pandas differs on 3 of its 193,843 tests, which rely on imports that
+[lazy collection](lazy-collection.md) skips. Other aiohttp runs measured
+99.91-99.98%, from a socket-leak warning flake that moves
 under any parallel runner, xdist included. rich and django-allauth also
 contain tests that flake *under plain pytest itself*, so an individual run
 can land at about 99.x% when the baseline and rstest draw different flakes.

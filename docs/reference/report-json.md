@@ -343,7 +343,7 @@ It is a **separate document** from the run snapshot above; combine with
 
 ```json
 {
-  "schema": 3,
+  "schema": 4,
   "rstest_version": "0.17.0",
   "workers": 8,
   "wall_seconds": 68.4,
@@ -378,10 +378,12 @@ It is a **separate document** from the run snapshot above; combine with
     "long_pole_seconds": 84.1
   },
   "fixtures": [
-    { "name": "pg_database", "scope": "session", "count": 8, "total_seconds": 31.2 },
-    { "name": "feature_flags", "scope": "function", "count": 206, "total_seconds": 4.3,
-      "constant": true, "projected_saving_seconds": 0.52 }
+    { "name": "tests::pg_database", "scope": "session", "count": 8, "total_seconds": 31.2,
+      "teardown_seconds": 1.6 },
+    { "name": "tests::feature_flags", "scope": "function", "count": 206, "total_seconds": 4.3,
+      "teardown_seconds": 0.0, "constant": true, "projected_saving_seconds": 0.52 }
   ],
+  "fixture_grouping": null,
   "slowest_files": [
     { "file": "tests/test_e2e.py", "total_seconds": 84.1, "pct": 20.4 }
   ],
@@ -408,7 +410,7 @@ generated [Doctor report field reference](output-schemas.md#doctor-report),
 which is built from the Rust type and so always matches the code. What that
 reference doesn't spell out:
 
-- **`schema`** is the document version, currently `3`.
+- **`schema`** is the document version, currently `4`.
 - **`wall_seconds` depends on the worker count**: compare it across runs only
   at equal `-n`. **`test_time_seconds`** (summed per-test durations) is
   worker-count-independent and is the stable metric to trend. Every per-test
@@ -465,8 +467,10 @@ reference doesn't spell out:
   truncated); tests with no recorded worker are bucketed as `"serial"`.
   `imbalance_pct` is `100 × (busiest − idlest) / busiest`. `long_pole_seconds`
   is the slowest single test, the hard floor no worker count beats.
-- **`fixtures[]`**: fixture name, pytest scope, setup count and summed setup
-  time, slowest first, at most 50. `constant` (present only when `true`)
+- **`fixtures[]`**: fixture name as `baseid::argname` (`tests::db` is `db` from
+  `tests/conftest.py`), pytest scope, setup count, summed setup time
+  (`total_seconds`) and summed teardown time (`teardown_seconds`), slowest
+  setup first, at most 50. `constant` (present only when `true`)
   marks a function-scoped fixture that returned the same immutable builtin
   value on every call in every worker, a scope-promotion candidate;
   `projected_saving_seconds` (present only when non-zero) is the wall time
@@ -488,7 +492,8 @@ reference doesn't spell out:
 `slowest_files`); `2` added the `parallel_efficiency` object; `3` added the
 per-fixture `constant` / `projected_saving_seconds` scope-promotion fields,
 the `coverage_waste` object, and the `startup_seconds` / `fork_prewarm`
-fields. The `leaks` array is a conditional, no-bump
+fields; `4` changed `fixtures[].name` from the bare fixture name to
+`baseid::argname` and added `fixtures[].teardown_seconds`. The `leaks` array is a conditional, no-bump
 addition (omitted when empty); read a missing key as no leaks. The
 `timeouts`, `drift` and `network` objects are no-bump additions too: a
 current document always carries them (`null` when they don't apply), and an

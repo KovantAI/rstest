@@ -27,7 +27,7 @@ ahead when xdist's controller is the bottleneck, as on pandas' 193,843 tests
   <img src="https://raw.githubusercontent.com/KovantAI/rstest/main/docs/assets/rstest-demo.gif" alt="Terminal recording: the aiohttp suite under pytest (193s), then rstest --doctor (67s, 14 parallel workers) pinpointing the wait-bound file that gates the suite" width="820">
 </p>
 
-<p align="center"><sub>aiohttp's suite: <b>pytest 193s → rstest 67s</b> on a warm cache, then <code>--doctor</code> shows <i>where the time goes</i>. xdist gets close on this suite with <code>--dist worksteal</code>. Recorded at <code>-n auto</code> (14 workers); the suite gains nothing past 8, so the <a href="#benchmarks">tables below</a> use <code>-n 8</code>.</sub></p>
+<p align="center"><sub>aiohttp's suite: <b>pytest 193s → rstest 67s</b> on a warm cache, then <code>--doctor</code> shows <i>where the time goes</i>. xdist gets close on this suite with <code>--dist worksteal</code>. Recorded at <code>-n auto</code> (14 workers); the <a href="#benchmarks">tables below</a> use <code>-n 8</code>.</sub></p>
 
 📚 **[Full documentation → python-rstest.readthedocs.io](https://python-rstest.readthedocs.io/en/stable/)**
 
@@ -68,7 +68,9 @@ not once per run.
 - Tests that depend on order within a file → `--dist loadfile` (keeps each
   file's tests on one worker); across files → `rstest -n 0`.
 - Want pytest's exact behavior → `rstest -n 0` (single-worker mode: one
-  pytest session, per-test outcomes match pytest exactly).
+  pytest session, per-test outcomes match pytest exactly). Failures of
+  [auto-quarantined](https://python-rstest.readthedocs.io/en/stable/guides/flaky-tests/#let-the-history-decide-auto-quarantine)
+  tests don't fail the run at any `-n`; `--auto-quarantine=0` turns that off.
 
 ## Will rstest speed up *your* suite?
 
@@ -89,8 +91,8 @@ The wins come from suite *shape*, not magic. Quick self-check:
 Two more things to know before you benchmark:
 
 - **Warm cache matters.** Duration-aware scheduling needs one run of timing
-  data. First run is cold; the win arrives on run two. In ephemeral CI,
-  persist `.rstest_cache` or expect cold-run timing.
+  data, so run two is the one to measure. In ephemeral CI, persist
+  `.rstest_cache` or expect cold-run timing.
 - **Adopting rstest adopts pytest 9**, whatever pytest you have installed
   ([details](https://python-rstest.readthedocs.io/en/stable/getting-started/installation/#your-suite-runs-on-pytest-9)).
 
@@ -101,21 +103,21 @@ with `rstest -n auto` and reports parity and speed, with no config
 ## Benchmarks
 
 Real open-source suites, end-to-end, with per-test outcome diffing against
-the pytest baseline: 100% parity on all four suites in the measured warm runs
-(allauth and rich have tests that flake under plain pytest too, so some runs
-land at ~99.8-99.9%), and 99.98% on aiohttp's cold run, whose
-socket-leak warning flake hits xdist too (every known flake is catalogued in
-the docs).
+the pytest baseline. In the measured runs aiohttp, django-allauth and rich
+match on every test, and pandas on all but 3 of 193,843, which depend on imports
+that lazy collection skips. Other runs of aiohttp, allauth and rich can land at
+~99.8-99.9%: they have tests that flake under xdist or plain pytest too. Every known case is in
+[Parity divergences](https://python-rstest.readthedocs.io/en/stable/reference/parity-divergences/).
 
 <!-- SOURCE OF TRUTH: docs/reference/benchmarks.md, keep numbers in sync -->
 | Suite | Tests | pytest | xdist `-n 8` | rstest `-n 8` |
 |---|---|---|---|---|
-| aiohttp | 4,469 | 193s | 160s (73s with `--dist worksteal`) | **67s** warm · 150s cold |
+| aiohttp | 4,469 | 193s | 160s (73s with `--dist worksteal`) | **67s** warm · 70s cold |
 | pandas | 193,843 | 194s | 114s | **34s** (xdist's controller pins a core) |
 | django-allauth | 2,050 | 25s | 8.6s | **5.1s** |
 | rich | 981 | 3.7s | 2.7s | **2.4s** |
 
-Apple M4 Max, CPython 3.13, rstest 0.14.0, pytest 9.2.0, pytest-xdist 3.8,
+Apple M4 Max, CPython 3.13, rstest 0.14.0 (0.16.0 for aiohttp cold), pytest 9.2.0, pytest-xdist 3.8,
 median of 5 runs at the same `-n` for both runners. On CPU-bound suites
 (sympy, scikit-learn) xdist is at parity or up to 9% ahead; see the
 benchmarks page.
@@ -193,7 +195,10 @@ Full methodology:
 **Compatibility contract.** At `-n 0` (single-worker mode) per-test outcomes
 match pytest exactly, and any difference is a bug (except for the
 [few flags rstest shares with pytest or a plugin](https://python-rstest.readthedocs.io/en/stable/reference/cli/#shadowed-flags),
-which rstest handles itself at every worker count). In parallel, outcomes are
+which rstest handles itself at every worker count). The exit code has one
+exception: [auto-quarantine](https://python-rstest.readthedocs.io/en/stable/guides/flaky-tests/#let-the-history-decide-auto-quarantine)
+is on by default at every worker count, so a run whose only failures are tests
+that keep flipping exits 0 (`auto-quarantine = 0` turns it off). In parallel, outcomes are
 preserved for parallel-safe tests, with the same caveats as pytest-xdist and
 a few report plugins that go quiet. Details:
 [Compatibility](https://python-rstest.readthedocs.io/en/stable/concepts/compatibility/)
