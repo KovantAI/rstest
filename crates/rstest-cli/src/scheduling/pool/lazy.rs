@@ -336,6 +336,7 @@ impl<'a> LazyLoop<'a> {
                 | Event::FixtureTimes { .. }
                 | Event::FixtureLeaks { .. }
                 | Event::TerminalSummary { .. }
+                | Event::Plugins { .. }
                 | Event::JunitCase { .. }
                 | Event::JunitSuite { .. }
                 | Event::Warnings { .. }

@@ -499,6 +499,7 @@ pub(crate) fn fold_bookkeeping(
         Event::FixtureTimes { fixtures: fx } => run.add_fixture_times(fx),
         Event::FixtureLeaks { leaks } => run.add_fixture_leaks(leaks),
         Event::TerminalSummary { text } => run.add_terminal_summary(text),
+        Event::Plugins { dists } => run.plugins.extend(dists),
         Event::JunitCase { nodeid, cases } => run.junit.record_case(nodeid, cases),
         Event::JunitSuite {
             name,

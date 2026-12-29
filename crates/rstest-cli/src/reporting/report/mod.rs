@@ -195,6 +195,8 @@ pub struct Run {
     /// Plugins' `pytest_terminal_summary` sections from the workers, in
     /// arrival order; a section several workers sent alike is kept once.
     pub terminal_summaries: Vec<String>,
+    /// The entry-point plugins the workers loaded (`<name> <version>`).
+    pub plugins: std::collections::BTreeSet<String>,
     /// `--incremental`: what the workers saw the project read, list and spawn
     /// (see [`proto::Inputs`]), over the whole run.
     pub inputs: SeenInputs,
@@ -665,6 +667,7 @@ impl Run {
                 // Two-decimal rounding preserved from the original emitter.
                 duration_seconds: (run_meta.duration_seconds * 100.0).round() / 100.0,
                 exitstatus: run_meta.exitstatus,
+                plugins: &self.plugins,
                 runner: "rstest",
                 schema: REPORT_SCHEMA,
                 // Sharding identity (only under --shard): lets `shard-verify`

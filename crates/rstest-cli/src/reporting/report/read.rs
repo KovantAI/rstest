@@ -40,6 +40,9 @@ pub struct DocMeta {
     pub duration_seconds: Option<f64>,
     pub workers: Option<u64>,
     pub shard: Option<ShardDoc>,
+    /// The entry-point plugins the workers loaded (`<name> <version>`).
+    #[serde(default)]
+    pub plugins: Vec<String>,
     /// The pytest recorder's versions; absent in rstest's reports.
     pub python: Option<String>,
     pub pytest: Option<String>,

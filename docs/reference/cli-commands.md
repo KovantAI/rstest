@@ -179,7 +179,7 @@ The verdict:
 | Pool vs pytest | `-n 0` vs pytest | Verdict |
 |---|---|---|
 | identical | not run | ✅ Works |
-| identical, but the plugin has code that runs only on an xdist controller | not run | ⚠️ Caveat |
+| identical, but the plugin has code that runs only on an xdist controller, or paints the terminal | not run | ⚠️ Caveat |
 | differs | identical | 🔶 `-n 0` |
 | differs | differs | ❓ Differs serially |
 
@@ -189,6 +189,17 @@ a warning that names your plugin counts. ❓ Differs serially means a pytest
 version difference or an rstest bug, so please file an issue. 🟦 Native and
 ➖ N/A are judgment calls `plugin-check` never makes.
 
+A plugin paints the terminal when its package has a `TerminalReporter`
+subclass (pytest-sugar, pytest-instafail) or a `pytest_report_teststatus`
+hook. rstest draws the progress and results itself at `-n ≥ 2`, so that output
+shows only at `-n 0`. `pytest_terminal_summary` doesn't count: rstest prints
+what it writes at every worker count.
+
+When the plugin adds a command-line flag that
+[rstest also owns](cli.md#shadowed-flags), such as `--timeout`, the note names
+it: rstest takes the flag before pytest sees it, so your users pass the
+plugin's after `--`. That alone doesn't change the verdict.
+
 The plugin is the distribution installed from this directory (so a
 setup.py-only repo, or a checkout under another directory name, is still
 found), else the one named by `[project].name` in `./pyproject.toml`, else
@@ -197,19 +208,19 @@ the directory name. Install the plugin in the interpreter rstest uses
 rstest says so, and workers see the plugin only through your conftest or
 pytester. With `PYTEST_DISABLE_PLUGIN_AUTOLOAD` set, neither pytest nor the
 workers auto-load that entry point, so the plugin is tested only where the
-suite loads it itself (`-p`, `pytest_plugins`); rstest prints a note. Tests that use `pytester` work in both modes: `runpytest()` runs a
+suite loads it itself (`-p`, `pytest_plugins`); rstest prints a note. It
+prints one too when the workers did not load the entry point for another
+reason, such as `-p no:<name>` in `addopts`. Tests that use `pytester` work in both modes: `runpytest()` runs a
 nested session inside the worker (with rstest's vendored pytest),
 `runpytest_subprocess()` runs the interpreter's own pytest, and both inherit
 `PYTEST_XDIST_WORKER`, as under xdist.
 
 Parity uses the same rules as `try`: `-x`/`--maxfail` lifted, rstest reruns
-off. Arguments after `plugin-check` go to every leg. A pytest baseline that
+off. Each leg gets an empty pytest cache directory, so a plugin that
+remembers what passed last time (pytest-pylint) starts equal in all of them.
+Arguments after `plugin-check` go to every leg. A pytest baseline that
 was already red is still compared, with a note. Progress and notes go to
 stderr and the table to stdout.
-
-Known limit: a terminal plugin (pytest-sugar, pytest-instafail) usually
-tests its output through pytester, which works, so it can get ✅ Works even
-though its painting is dropped at `-n ≥ 2`.
 
 Exit `0` for ✅ Works, `1` for any other verdict, `2` with no verdict (a run
 that didn't collect cleanly or ran no tests).

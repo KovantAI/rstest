@@ -8,10 +8,15 @@
 # `install` whenever the test deps live in an extra or a group: uv accepts a
 # missing `.[test]` extra, so the fallback chain stops at its first step.
 #
-# Left out, broken under plain pytest 9.2 / Python 3.14 (not rstest):
-# pytest-freezegun and pytest-harvest (import distutils), pytest-cases
-# (IdMaker signature change in pytest 9), pytest-clarity (its own tests are
-# ward tests), pytest-alembic (tests need pytest-mock-resources databases).
+# `python` pins the venv's interpreter for a plugin that needs an older one.
+#
+# Left out, broken under plain pytest 9.2 (not rstest): pytest-cases (IdMaker
+# signature change in pytest 9), pytest-harvest (its tests use pytest-cases),
+# pytest-lazy-fixture (reads CallSpec.funcargs, removed in pytest 8),
+# pytest-flake8 (sets Item._nodeid, gone in pytest 9). Not
+# runnable here: pytest-clarity (its own tests are ward tests), pytest-alembic
+# (tests need pytest-mock-resources databases), pytest-anyio, pytest-watch and
+# pytest-watcher (no pytest11 entry point), pylint-pytest (a pylint plugin).
 
 [pytest-vcr]
 repo = "https://github.com/ktosiek/pytest-vcr"
@@ -80,3 +85,36 @@ repo = "https://github.com/pydantic/pytest-examples"
 
 [pytest-subprocess]
 repo = "https://github.com/aklajnert/pytest-subprocess"
+
+[pytest-freezegun]
+repo = "https://github.com/ktosiek/pytest-freezegun"
+python = "3.11" # imports distutils, removed in 3.12
+install = ["setuptools", "-e ."]
+
+[pytest-pretty]
+repo = "https://github.com/samuelcolvin/pytest-pretty"
+install = ["-e ."]
+
+[pytest-pylint]
+repo = "https://github.com/carsongee/pytest-pylint"
+install = ["-e ."]
+
+[pytest-qt]
+repo = "https://github.com/pytest-dev/pytest-qt"
+install = ["PyQt6 -e ."]
+env = { QT_QPA_PLATFORM = "offscreen", PYTEST_QT_API = "pyqt6" }
+
+[pytest-ansible]
+repo = "https://github.com/ansible/pytest-ansible"
+install = ["--group dev -e ."]
+
+# The last two need a running Docker daemon.
+[pytest-testinfra]
+repo = "https://github.com/pytest-dev/pytest-testinfra"
+install = ["-e .[test]"]
+
+[pytest-celery]
+repo = "https://github.com/celery/pytest-celery"
+install = ["pytest-cov pytest-subtests -e .[all]"]
+# tests/smoke builds one more worker image and runs for many minutes.
+args = ["tests/unit", "tests/integration"]

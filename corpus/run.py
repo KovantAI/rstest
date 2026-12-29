@@ -288,7 +288,9 @@ class Suite:
             log(f"  {self.name}: venv exists")
         else:
             log(f"  {self.name}: creating venv")
-            r = sh(["uv", "venv", "--python", sys.executable, str(self.venv)])
+            # `python`: a suite that doesn't run on this interpreter pins its own.
+            python = self.cfg.get("python", sys.executable)
+            r = sh(["uv", "venv", "--python", python, str(self.venv)])
             if r.returncode != 0:
                 raise RuntimeError(f"venv failed: {r.stderr[-400:]}")
         if self.mode == "pyargs":

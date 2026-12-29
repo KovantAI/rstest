@@ -289,6 +289,22 @@ def _pytest_pin_conflicts(distinfo: Any, pytest_version: str) -> list[str]:
     return out
 
 
+def loaded_dists(config: Any) -> list[str]:
+    """`<name> <version>` of every distribution with an entry-point plugin
+    loaded in this session, sorted; for report-json's `meta.plugins`. Plugins
+    a conftest or `-p` loads by module name have no distribution to name.
+    Best-effort: a metadata oddity must never break a run."""
+    try:
+        return sorted(
+            {
+                f"{dist.metadata['Name'] or dist.project_name} {dist.version}"
+                for _plugin, dist in config.pluginmanager.list_plugin_distinfo()
+            }
+        )
+    except Exception:
+        return []
+
+
 def _warn_pytest_pins(config: Any) -> None:
     """Print `_pytest_pin_conflicts` to stderr once per run: from the standalone
     session, or from gw0 only in the pool. Best-effort: a metadata oddity must

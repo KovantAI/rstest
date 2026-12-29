@@ -27,6 +27,7 @@ from rstest_worker._internal.plugincompat import (
     _split_profiling_dir,
     _warn_pytest_pins,
     forward_terminal_summaries,
+    loaded_dists,
 )
 from rstest_worker._internal.subtests import failed_subtests, is_subtest_report
 from rstest_worker._internal.xdistnode import XdistNodeMixin
@@ -548,6 +549,9 @@ class StreamPlugin(XdistNodeMixin, FixtureProfileMixin):
         self._call_node_hooks(session.config, "pytest_testnodedown", error=None)
         # Before the terminal reporter's sessionfinish wrapper fires the summary.
         forward_terminal_summaries(session.config, self._send_terminal_summary)
+        # Every worker loads the same plugins: one of them reports.
+        if workerenv.get().worker_id in (None, "gw0") and (dists := loaded_dists(session.config)):
+            self._conn.send("plugins", {"dists": dists})
         if workerenv.get().warm_record:
             from rstest_worker._internal import warm
 

@@ -219,6 +219,14 @@
   }
  },
  {
+  "kind": "plugins",
+  "payload": {
+   "dists": [
+    "s"
+   ]
+  }
+ },
+ {
   "kind": "report",
   "payload": {
    "cause": {

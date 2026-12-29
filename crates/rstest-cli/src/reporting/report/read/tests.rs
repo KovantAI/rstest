@@ -48,6 +48,7 @@ fn reads_back_what_the_writer_wrote() {
     super::super::tests::full(&mut run, "t/a.py::bad", "failed");
     super::super::tests::full(&mut run, "t/a.py::skip", "skipped");
     run.budget_skipped = vec!["t/b.py::later".into()];
+    run.plugins.insert("pytest-foo 1.0".into());
     let meta = RunMeta {
         exitstatus: 1,
         duration_seconds: 1.0,
@@ -68,6 +69,7 @@ fn reads_back_what_the_writer_wrote() {
     assert_eq!(doc.meta.exitstatus, Some(1));
     assert_eq!(doc.meta.workers, Some(3));
     assert_eq!(doc.meta.counts["failed"], 1);
+    assert_eq!(doc.meta.plugins, ["pytest-foo 1.0"]);
     let shard = doc.meta.shard.unwrap();
     assert_eq!((shard.k, shard.n, shard.collection_size), (2, 4, 9));
     assert_eq!(shard.collection_hash, "abc");

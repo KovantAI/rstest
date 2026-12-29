@@ -7,14 +7,16 @@
 use std::path::Path;
 
 use anyhow::Result;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::check::MigrateMeta;
 use super::try_cmd::{
     compute_parity, dead_master_warnings, not_comparable, pytest_leg, red_note, rstest_leg,
     time_run, TimedRun,
 };
+use crate::cli::split_args;
 use crate::reporting::sink::Sink;
+use crate::scheduling::worker;
 use crate::triage::Phase;
 
 /// The compatibility verdict, a subset of the top-100 marks: 🟦 Native and
@@ -23,10 +25,10 @@ use crate::triage::Phase;
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum Verdict {
-    /// Identical to pytest in the pool, and no controller-gated code found.
+    /// Identical to pytest in the pool, and nothing found that the pool drops.
     Works,
-    /// Identical to pytest in the pool, but the dead-master scan flagged code
-    /// that waits for an xdist controller: check that path by hand.
+    /// Identical to pytest in the pool, but the plugin has code that waits for
+    /// an xdist controller, or paints the terminal, which rstest owns.
     Caveat,
     /// Differs in the pool, identical at `-n 0`: run single-worker.
     #[serde(rename = "n0")]
@@ -47,10 +49,10 @@ impl Verdict {
 }
 
 /// The verdict table: pool parity, `-n 0` parity (`None` when not run, i.e.
-/// the pool was identical) and whether a dead-master warning names the plugin.
-fn verdict(pool_identical: bool, serial_identical: Option<bool>, dead_master: bool) -> Verdict {
+/// the pool was identical) and whether it has code the pool drops ([`caveats`]).
+fn verdict(pool_identical: bool, serial_identical: Option<bool>, caveat: bool) -> Verdict {
     match (pool_identical, serial_identical) {
-        (true, _) if dead_master => Verdict::Caveat,
+        (true, _) if caveat => Verdict::Caveat,
         (true, _) => Verdict::Works,
         (false, Some(true)) => Verdict::SerialOnly,
         (false, _) => Verdict::DiffersSerially,
@@ -70,6 +72,15 @@ pub struct PluginInfo {
     /// Its `pytest11` entry points (`name = module`); empty when it has none,
     /// in which case workers load it only through the suite's own conftest.
     pub entry_points: Vec<String>,
+    /// Its command-line flags that rstest owns too: before a `--`, rstest
+    /// takes them and the plugin never sees them.
+    pub shadowed_flags: Vec<String>,
+    /// What it paints on the terminal while tests run, not shown at `-n >= 2`:
+    /// `pytest_report_teststatus`, or its `TerminalReporter` subclasses.
+    pub terminal: Vec<String>,
+    /// Whether the pool's workers loaded it through its entry point (report-json's
+    /// `meta.plugins`). False also when the suite loads it by module name.
+    pub loaded: bool,
 }
 
 /// One leg's result.
@@ -128,67 +139,123 @@ fn names_plugin(line: &str, name: &str) -> bool {
     normalize(line).starts_with(&format!("rstest: warning: {} ", normalize(name)))
 }
 
-/// The installed distribution's name, version and `pytest11` entry points.
-/// The distribution installed from `cwd` wins (PEP 610 `direct_url.json`, so
+/// What `rstest_worker.pluginprobe` reports about the installed plugin; all
+/// empty when it isn't installed or the probe failed.
+#[derive(Deserialize, Default, Debug, PartialEq)]
+#[serde(default)]
+struct Probe {
+    name: Option<String>,
+    version: Option<String>,
+    /// `pytest11` entry points, `name = module`.
+    eps: Vec<String>,
+    /// Command-line flags the plugin adds to pytest's parser.
+    flags: Vec<String>,
+    /// What it paints on the terminal while tests run.
+    terminal: Vec<String>,
+}
+
+/// Probe the distribution installed from `cwd` (PEP 610 `direct_url.json`, so
 /// `pip install -e .` from a setup.py-only repo or a checkout whose directory
 /// isn't the distribution's name is still found); else the one named `name`.
-fn probe(python: &Path, cwd: &Path, name: &str) -> (Option<String>, Option<String>, Vec<String>) {
-    const SCRIPT: &str = r#"
-import json, sys
-from importlib import metadata as m
-from pathlib import Path
-from urllib.parse import urlparse
-from urllib.request import url2pathname
-
-def here(d):
-    try:
-        url = json.loads(d.read_text("direct_url.json") or "{}").get("url", "")
-        path = Path(url2pathname(urlparse(url).path)).resolve()
-        return url.startswith("file:") and path == Path(sys.argv[2]).resolve()
-    except Exception:
-        return False
-
-d = next((d for d in m.distributions() if here(d)), None)
-try:
-    d = d or m.distribution(sys.argv[1])
-except m.PackageNotFoundError:
-    print("{}")
-    sys.exit()
-eps = [f"{e.name} = {e.value}" for e in d.entry_points if e.group == "pytest11"]
-print(json.dumps({"name": d.metadata["Name"], "version": d.version, "eps": eps}))
-"#;
-    let doc: Option<serde_json::Value> = std::process::Command::new(python)
-        .args(["-c", SCRIPT, name])
+fn probe(python: &Path, cwd: &Path, name: &str) -> Probe {
+    let mut cmd = std::process::Command::new(python);
+    cmd.args(["-m", "rstest_worker.pluginprobe", name])
         .arg(cwd)
-        .stderr(std::process::Stdio::null())
-        .output()
+        .env("PYTHONPATH", worker::worker_pythonpath())
+        .stderr(std::process::Stdio::null());
+    worker::scrub_secrets(&mut cmd);
+    cmd.output()
         .ok()
-        .and_then(|o| serde_json::from_slice(&o.stdout).ok());
-    let field = |k: &str| {
-        doc.as_ref()
-            .and_then(|d| d.get(k)?.as_str().map(str::to_string))
-    };
-    let eps = doc
-        .as_ref()
-        .and_then(|d| d.get("eps")?.as_array().cloned())
+        .and_then(|o| serde_json::from_slice(&o.stdout).ok())
         .unwrap_or_default()
+}
+
+/// The plugin's flags that rstest takes from its command line before pytest
+/// sees them. Asked of [`split_args`] itself, with a value after the flag so
+/// `--output DIR` (forwarded unless DIR is an rstest style) doesn't count.
+fn shadowed(flags: &[String]) -> Vec<String> {
+    flags
         .iter()
-        .filter_map(|e| e.as_str().map(str::to_string))
-        .collect();
-    (field("name"), field("version"), eps)
+        .filter(|f| {
+            let (own, _) = split_args([f.to_string(), "value".to_string()]);
+            own.contains(f)
+        })
+        .cloned()
+        .collect()
+}
+
+/// Whether report-json's `meta.plugins` (`<name> <version>`) lists `name`.
+fn loaded(plugins: &[String], name: &str) -> bool {
+    plugins
+        .iter()
+        .filter_map(|p| p.split(' ').next())
+        .any(|p| normalize(p) == normalize(name))
 }
 
 /// The top-100 table header (columns: #, Plugin, ~Downloads, Verdict, V, Note).
 const HEADER: &str = "| # | Plugin | ~Downloads | Verdict | V | Note |\n|---|---|---|---|---|---|";
 
+/// What the pool drops though the suite is identical, as note clauses.
+fn caveats(dead_master: bool, terminal: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    if dead_master {
+        out.push(
+            "it has code that runs only on an xdist controller; check that path by hand".into(),
+        );
+    }
+    if !terminal.is_empty() {
+        out.push(format!(
+            "it paints the terminal ({}), which shows only at -n 0",
+            terminal.join(", ")
+        ));
+    }
+    out
+}
+
+fn autoload_off() -> bool {
+    std::env::var_os("PYTEST_DISABLE_PLUGIN_AUTOLOAD").is_some()
+}
+
+/// The warning for a plugin whose entry point exists but loaded in no worker
+/// (`-p no:<name>` in addopts): the verdict then says little about it. With
+/// autoload off, [`identify`] already said so.
+fn not_loaded_note(plugin: &PluginInfo, autoload_off: bool) -> Option<String> {
+    (!autoload_off && !plugin.entry_points.is_empty() && !plugin.loaded).then(|| {
+        format!(
+            "rstest plugin-check: note: the workers did not load {} through its entry point \
+             (is there a `-p no:` in addopts?): the verdict covers it only where the suite loads it itself.",
+            plugin.name
+        )
+    })
+}
+
+/// The note's sentence on flags rstest takes first; empty when there are none.
+fn shadowed_note(flags: &[String]) -> String {
+    if flags.is_empty() {
+        return String::new();
+    }
+    let list: Vec<String> = flags.iter().map(|f| format!("`{f}`")).collect();
+    format!(
+        " rstest owns {} on its command line; pass the plugin's after `--`.",
+        list.join(", ")
+    )
+}
+
 /// The row's note. `versions` is the baseline's "Python X, pytest Y".
-fn note(v: Verdict, tests: usize, pool_n: &str, pool_differ: usize, versions: &str) -> String {
+fn note(
+    v: Verdict,
+    tests: usize,
+    pool_n: &str,
+    pool_differ: usize,
+    versions: &str,
+    caveats: &[String],
+) -> String {
     let at = format!("-n {pool_n}");
     let body = match v {
         Verdict::Works => format!("Own suite: {tests} tests identical to pytest at {at}"),
         Verdict::Caveat => format!(
-            "Own suite: {tests} tests identical to pytest at {at}, but it has code that runs \
-             only on an xdist controller; check that path by hand"
+            "Own suite: {tests} tests identical to pytest at {at}, but {}",
+            caveats.join("; ")
         ),
         Verdict::SerialOnly => format!(
             "Own suite: {pool_differ} of {tests} tests differ from pytest at {at}, \
@@ -211,6 +278,17 @@ fn row(name: &str, v: Verdict, note: &str) -> String {
         v.mark(),
         esc(note)
     )
+}
+
+/// `args` plus a pytest cache directory of the leg's own. Plugins keep state
+/// there (pytest-pylint skips the files that passed last time), so a shared
+/// one makes the later legs differ from the first.
+fn with_own_cache(args: &[String], tmp: &Path, leg: &str) -> Vec<String> {
+    let dir = tmp.join(format!("plugin-check-cache-{leg}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut out = args.to_vec();
+    out.extend(["-o".into(), format!("cache_dir={}", dir.display())]);
+    out
 }
 
 fn leg(label: &'static str, n: &str, run: &TimedRun, differ: Option<usize>) -> Leg {
@@ -236,14 +314,9 @@ fn no_verdict(sink: &mut Sink, json: Option<&Path>, reason: &str) -> i32 {
     2
 }
 
-/// `rstest plugin-check`: see the module doc. Progress and notes go to stderr,
-/// the table to stdout. Exit 0 ✅ Works, 1 any other verdict, 2 no verdict.
-pub fn run_plugin_check(
-    python: &Path,
-    args: &[String],
-    json: Option<&Path>,
-    sink: &mut Sink,
-) -> Result<i32> {
+/// Find the plugin in the cwd and say on stderr when it can't be auto-loaded.
+/// `loaded` stays false until the pool leg has run.
+fn identify(python: &Path, sink: &mut Sink) -> Result<PluginInfo> {
     let cwd = std::env::current_dir()?;
     let dir = cwd
         .file_name()
@@ -254,28 +327,47 @@ pub fn run_plugin_check(
             .as_deref(),
         &dir,
     );
-    let (dist, version, entry_points) = probe(python, &cwd, &name);
-    let name = normalize(&dist.unwrap_or(name));
-    if entry_points.is_empty() {
+    let found = probe(python, &cwd, &name);
+    let name = normalize(&found.name.unwrap_or(name));
+    if found.eps.is_empty() {
         sink.warn(&format!(
             "rstest plugin-check: note: {name} is not installed with a pytest11 entry point \
              (pip install -e .): workers load it only through the suite's own conftest/pytester."
         ));
     }
-    if std::env::var_os("PYTEST_DISABLE_PLUGIN_AUTOLOAD").is_some() {
+    if autoload_off() {
         sink.warn(
             "rstest plugin-check: note: PYTEST_DISABLE_PLUGIN_AUTOLOAD is set, so the entry \
              point was not auto-loaded in either run.",
         );
     }
+    Ok(PluginInfo {
+        name,
+        version: found.version,
+        entry_points: found.eps,
+        shadowed_flags: shadowed(&found.flags),
+        terminal: found.terminal,
+        loaded: false,
+    })
+}
 
+/// `rstest plugin-check`: see the module doc. Progress and notes go to stderr,
+/// the table to stdout. Exit 0 ✅ Works, 1 any other verdict, 2 no verdict.
+pub fn run_plugin_check(
+    python: &Path,
+    args: &[String],
+    json: Option<&Path>,
+    sink: &mut Sink,
+) -> Result<i32> {
+    let mut plugin = identify(python, sink)?;
     let tmp = crate::scratch::dir();
     let rec = tmp.join("plugin-check.json");
     let rs_err = tmp.join("plugin-check.stderr");
     let exe = std::env::current_exe()?;
     let pool_n = crate::triage::parallel_n();
     let run_rstest = |n: &str| {
-        let mut cmd = rstest_leg(&exe, python, n, args, &rec);
+        let args = with_own_cache(args, &tmp, n);
+        let mut cmd = rstest_leg(&exe, python, n, &args, &rec);
         cmd.stderr(
             std::fs::File::create(&rs_err)
                 .map(std::process::Stdio::from)
@@ -289,7 +381,8 @@ pub fn run_plugin_check(
     };
 
     sink.warn("rstest plugin-check: 1/3 pytest…");
-    let base = time_run(pytest_leg(python, args, &rec), &rec);
+    let base_args = with_own_cache(args, &tmp, "pytest");
+    let base = time_run(pytest_leg(python, &base_args, &rec), &rec);
     let _ = std::fs::remove_file(&rec);
     let Some(base_out) = base.outcomes.as_ref() else {
         return Ok(no_verdict(
@@ -344,22 +437,25 @@ pub fn run_plugin_check(
         .into_iter()
         .map(str::to_string)
         .collect();
-    let v = verdict(
-        pool_p.identical,
-        serial_identical,
-        dead.iter().any(|l| names_plugin(l, &name)),
+    plugin.loaded = loaded(&pool.plugins, &plugin.name);
+    let caveats = caveats(
+        dead.iter().any(|l| names_plugin(l, &plugin.name)),
+        &plugin.terminal,
     );
+    let v = verdict(pool_p.identical, serial_identical, !caveats.is_empty());
     let versions = base.versions.as_deref().unwrap_or("pytest");
-    let r = row(
-        &name,
-        v,
-        &note(v, base_out.len(), &pool_n, differ(&pool_p), versions),
-    );
+    let pool_differ = differ(&pool_p);
+    let note = note(v, base_out.len(), &pool_n, pool_differ, versions, &caveats)
+        + &shadowed_note(&plugin.shadowed_flags);
+    let r = row(&plugin.name, v, &note);
 
     sink.out_line(HEADER);
     sink.out_line(&r);
     for line in &dead {
         sink.warn(&format!("  {line}"));
+    }
+    if let Some(n) = not_loaded_note(&plugin, autoload_off()) {
+        sink.warn(&n);
     }
     if base.code != 0 {
         let failing = base_out.values().filter(|r| r.phase == Phase::Fail).count();
@@ -373,11 +469,7 @@ pub fn run_plugin_check(
                 runner: "rstest".into(),
                 schema: 1,
             },
-            plugin: PluginInfo {
-                name,
-                version,
-                entry_points,
-            },
+            plugin,
             verdict: v,
             legs,
             dead_master: dead,

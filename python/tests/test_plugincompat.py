@@ -12,6 +12,7 @@ from rstest_worker._internal.plugincompat import (
     _randomly_seed,
     _randomly_workerinput_seed,
     _warn_pytest_pins,
+    loaded_dists,
 )
 
 
@@ -433,6 +434,16 @@ def test_warn_pytest_pins_swallows_metadata_errors(monkeypatch, capsys):
 
     _warn_pytest_pins(_PinConfig([(None, _Broken())]))
     assert capsys.readouterr().err == ""
+
+
+def test_loaded_dists_names_each_distribution_once():
+    foo = _Dist("pytest-foo", "1.0", [])
+    dists = [(object(), foo), (object(), foo), (object(), _Dist("anyio", "4.1", []))]
+    assert loaded_dists(_PinConfig(dists)) == ["anyio 4.1", "pytest-foo 1.0"]
+
+
+def test_loaded_dists_swallows_metadata_errors():
+    assert loaded_dists(object()) == []
 
 
 # --- pytest-benchmark under the pool (PYTEST_XDIST_WORKER auto-disable) ---
