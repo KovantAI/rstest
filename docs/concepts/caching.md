@@ -124,7 +124,8 @@ is ignored and rebuilt by the next run, as if it were missing. The exception is
   the same keys as a run from the root.
 - `since_green_baseline.json`: the commit
   [`--since-green`](../reference/cli.md#-since-green) diffs against. A green
-  `--since-green` run on a clean working tree moves it forward. It is stamped
+  `--since-green` run on a clean working tree moves it forward. It also lists the
+  quarantined tests that failed in that run, which are selected again. It is stamped
   with an environment fingerprint (interpreter, dependency manifests and
   installed distributions); an environment change busts it, so the next run
   selects everything. Never pushed or pulled through a shared cache. Not the

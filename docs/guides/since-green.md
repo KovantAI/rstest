@@ -69,7 +69,9 @@ The baseline moves to `HEAD` only when **all** hold:
 - **The run is fully green** (exit 0). A red run leaves the baseline where it
   was, so the change that broke a test stays in the diff, and its tests keep
   being selected, until a run passes. A run where nothing is affected counts
-  as green.
+  as green. So does a run whose only failures are
+  [quarantined](flaky-tests.md#ring-fence-quarantine): the baseline moves, and their test
+  files are selected again on every run until they pass.
 - **The run is not narrowed further.** A green run with `-k`, `-m`, a path,
   `--deselect`, `--budget` or `--shard K/N` leaves tests out, so it keeps the
   old baseline and says so. Sharded jobs therefore never move the baseline

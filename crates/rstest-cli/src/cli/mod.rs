@@ -425,8 +425,8 @@ pub struct Cli {
     /// to pack workers — the default) or "fail-fast" (recently-failed, then
     /// tests near changed code, then flaky tests first, then the throughput
     /// order for the rest, for the earliest possible red signal). Pairs with `--maxfail`/`-x` for true
-    /// early exit. Auto-selects fail-fast under `--watch`. Config
-    /// `[tool.rstest] order`.
+    /// early exit. Auto-selects fail-fast under `--watch` and `--budget`.
+    /// Config `[tool.rstest] order`.
     #[arg(long, value_name = "MODE")]
     pub(crate) order: Option<String>,
 
@@ -570,7 +570,8 @@ pub struct Cli {
     /// forward as cached passes. Needs a warm coverage index (a prior
     /// `--cov-context=test` run); full collection + `--dist load` only. A
     /// config-file or git-tracked non-Python file change disables skipping for
-    /// that run.
+    /// that run, except a documentation file (`*.md`, `docs/`, ...) that no test
+    /// read.
     #[arg(long)]
     pub(crate) incremental: bool,
 

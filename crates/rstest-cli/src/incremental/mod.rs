@@ -52,14 +52,28 @@ struct Baseline {
     /// busts the baseline, since unchanged first-party source can behave
     /// differently under a new interpreter / dependency set.
     fingerprint: String,
+    /// Tests that failed in that run and passed only by quarantine. The diff
+    /// from `sha` no longer reaches them, so `--since-green` reselects them
+    /// until they pass.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    quarantined: Vec<String>,
 }
 
 /// The commit to diff against for `--since-green`, or `None` when the caller
 /// should run everything: no green run recorded yet, a schema bump, or — the
 /// point of `fingerprint` — an environment change since the baseline was set.
 pub fn baseline(scope: &Path, fingerprint: &str) -> Option<String> {
+    load_baseline(scope, fingerprint).map(|b| b.sha)
+}
+
+/// The nodeids quarantined as failures when the baseline was recorded.
+pub fn baseline_quarantined(scope: &Path, fingerprint: &str) -> Vec<String> {
+    load_baseline(scope, fingerprint).map_or_else(Vec::new, |b| b.quarantined)
+}
+
+fn load_baseline(scope: &Path, fingerprint: &str) -> Option<Baseline> {
     let b: Baseline = cache::load_versioned(&cache::file_in(scope, FILE))?;
-    (!b.sha.is_empty() && b.fingerprint == fingerprint).then_some(b.sha)
+    (!b.sha.is_empty() && b.fingerprint == fingerprint).then_some(b)
 }
 
 impl cache::Versioned for Baseline {
@@ -70,13 +84,15 @@ impl cache::Versioned for Baseline {
 }
 
 /// Record `sha` as the new green baseline, stamped with the current
-/// `fingerprint`. Best-effort: a cache-write failure never fails the run
-/// (worst case, the next run re-selects more than needed).
-pub fn record_green(scope: &Path, sha: &str, fingerprint: &str) {
+/// `fingerprint` and the run's `quarantined` failures. Best-effort: a
+/// cache-write failure never fails the run (worst case, the next run
+/// re-selects more than needed).
+pub fn record_green(scope: &Path, sha: &str, fingerprint: &str, quarantined: &[String]) {
     let doc = Baseline {
         schema: SCHEMA,
         sha: sha.to_string(),
         fingerprint: fingerprint.to_string(),
+        quarantined: quarantined.to_vec(),
     };
     let _ = cache::store_versioned(&cache::file_in(scope, FILE), &doc);
 }
@@ -95,10 +111,11 @@ pub fn record_green_if_clean(
     outputs: &[&Path],
     head: &str,
     fingerprint: &str,
+    quarantined: &[String],
 ) -> bool {
     let clean = !tree_dirty(scope, outputs);
     if clean {
-        record_green(scope, head, fingerprint);
+        record_green(scope, head, fingerprint, quarantined);
     }
     clean
 }

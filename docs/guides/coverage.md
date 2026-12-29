@@ -35,8 +35,10 @@ gate compares the `TOTAL` line with pytest-cov's for every report mode, at
     $ rstest --cov=pkg --cov-report=xml
     ```
 
-    Leave them in `addopts` while a pytest job still reads them; the copy on
-    the command line is the one rstest uses. (At `-n 0` the `addopts` flags
+    Leave them in `addopts` while a pytest job still reads them. Once `--cov` is
+    on the command line, the other `--cov-*` flags count from `addopts` too, as
+    under pytest: reports from both places are written, and for the rest, such
+    as `--cov-fail-under`, the command line wins. (At `-n 0` the `addopts` flags
     work as under pytest.)
 
 ## How it works
@@ -132,7 +134,8 @@ under `--cov`) passes: there is nothing to score.
   nothing. In a final merge job, download all `.coverage.shard-*` files, then
   `coverage combine && coverage report`. `--cov-fail-under` is per-shard:
   enforce the global threshold in that merge step (`coverage report
-  --fail-under=N`), not on individual shards.
+  --fail-under=N`), not on individual shards. With a threshold
+  in `addopts`, pass `--cov-fail-under=0` in the shard jobs.
 - Branch coverage (`--cov-branch`) forwards like any other flag. Per-test
   contexts (`--cov-context=test`) are preserved through the merge and drive the
   `--changed` index: see [Per-test contexts](#per-test-contexts-cov-contexttest).

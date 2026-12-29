@@ -1765,3 +1765,47 @@ def gate_incremental_midrun_save(g, args, binary):
         r.returncode != 0 and "1 failed" in r.stdout,
         r.stderr[-200:] + r.stdout[-200:],
     )
+
+
+def gate_since_green_keeps_quarantined_failures(g, args, binary):
+    print("== since-green keeps quarantined failures ==")
+    # A quarantined failure exits 0 and moves the baseline past the change that
+    # broke the test. The test must stay selected until it passes.
+    sp = g.tmp / "sgquar"
+    g.write("sgquar/test_ok.py", "def test_ok():\n    pass\n")
+    g.write("sgquar/test_q.py", "def test_q():\n    assert 0\n")
+    g.write("sgquar/q.txt", "test_q.py::test_q\n")
+    g.write("sgquar/pyproject.toml", "[tool.pytest.ini_options]\n")
+    git_init_commit(sp, "init")
+    r = g.run("--since-green", "-n", "2", "--quarantine", "q.txt", cwd=sp)
+    check(
+        "since-green + quarantine: the run is green and records the baseline",
+        r.returncode == 0 and _since_green_baseline(sp) == _head_sha(sp),
+        f"rc={r.returncode} {(r.stdout + r.stderr)[-300:]}",
+    )
+    for n in ("2", "0"):
+        r = g.run("--since-green", "-n", n, "--quarantine", "q.txt", cwd=sp)
+        check(
+            f"since-green + quarantine: the red test runs again at -n {n}, alone",
+            # -n 0 prints pytest's own "1 failed" summary.
+            r.returncode == 0
+            and ("1 quarantined" if n == "2" else "1 failed") in r.stdout
+            and "passed" not in r.stdout,
+            f"rc={r.returncode} {(r.stdout + r.stderr)[-300:]}",
+        )
+    r = g.run("--since-green", "-n", "2", cwd=sp)
+    check(
+        "since-green + quarantine: off the list, the red test fails the run",
+        r.returncode == 1 and "1 failed" in r.stdout,
+        f"rc={r.returncode} {(r.stdout + r.stderr)[-300:]}",
+    )
+    g.write("sgquar/test_q.py", "def test_q():\n    pass\n")
+    git(sp, "add", "-A")
+    git_commit(sp, "fix")
+    g.run("--since-green", "-n", "2", cwd=sp)
+    r = g.run("--since-green", "-n", "2", cwd=sp)
+    check(
+        "since-green + quarantine: once it passes, nothing is selected",
+        r.returncode == 0 and "no tests affected" in r.stdout,
+        f"rc={r.returncode} {(r.stdout + r.stderr)[-300:]}",
+    )

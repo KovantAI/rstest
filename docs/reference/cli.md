@@ -445,7 +445,9 @@ the last green run instead, use [`rstest since-green`](cli-commands.md#since-gre
 rstest records the git commit
 of the last fully-passing run in the cache (`since_green_baseline.json`) and uses it as
 the [`--changed`](#-changedrev) base. The baseline advances **only when a run
-is fully green**, so a failing test keeps being selected until it passes.
+is fully green**, so a failing test keeps being selected until it passes. A
+[quarantined](#-quarantine-file) failure doesn't hold the baseline back, but its
+test file is selected again on every run until it passes.
 
 - The baseline advances only from a **clean working tree** (nothing
   uncommitted or untracked, as `--changed` sees it): a green run over local

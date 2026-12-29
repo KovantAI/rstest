@@ -121,6 +121,33 @@ def gate_coverage(g, args, binary):
         r.returncode == 0 and "--cov is set only in addopts" not in r.stderr,
         r.stderr[-300:],
     )
+    # --cov on the command line, the threshold in addopts: gated as in pytest.
+    g.write(
+        "covaddopts/mypkg/__init__.py",
+        "def used(x):\n    return x * 2\n\n\ndef no():\n    return 1\n",
+    )
+    g.write("covaddopts/pytest.ini", "[pytest]\naddopts = --cov-fail-under=99 --cov-report=xml\n")
+    (addir / "coverage.xml").unlink(missing_ok=True)
+    for extra, want in (
+        ((), 1),
+        (("--cov-fail-under=10",), 0),
+        (("-o", "addopts="), 0),
+    ):
+        r = g.run(
+            "test_cov.py",
+            "-n",
+            "2",
+            "--cov=mypkg",
+            *extra,
+            cwd=addir,
+            env_extra={"PYTHONPATH": str(addir)},
+        )
+        check(
+            f"--cov-fail-under in addopts, command line {extra}: exit {want}",
+            r.returncode == want,
+            f"rc={r.returncode} {(r.stdout + r.stderr)[-300:]}",
+        )
+    check("--cov-report in addopts: written", (addir / "coverage.xml").exists())
 
 
 def gate_coverage_conftest_imports(g, args, binary):

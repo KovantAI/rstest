@@ -140,21 +140,25 @@ class XdistNodeMixin:
             return None
         return workerinput
 
+    # Static: pytest deprecates class-or-wider fixtures that are instance
+    # methods, and under `-W error` that failed every test using these.
     @pytest.fixture(scope="session")
-    def worker_id(self, request):
+    @staticmethod
+    def worker_id(request):
         """The worker this test runs on: `gw0`, `gw1`, ...; `"master"` below
         `-n 2` (single-worker mode, no worker identity)."""
-        workerinput = self._pool_workerinput(request.config)
+        workerinput = XdistNodeMixin._pool_workerinput(request.config)
         if workerinput is not None:
             return workerinput["workerid"]
         return "master"
 
     @pytest.fixture(scope="session")
-    def testrun_uid(self, request):
+    @staticmethod
+    def testrun_uid(request):
         """A uid shared by every worker in one run (xdist's `testrun_uid`
         contract). Below `-n 2` there is no run-level uid, so a fresh one is
         generated per session, matching xdist's standalone behavior."""
-        workerinput = self._pool_workerinput(request.config)
+        workerinput = XdistNodeMixin._pool_workerinput(request.config)
         if workerinput is not None:
             return workerinput["testrun_uid"]
         import uuid
@@ -178,7 +182,7 @@ class XdistNodeMixin:
             return
         for name in _IDENTITY_FIXTURES:
             for defs in pp.fixturedefs_by_node(fm).get(name, {}).values():
-                ours = [fd for fd in defs if getattr(fd.func, "__self__", None) is self]
+                ours = [fd for fd in defs if getattr(fd.func, "__module__", None) == __name__]
                 for fd in ours:
                     defs.remove(fd)
                 defs[:0] = ours

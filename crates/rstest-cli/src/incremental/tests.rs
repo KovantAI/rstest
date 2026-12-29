@@ -154,11 +154,11 @@ fn green_baseline_advances_only_on_a_clean_tree() {
     // The run's own untracked report doesn't dirty the tree.
     std::fs::write(repo.join("report.xml"), "<x/>").unwrap();
     let outputs = [Path::new("report.xml")];
-    assert!(record_green_if_clean(&repo, &outputs, "sha1", FP));
+    assert!(record_green_if_clean(&repo, &outputs, "sha1", FP, &[]));
     assert_eq!(baseline(&repo, FP).as_deref(), Some("sha1"));
-    assert!(!record_green_if_clean(&repo, &[], "sha2", FP));
+    assert!(!record_green_if_clean(&repo, &[], "sha2", FP, &[]));
     std::fs::write(repo.join("pytest.ini"), "[pytest]\nx=1\n").unwrap();
-    assert!(!record_green_if_clean(&repo, &outputs, "sha3", FP));
+    assert!(!record_green_if_clean(&repo, &outputs, "sha3", FP, &[]));
     assert_eq!(baseline(&repo, FP).as_deref(), Some("sha1"));
     std::fs::remove_dir_all(&repo).ok();
 }
@@ -172,11 +172,23 @@ fn baseline_absent_before_any_green_run() {
 #[test]
 fn record_then_read_round_trips() {
     let scope = tmp("round");
-    record_green(&scope, "abc123", FP);
+    record_green(&scope, "abc123", FP, &[]);
     assert_eq!(baseline(&scope, FP).as_deref(), Some("abc123"));
     // A later green run overwrites the baseline.
-    record_green(&scope, "def456", FP);
+    record_green(&scope, "def456", FP, &[]);
     assert_eq!(baseline(&scope, FP).as_deref(), Some("def456"));
+}
+
+#[test]
+fn baseline_remembers_quarantined_failures_until_a_run_without_them() {
+    let scope = tmp("quarantined");
+    let failed = vec!["test_q.py::test_q".to_string()];
+    record_green(&scope, "abc123", FP, &failed);
+    assert_eq!(baseline(&scope, FP).as_deref(), Some("abc123"));
+    assert_eq!(baseline_quarantined(&scope, FP), failed);
+    assert!(baseline_quarantined(&scope, "fp-other").is_empty());
+    record_green(&scope, "def456", FP, &[]);
+    assert!(baseline_quarantined(&scope, FP).is_empty());
 }
 
 #[test]
@@ -184,7 +196,7 @@ fn fingerprint_mismatch_busts_the_baseline() {
     // An environment change (dependency upgrade) shifts the fingerprint;
     // the stored sha must NOT be reused — the caller runs everything.
     let scope = tmp("fp");
-    record_green(&scope, "abc123", "fp-A");
+    record_green(&scope, "abc123", "fp-A", &[]);
     assert_eq!(baseline(&scope, "fp-A").as_deref(), Some("abc123"));
     assert_eq!(baseline(&scope, "fp-B"), None, "changed env must bust");
 }
@@ -201,7 +213,7 @@ fn schema_mismatch_reads_as_absent() {
 #[test]
 fn empty_sha_reads_as_absent() {
     let scope = tmp("empty");
-    record_green(&scope, "", FP);
+    record_green(&scope, "", FP, &[]);
     assert_eq!(baseline(&scope, FP), None);
 }
 
@@ -332,7 +344,7 @@ fn env_change_busts_a_recorded_baseline() {
     let scope = tmp("compose");
     let (py, sp) = fake_venv("compose-venv");
     let fp1 = env_fingerprint(&scope, &py);
-    record_green(&scope, "commit1", &fp1);
+    record_green(&scope, "commit1", &fp1, &[]);
     assert_eq!(baseline(&scope, &fp1).as_deref(), Some("commit1"));
     install(
         &sp,

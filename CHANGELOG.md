@@ -60,6 +60,23 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **`--since-green` keeps running a test that failed under quarantine.** A run
+  whose only failures are quarantined exits 0 and moves the baseline, so the
+  next run no longer selected the broken test: it said "no tests affected"
+  while a full run without the quarantine failed. The test's file is now
+  selected again on every run until it passes.
+- **`--cov-fail-under` in `addopts` is enforced in a parallel run.** With
+  `--cov` on the command line and the threshold in `addopts` or
+  `PYTEST_ADDOPTS`, pytest exited 1 below it and rstest exited 0. The other
+  `--cov-*` flags there (`--cov-report`, `--cov-config`, ...) are read too, and
+  the command line wins. A job that runs only part of the suite (a shard,
+  `--changed`) can now fail such a threshold, as under pytest: pass
+  `--cov-fail-under=0` there. See [Coverage](docs/guides/coverage.md).
+- **`-o addopts=...` replaces the ini `addopts` everywhere.** rstest still read
+  the ini value for its own decisions, such as the coverage scope.
+- **`worker_id` and `testrun_uid` raise no pytest deprecation.** Every test
+  using them failed in setup under `-W error::pytest.PytestDeprecationWarning`,
+  the check the [pytest 9 guide](docs/guides/upgrade-to-pytest9.md) recommends.
 - **The automatic lazy choice can find out that lazy is slower.** It compares
   the last lazy run with the last full one, but once it picked lazy it never
   ran full collection again, so with the full record aged out, or taken at
