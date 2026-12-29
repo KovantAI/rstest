@@ -16,7 +16,7 @@ pub(crate) fn resolve_changed_base(cli: &Cli, sink: &mut Sink) -> Result<Option<
     cli.changed
         .clone()
         .or_else(|| cli.changed_strict.then(|| "HEAD".to_string()))
-        .map(|rev| select::resolve_base_rev(&rev, sink))
+        .map(|rev| select::resolve_base_rev("--changed", &rev, sink))
         .transpose()
 }
 

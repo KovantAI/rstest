@@ -105,7 +105,8 @@ pub fn git_toplevel(dir: &Path) -> Option<PathBuf> {
 /// Resolve the `--changed` base rev, PR-aware. Bare `--changed` diffs vs HEAD,
 /// which silently skips everything on a CI PR checkout; auto-target the merge-base
 /// with the detected PR base. An unresolvable base is an error, not a HEAD fallback.
-pub fn resolve_base_rev(rev: &str, sink: &mut Sink) -> Result<String> {
+/// `flag` is the one that asked, for the messages.
+pub fn resolve_base_rev(flag: &str, rev: &str, sink: &mut Sink) -> Result<String> {
     if rev != "HEAD" {
         return Ok(rev.to_string());
     }
@@ -121,13 +122,13 @@ pub fn resolve_base_rev(rev: &str, sink: &mut Sink) -> Result<String> {
             ])
             .with_context(|| {
                 format!(
-                    "--changed: {env} is '{sha}' but that commit is not in the local \
+                    "{flag}: {env} is '{sha}' but that commit is not in the local \
                          clone — fetch it first (`git fetch origin {sha}`, or check out with \
                          full history)"
                 )
             })?;
             sink.warn(&format!(
-                "rstest: --changed auto-targets MR base {} ({env})",
+                "rstest: {flag} auto-targets MR base {} ({env})",
                 &sha[..sha.len().min(12)]
             ));
             return Ok(sha);
@@ -138,17 +139,29 @@ pub fn resolve_base_rev(rev: &str, sink: &mut Sink) -> Result<String> {
     let remote = format!("origin/{target}");
     let sha = git_stdout(&["merge-base", &remote, "HEAD"]).with_context(|| {
         format!(
-            "--changed: {env} is '{target}' but `git merge-base {remote} HEAD` \
+            "{flag}: {env} is '{target}' but `git merge-base {remote} HEAD` \
              failed — fetch the base branch first (actions/checkout: `fetch-depth: 0`, \
              or `git fetch origin {target}`)"
         )
     })?;
     let sha = sha.trim().to_string();
     sink.warn(&format!(
-        "rstest: --changed auto-targets PR base {remote} (merge-base {})",
+        "rstest: {flag} auto-targets PR base {remote} (merge-base {})",
         &sha[..sha.len().min(12)]
     ));
     Ok(sha)
+}
+
+/// The commit `rev` names, checked to exist in this clone.
+pub(crate) fn commit_sha(rev: &str) -> Result<String> {
+    git_stdout(&["rev-parse", "--verify", &format!("{rev}^{{commit}}")])
+        .map(|sha| sha.trim().to_string())
+}
+
+/// The content at commit `sha` of the file `rel` (relative to `dir`), or
+/// `None` when that commit does not have it.
+pub(crate) fn file_at(dir: &Path, sha: &str, rel: &str) -> Option<String> {
+    git_stdout_in(dir, &["show", &format!("{sha}:./{rel}")]).ok()
 }
 
 /// `git diff <flags> <base>` argv with the output pinned against user config:

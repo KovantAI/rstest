@@ -5,6 +5,16 @@ between 0.x releases and are listed here.
 
 ## Unreleased
 
+### Features
+
+- **`--stress-new N` catches a flaky test before it merges.** After the run,
+  the tests that are new or edited in the diff run `N` more times, in fresh
+  processes and a different order each time, and any failure exits 1 with the
+  failure count, the traceback and a `rstest replay` command. The rounds record
+  nothing in the run history. The GitHub Action uploads the failing round's
+  schedule, and `rstest replay --ci` re-runs it. See
+  [the guide](docs/guides/flaky-tests.md#keep-new-flakes-out-stress-new).
+
 ### Behavior changes
 
 - **Lazy collection runs a file over the fair share longest test first.** A

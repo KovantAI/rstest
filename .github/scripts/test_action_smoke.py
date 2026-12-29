@@ -51,11 +51,23 @@ def test_uploads_from_dot_dirs_include_hidden_files():
         s
         for s in steps
         if "uses: actions/upload-artifact@" in s
-        and any("/." in ln for ln in s.splitlines() if ln.startswith("        path: "))
+        and "/."
+        in s.partition("\n        path: ")[2].partition("\n        include-hidden-files")[0]
     ]
     assert {s.splitlines()[0] for s in hidden} >= {"Push cache segment", "Upload replay journal"}
     bad = [s.splitlines()[0] for s in hidden if "\n        include-hidden-files: true" not in s]
     assert not bad, f"these steps upload nothing: {bad}"
+
+
+def test_replay_upload_covers_a_failing_stress_round():
+    """`rstest replay --ci` replays stress.json when the artifact has one. A
+    sharded run journals nothing else, so shards upload too, each by its name."""
+    step = ACTION.read_text(encoding="utf-8").partition("- name: Upload replay journal\n")[2]
+    step = step.partition("\n    - name: ")[0]
+    for name in ("latest.json", "stress.json"):
+        assert f"/.rstest_cache/replay/{name}\n" in step
+    assert "inputs.shard == ''" not in step
+    assert "format('-shard-{0}', inputs.shard)" in step
 
 
 def test_cold_start_job_does_not_warm_from_main():

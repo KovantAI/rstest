@@ -8,7 +8,7 @@ use anyhow::Result;
 
 use crate::cache;
 use crate::cli::Cli;
-use crate::replay::{load, Journal, PinnedSchedule, DIR, LATEST};
+use crate::replay::{load, Journal, PinnedSchedule, DIR, LATEST, STRESS};
 
 /// Render recorded args for display, quoting a token that has whitespace (or
 /// is empty) so `-k 'not slow'` reads as the two tokens it is.
@@ -58,6 +58,14 @@ pub fn run_replay(
             let runner = crate::remote::gh::RealRunner;
             let path = fetch_ci_journal(&runner, run, leg, &cache::dir().join(DIR).join("ci"))?;
             sink.warn(&format!("rstest: replay: fetched {}", path.display()));
+            let main = path.with_file_name(LATEST);
+            if path.ends_with(STRESS) && main.is_file() {
+                sink.warn(&format!(
+                    "rstest: replay: this is the run's first failing --stress-new round; for its \
+                     main run use: rstest replay --journal {}",
+                    main.display()
+                ));
+            }
             Some(path)
         }
         None => None,
@@ -119,6 +127,7 @@ pub fn run_replay(
     c.changed = None;
     c.changed_strict = false;
     c.watch = false;
+    c.stress_new = None;
     c.cache_pull = false;
     c.cache_push = false;
     super::execute_inner(&c, &args, Some(&pinned))
@@ -130,7 +139,8 @@ const CI_ARTIFACT_PREFIX: &str = "rstest-replay-";
 
 /// `rstest replay --ci`: find the run's journal artifact (narrowed by `leg`, a
 /// substring of its name, when a matrix uploaded several), download it under
-/// `root/<run-id>/` and return the journal's path.
+/// `root/<run-id>/` and return the journal's path: a failing `--stress-new`
+/// round's when there is one, else the main run's.
 pub(crate) fn fetch_ci_journal(
     runner: &dyn crate::remote::gh::CommandRunner,
     run: &str,
@@ -175,14 +185,14 @@ pub(crate) fn fetch_ci_journal(
     };
     let dest = root.join(&run.id);
     gh::download_artifact(runner, &run, name, &dest)?;
-    let file = dest.join(LATEST);
-    if !file.is_file() {
+    let found = [STRESS, LATEST].map(|f| dest.join(f));
+    let Some(file) = found.into_iter().find(|f| f.is_file()) else {
         anyhow::bail!(
             "artifact {name} has no {LATEST} at its root (downloaded to {}); \
              replay the journal inside it with --journal <file>",
             dest.display()
         );
-    }
+    };
     Ok(file)
 }
 

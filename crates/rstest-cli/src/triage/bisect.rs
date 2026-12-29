@@ -185,7 +185,7 @@ impl Runner<'_> {
 /// are rootdir-relative but a child resolves them from the cwd, so each goes
 /// absolute (the report keys them back rootdir-relative). One per line, so a
 /// param id with spaces stays one argument.
-fn argsfile_body(rootdir: &Path, sel: &[String]) -> String {
+pub(crate) fn argsfile_body(rootdir: &Path, sel: &[String]) -> String {
     sel.iter()
         .map(|id| format!("{}\n", rootdir.join(id).display()))
         .collect()

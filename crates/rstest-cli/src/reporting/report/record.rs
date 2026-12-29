@@ -72,7 +72,14 @@ impl Run {
         } else {
             None
         };
-        let entry = self.tests.entry(r.nodeid).or_default();
+        let seq = self.tests.len();
+        let entry = self
+            .tests
+            .entry(r.nodeid)
+            .or_insert_with(|| super::TestEntry {
+                seq,
+                ..super::TestEntry::default()
+            });
         if let Some(w) = worker {
             entry.worker = Some(format!("gw{w}"));
         }

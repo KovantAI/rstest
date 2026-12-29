@@ -132,7 +132,8 @@ is ignored and rebuilt by the next run, as if it were missing.
   coverage index; a run of part of the suite keeps the other tests' records.
 - `replay/`: the schedule of each parallel run (`<run-uid>.json`, the last 10
   kept, plus `latest.json`; none for `--shard`, `--dist each`, `rstest replay`
-  or with `RSTEST_NO_REPLAY_JOURNAL=1`), read by
+  or with `RSTEST_NO_REPLAY_JOURNAL=1`; `stress.json` is the last run's first
+  failing `--stress-new` round), read by
   [`rstest replay`](../reference/cli-commands.md#replay). Local to the
   machine that ran it: keep it **out** of any CI cache and upload
   `latest.json` as a failure artifact instead (see

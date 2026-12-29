@@ -532,6 +532,14 @@ pub struct Cli {
     #[arg(long)]
     pub(crate) changed_strict: bool,
 
+    /// After the run, rerun the tests that are new or edited in the diff N
+    /// more times (fresh processes, in parallel, a different order each time)
+    /// and fail the run if any of them ever fails: a flaky test is caught
+    /// before it merges. The diff base is --changed's REV if given, else the
+    /// PR base in CI, else HEAD (uncommitted work). Needs git and `-n 2` or more.
+    #[arg(long = "stress-new", value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
+    pub(crate) stress_new: Option<u32>,
+
     /// Diff-coverage gate: fail the run when the percentage of ADDED/CHANGED
     /// lines (vs the --changed base, else HEAD) that are covered by tests falls
     /// below PCT. Requires --cov. Reports the uncovered added lines per file.

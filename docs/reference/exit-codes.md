@@ -83,6 +83,7 @@ Flags and subcommands that gate CI have exit semantics beyond the table above:
 | [`migrate-check`](cli-commands.md#migrate-check) / `--migrate-check-json` | `0` ready, `1` any WILL-bail unstable id **or** parallel-only failure, `2` the parallel pass produced no outcomes or an error |
 | [`xdist-removal-check`](cli-commands.md#xdist-removal-check) / `--xdist-removal-json` | `0` ready to uninstall pytest-xdist, `1` a blocking finding not allowed by `--migrate-allow`, or a `--xdist-trial` session that didn't start or regressed, `2` an error |
 | [`--durations-regress`](cli.md#-durations-regress-ratio) | `1` on a duration regression over the threshold |
+| [`--stress-new`](cli.md#-stress-new-n) | `1` when a new or edited test fails in any round, when `--deadline` passes before the first round finishes, or when the diff base is not in the clone (before the run) |
 | [`--cov-fail-under`](../guides/coverage.md) | `1` when coverage falls below the target |
 | [`--changed-strict`](cli.md#-changed-strict) | `5` when nothing is affected (instead of `0`) |
 | [`--cov-diff-fail-under`](cli.md#-cov-diff-fail-under-pct) | `1` when diff coverage is below the threshold |

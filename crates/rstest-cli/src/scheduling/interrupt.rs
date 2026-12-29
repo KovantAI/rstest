@@ -31,6 +31,13 @@ pub(crate) fn set_deadline(after: Duration, label: &str) {
     let _ = DEADLINE_AT.set((Instant::now() + after, label.to_string()));
 }
 
+/// What is left of `--deadline`; `None` when none is armed.
+pub(crate) fn remaining() -> Option<Duration> {
+    DEADLINE_AT
+        .get()
+        .map(|(at, _)| at.saturating_duration_since(Instant::now()))
+}
+
 /// The first signal caught since the last [`Guard::install`], 0 for none.
 static CAUGHT: AtomicI32 = AtomicI32::new(0);
 

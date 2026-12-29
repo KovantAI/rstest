@@ -51,6 +51,8 @@ mod fingerprint;
 mod record;
 mod skip;
 
+pub(crate) use record::ask_modhash;
+
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 

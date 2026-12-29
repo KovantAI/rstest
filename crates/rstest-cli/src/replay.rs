@@ -40,8 +40,12 @@ pub const DIR: &str = "replay";
 /// run uid.
 pub const LATEST: &str = "latest.json";
 
+/// The first failing `--stress-new` round of the latest run, at a stable path for
+/// the same reason. Absent when no round failed.
+pub const STRESS: &str = "stress.json";
+
 /// How many per-uid journals to keep; older ones are pruned on each write so the
-/// directory stays bounded. `latest.json` is separate and never counts/prunes.
+/// directory stays bounded. `latest.json` and `stress.json` never count or prune.
 const KEEP: usize = 10;
 
 /// A recorded run's schedule: enough to re-pin the exact per-worker assignment
@@ -166,6 +170,7 @@ fn opt_out_off(v: &str) -> bool {
 /// run, so all IO errors are swallowed. An empty assignment (nothing dispatched)
 /// is not journaled.
 pub fn write(journal: &Journal) {
+    clear_stress();
     if journal.assignment.iter().all(|w| w.is_empty()) {
         return;
     }
@@ -181,6 +186,33 @@ pub fn write(journal: &Journal) {
     prune(&dir);
 }
 
+/// Drop an earlier run's `stress.json`, so CI never uploads it as this run's.
+pub(crate) fn clear_stress() {
+    let _ = std::fs::remove_file(cache::dir().join(DIR).join(STRESS));
+}
+
+/// Keep the journal a `--stress-new` round left at `file` beside the main
+/// run's, so `rstest replay <uid>` finds it, and as `stress.json` for CI. `args` replace the recorded ones,
+/// which name the round's temp files. `latest.json` stays the main run's.
+/// Returns whether it was kept.
+pub(crate) fn adopt(file: &Path, args: Vec<String>) -> bool {
+    let Ok(mut journal) = load(None, Some(file)) else {
+        return false;
+    };
+    journal.args = match std::env::current_dir() {
+        Ok(cwd) => portable_args(args, &cwd),
+        Err(_) => args,
+    };
+    let dir = cache::dir().join(DIR);
+    let kept = dir.join(format!("{}.json", sanitize(&journal.run_uid)));
+    let written = serde_json::to_vec_pretty(&journal).is_ok_and(|b| {
+        let _ = cache::write_atomic(&dir.join(STRESS), &b);
+        cache::write_atomic(&kept, &b).is_ok()
+    });
+    prune(&dir);
+    written
+}
+
 /// Each kept per-uid journal's per-worker order, keyed by run uid (the
 /// doctor's absorbed-wait check). Best-effort: unreadable files are skipped.
 pub fn recent_orders() -> HashMap<String, Vec<Vec<String>>> {
@@ -188,15 +220,15 @@ pub fn recent_orders() -> HashMap<String, Vec<Vec<String>>> {
         return HashMap::new();
     };
     rd.flatten()
-        .filter(|e| e.file_name() != LATEST)
+        .filter(|e| e.file_name() != LATEST && e.file_name() != STRESS)
         .filter_map(|e| serde_json::from_slice::<Journal>(&std::fs::read(e.path()).ok()?).ok())
         .map(|j| (j.run_uid, j.assignment))
         .collect()
 }
 
 /// Keep only the newest [`KEEP`] per-uid journals (by modified time), deleting
-/// older ones. `latest.json` is skipped (it is the stable pointer, not a
-/// per-uid file). Best-effort.
+/// older ones. `latest.json` and `stress.json` are skipped (stable pointers, not
+/// per-uid files). Best-effort.
 fn prune(dir: &Path) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
@@ -206,7 +238,7 @@ fn prune(dir: &Path) {
         .filter_map(|e| {
             let path = e.path();
             let name = path.file_name()?.to_string_lossy().into_owned();
-            if name == LATEST || !name.ends_with(".json") {
+            if name == LATEST || name == STRESS || !name.ends_with(".json") {
                 return None;
             }
             let mtime = e.metadata().ok()?.modified().ok()?;

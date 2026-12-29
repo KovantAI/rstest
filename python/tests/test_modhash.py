@@ -198,3 +198,58 @@ def test_defs_in_except_handlers_are_found():
 def test_code_lines_of_untokenizable_source_keep_every_nonblank_line():
     # An unclosed bracket stops tokenize: no comment is stripped.
     assert modhash.code_lines("x = (\n  1  # c\n") == [1, 2]
+
+
+def test_changed_defs_names_edited_and_new_functions():
+    def changed(old, new):
+        return modhash.changed_defs(BASE, BASE.replace(old, new))
+
+    assert modhash.changed_defs(BASE, BASE) == []
+    assert changed("y = x + 1", "y = x + 2") == ["helper"]
+    assert changed("default=LIMIT", "default=5") == ["helper"]
+    assert changed("return n * n", "return n ** 2") == ["Box.area"]
+    assert changed("@staticmethod", "@classmethod") == ["Box.area"]
+    assert changed("def one()", "def two()") == ["two"]
+    # Neither a comment, a blank line nor module-level code edits a function.
+    assert changed("    y = x + 1\n", "    # why\n\n    y = x + 1  # note\n") == []
+    assert changed("LIMIT = 3", "LIMIT = 4") == []
+
+
+def test_changed_defs_sees_decorators():
+    src = "@mark('a')\ndef test_x(v):\n    pass\n"
+    assert modhash.changed_defs(src, src.replace("'a'", "'a', 'b'")) == ["test_x"]
+    # On a class it applies to every method, not to the functions around it.
+    cls = (
+        "@mark('a')\nclass TestC:\n    def test_m(self):\n        pass\n\ndef test_f():\n    pass\n"
+    )
+    assert modhash.changed_defs(cls, cls.replace("'a'", "'b'")) == ["TestC.test_m"]
+
+
+def test_changed_defs_reports_a_new_class_but_not_an_edited_one():
+    # An inherited test has no def in the subclass: the new class stands for it.
+    src = "class Base:\n    def test_m(self):\n        pass\n"
+    assert modhash.changed_defs(src, src + "\nclass TestNew(Base):\n    pass\n") == ["TestNew"]
+    assert modhash.changed_defs(src, src.replace("pass", "return")) == ["Base.test_m"]
+
+
+def test_changed_defs_same_name_twice():
+    src = "if A:\n    def f():\n        return 1\nelse:\n    def f():\n        return 2\n"
+    assert modhash.changed_defs(src, src.replace("return 2", "return 3")) == ["f"]
+
+
+def test_changed_defs_without_a_usable_base_is_everything():
+    everything = ["Box", "Box.area", "helper", "one"]
+    assert modhash.changed_defs(None, BASE) == everything
+    assert modhash.changed_defs("def broken(:\n", BASE) == everything
+
+
+def test_main_answers_changed_defs(tmp_path, monkeypatch):
+    (tmp_path / "a.py").write_text(BASE)
+    (tmp_path / "bad.py").write_text("def broken(:\n")
+    base = {"a.py": BASE.replace("x + 1", "x"), "bad.py": None, "missing.py": None}
+    request = {"root": str(tmp_path), "base": base}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(request)))
+    out = io.StringIO()
+    monkeypatch.setattr("sys.stdout", out)
+    modhash.main()
+    assert json.loads(out.getvalue()) == {"a.py": ["helper"]}
