@@ -399,3 +399,32 @@ fn effective_args_prepend_ini_addopts_and_env() {
         vec!["pkg"]
     );
 }
+
+#[test]
+fn addopts_override_replaces_the_ini_addopts() {
+    let held = crate::test_env::lock();
+    let _env = crate::test_env::remove_var(&held, "PYTEST_ADDOPTS");
+    let d = cfg_proj(
+        "addopts-override",
+        &[("pytest.ini", "[pytest]\naddopts = --cov-fail-under=99\n")],
+    );
+    for args in [
+        &["-o", "addopts=-q"][..],
+        &["-oaddopts=-q"],
+        &["--override-ini=addopts=-q"],
+        &[
+            "-o",
+            "addopts=-v",
+            "-o",
+            "xfail_strict=true",
+            "-o",
+            "addopts=-q",
+        ],
+    ] {
+        let got = effective_pytest_args(&d, &sv(args));
+        assert_eq!(got[0], "-q", "{args:?}");
+        assert!(!got.iter().any(|a| a.contains("fail-under")), "{args:?}");
+    }
+    let got = effective_pytest_args(&d, &sv(&["-o", "xfail_strict=true"]));
+    assert_eq!(got[0], "--cov-fail-under=99");
+}

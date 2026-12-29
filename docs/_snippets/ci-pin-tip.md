@@ -6,5 +6,5 @@
     pull in breaking changes.
 
     Pin the GitHub action and the pre-commit `rev:` the same way, to a tag or
-    a full commit SHA. Use the action at `v0.8.0` or later; see
+    a full commit SHA; see
     [Security: GitHub action inputs](../reference/security.md#github-action-inputs).

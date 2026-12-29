@@ -392,7 +392,12 @@ fn gate_coverage(
     } else {
         None
     };
-    let mut cmd = covtool_command(python, args);
+    // With the ini addopts and PYTEST_ADDOPTS: pytest-cov honors a
+    // --cov-fail-under / --cov-report there, so the merged report must too.
+    let mut cmd = covtool_command(
+        python,
+        &crate::incremental::cov_scope::effective_pytest_args(&cfg.scope, args),
+    );
     // The in-process session (-n 0/1, pytest's own terminal) ran pytest-cov
     // in its normal mode, which already combined, reported and gated
     // --cov-fail-under; covtool then only builds the index and scores the

@@ -206,8 +206,10 @@ How `-n auto` sizes the pool: it starts from your logical core count and
 never starts more workers than the work you selected. On a cold cache that
 means one worker per selected test file (one selected test runs one
 session). Once timings are cached it counts tests instead of files, and also
-caps at about one worker per 2 seconds of cached test time, since worker
-startup isn't worth it for a sub-second run. So a tiny suite runs on one or
+caps at [one worker per 0.25 seconds of cached test time](../reference/cli.md#-n-numprocesses-nauto),
+since worker startup isn't worth it for a run of a few milliseconds. Once a run
+has recorded the workers' peak memory, it also caps at what fits in memory (not
+on Windows). So a tiny suite runs on one or
 two workers while a slow single file still spreads across workers. It only
 ever caps downward; pass an explicit `-n` to override.
 
@@ -243,8 +245,9 @@ Command-line flags override these; full key list in
 rstest records per-test durations in `.rstest_cache/`. From the second run
 on, the scheduler starts your slowest tests first, which is what keeps
 workers busy at the end of the run instead of waiting on one long test.
-On wait-heavy suites this is dramatic: aiohttp's suite more than halves
-between its cold and warm runs (150s to 67s; see [Benchmarks](../reference/benchmarks.md)).
+How much that saves depends on how well the first run happened to spread the
+slow tests: aiohttp's suite takes 70s cold and 67s warm at `-n 8`
+(see [Benchmarks](../reference/benchmarks.md)).
 
 ## What rstest writes to disk
 

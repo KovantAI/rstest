@@ -22,6 +22,7 @@ outcomes, so CI can fail on it:
 [`--doctor-fail-on`](../reference/cli.md#-doctor-fail-on-cond),
 [`--fail-on-leak`](../reference/cli.md#-fail-on-leak),
 [`--durations-regress`](../reference/cli.md#-durations-regress-ratio),
+[`--stress-new`](../reference/cli.md#-stress-new-n),
 [`--cov-diff-fail-under`](../reference/cli.md#-cov-diff-fail-under-pct),
 [`--changed-strict`](../reference/cli.md#-changed-strict). Its output lines
 are the "gate messages". Unrelated to the doctor's
@@ -248,7 +249,7 @@ django-allauth, rich) that rstest runs under both pytest and rstest, with
 their real plugins, diffing per-test outcomes. Rerun in full whenever the
 vendored pytest is updated.
 
-**Corpus**{ #corpus }: the wider public-suite corpus: 33 well-known projects
+**Corpus**{ #corpus }: the wider public-suite corpus: 34 well-known projects
 listed in `corpus/suites.toml` (plus two benchmark-only entries), each run
 under pytest and rstest to measure [parity](#parity) at scale. See
 [Measured at scale](compatibility.md#measured-at-scale).

@@ -18,7 +18,7 @@ describes: a field added outside the struct, or an output assembled from
 `serde_json::json!`, is not checked.
 
 Each versioned output carries a `schema` integer; incompatible changes bump
-it. The flake log is an unversioned cache file.
+it.
 For worked examples, the conditions under which each doctor section is
 present, and version history, see the prose walkthrough:
 [Report JSON: Doctor JSON](report-json.md#doctor-json). For the run

@@ -310,3 +310,38 @@ def gate_dead_master_path_warning(g, args, binary):
     check("dead-master: run unaffected", "2 passed" in r.stdout, r.stdout[-200:])
     r0 = g.run("deadmaster", "-n", "2")
     check("dead-master: silent without the flag", "workerinput" not in r0.stderr, r0.stderr[-300:])
+
+
+def gate_identity_fixtures_raise_no_deprecation(g, args, binary):
+    print("== worker_id / testrun_uid under -W error ==")
+    # With and without pytest-xdist, whose fixtures of the same names lose to
+    # rstest's: at -n 0 --reruns xdist's would say gw0 instead of master.
+    xdist_venv = Path(args.venv + "-xdist").resolve()
+    make_venv(xdist_venv, extra_deps=["pytest-xdist"])
+    for label, gx in (("no xdist", g), ("xdist", Gate(binary, xdist_venv))):
+        gx.write("ident/pytest.ini", "[pytest]\n")
+        gx.write(
+            "ident/test_ident.py",
+            "import os\n"
+            "def test_ids(worker_id, testrun_uid):\n"
+            "    assert testrun_uid\n"
+            "    assert worker_id == os.environ['WANT'] or worker_id[:2] == os.environ['WANT']\n"
+            "def test_other(worker_id): pass\n",
+        )
+        for want, opts in (
+            ("gw", ("-n", "2")),
+            ("master", ("-n", "0")),
+            ("master", ("-n", "0", "--reruns", "1")),
+        ):
+            r = gx.run(
+                *opts,
+                "-W",
+                "error::pytest.PytestDeprecationWarning",
+                cwd=str(gx.tmp / "ident"),
+                env_extra={"WANT": want},
+            )
+            check(
+                f"identity fixtures under -W error ({label}, {' '.join(opts)})",
+                r.returncode == 0 and "2 passed" in r.stdout,
+                f"rc={r.returncode} {(r.stdout + r.stderr)[-400:]}",
+            )

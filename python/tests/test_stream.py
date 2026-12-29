@@ -178,53 +178,54 @@ def test_load_initial_conftests_keeps_user_cov_append(monkeypatch):
 
 
 def _fixture_fn(name):
-    """Underlying function behind a @pytest.fixture-decorated method."""
-    return getattr(StreamPlugin, name).__wrapped__
+    """The function pytest registers for one of the plugin's fixtures."""
+    return getattr(_plugin(), name)._get_wrapped_function()
+
+
+@pytest.mark.parametrize("name", ["worker_id", "testrun_uid"])
+def test_identity_fixtures_are_not_instance_methods(name):
+    # pytest warns on a session fixture bound to an instance, which `-W error`
+    # turns into an error in every test that requests it.
+    assert not hasattr(_fixture_fn(name), "__self__")
 
 
 def test_worker_id_returns_workerid_from_workerinput():
-    p = _plugin()
     request = SimpleNamespace(config=SimpleNamespace(workerinput={"workerid": "gw3"}))
-    assert _fixture_fn("worker_id")(p, request) == "gw3"
+    assert _fixture_fn("worker_id")(request) == "gw3"
 
 
 def test_worker_id_falls_back_to_master_without_workerinput():
-    p = _plugin()
     request = SimpleNamespace(config=SimpleNamespace())  # no workerinput attr
-    assert _fixture_fn("worker_id")(p, request) == "master"
+    assert _fixture_fn("worker_id")(request) == "master"
 
 
 def test_worker_id_is_master_in_one_worker_pool():
     # --reruns below -n 2 runs a one-worker pool that still builds workerinput.
-    p = _plugin()
     request = SimpleNamespace(
         config=SimpleNamespace(workerinput={"workerid": "gw0", "workercount": 1})
     )
-    assert _fixture_fn("worker_id")(p, request) == "master"
+    assert _fixture_fn("worker_id")(request) == "master"
 
 
 def test_testrun_uid_returns_uid_from_workerinput():
-    p = _plugin()
     request = SimpleNamespace(config=SimpleNamespace(workerinput={"testrun_uid": "abc123"}))
-    assert _fixture_fn("testrun_uid")(p, request) == "abc123"
+    assert _fixture_fn("testrun_uid")(request) == "abc123"
 
 
 def test_testrun_uid_is_fresh_in_one_worker_pool():
-    p = _plugin()
     request = SimpleNamespace(
         config=SimpleNamespace(workerinput={"testrun_uid": "abc123", "workercount": 1})
     )
-    uid = _fixture_fn("testrun_uid")(p, request)
+    uid = _fixture_fn("testrun_uid")(request)
     assert uid != "abc123" and len(uid) == 32
 
 
 def test_testrun_uid_generates_fresh_hex_without_workerinput():
-    p = _plugin()
     request = SimpleNamespace(config=SimpleNamespace())  # no workerinput attr
-    uid = _fixture_fn("testrun_uid")(p, request)
+    uid = _fixture_fn("testrun_uid")(request)
     assert len(uid) == 32 and int(uid, 16) >= 0  # valid uuid4 hex
     # fresh each call
-    assert uid != _fixture_fn("testrun_uid")(p, request)
+    assert uid != _fixture_fn("testrun_uid")(request)
 
 
 def test_build_workerinput_exposes_run_uid_under_both_spellings(monkeypatch):

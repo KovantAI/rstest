@@ -14,6 +14,10 @@ GitLab, Azure, CircleCI, Jenkins, Buildkite, pre-commit), see [More CI
 systems](ci-recipes.md). For a shard matrix that needs a cache no native CI
 cache can merge, see [Shared cache across CI jobs](ci-shared-cache.md).
 
+Already have a pytest or pytest-xdist job? Run rstest beside it first, without
+making it required:
+[shadow job](migrate-from-pytest.md#rolling-out-in-stages-and-rolling-back).
+
 --8<-- "docs/_snippets/ci-pin-tip.md"
 
 ## Which layout do I want?
@@ -49,10 +53,10 @@ jobs:
           upload-junit: true
 ```
 
-!!! note "Use `@v0.8.0` or later"
-    Action tags before `v0.8.0` interpolate some inputs straight into their
-    shell steps and lack the `warm-from-event` guard on the artifact cache
-    backend. See
+!!! note "Still using `KovantAI/rstest/.github/actions/rstest`?"
+    Switch to `KovantAI/rstest-action`. At that old path, tags before `v0.8.0`
+    interpolate some inputs straight into their shell steps and lack the
+    `warm-from-event` guard on the artifact cache backend. See
     [Security: GitHub action inputs](../reference/security.md#github-action-inputs).
 
 That defaults `--output github` (so failures show as `::error` annotations and
@@ -60,7 +64,7 @@ flaky reruns as `::warning`), persists `.rstest_cache` across runs, and writes
 `junit.xml`. See the [action README][action] for all inputs (`changed`,
 `durations-regress`, `reruns`/`rerun-on`, `fail-under-ratio`, `shard`, …).
 
-Pin the action to a release tag (`v0.8.0` or later) or a full commit SHA,
+Pin the action to a release tag or a full commit SHA,
 and set `version:` to pin the rstest wheel; without it the action installs the
 latest rstest from PyPI. Under `runner: uv` (the default when the project has a
 `uv.lock` or `[tool.uv]`) `version:` is ignored and rstest comes from your
@@ -318,6 +322,12 @@ refuses a monorepo root with an error that names the subprojects.
   just the code. A malformed command line (a flag missing its value, `-n -5`)
   exits **2**, the same as an interrupted run. The full table and each gating
   flag's codes are in [Exit codes](../reference/exit-codes.md).
+- **A known-flaky failure can exit 0.** Auto-quarantine is on by default and
+  reads the run history in the `.rstest_cache` you persist: once a test has
+  flipped between pass and fail 3 times, its failures are reported but don't
+  fail the run. For a gate that fails on every failure, set
+  `auto-quarantine = 0` under `[tool.rstest]`. See
+  [Flaky tests](flaky-tests.md#let-the-history-decide-auto-quarantine).
 - **Nothing affected, no reports.** A single-project `--changed` run that
   selects no tests exits before running and writes no `--junitxml` or
   `--report-json`. Set `if-no-files-found: ignore` on artifact uploads and make

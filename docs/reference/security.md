@@ -48,8 +48,9 @@ Wheels are built as per-platform binaries (manylinux, musllinux, macOS arm64,
 Windows x86_64/arm64): each contains the compiled standalone `rstest`
 executable (not a Python extension module; maturin `bindings = "bin"`), so
 they are **not** pure-Python and are not bit-for-bit reproducible; provenance is
-established by attestation, not by reproducible builds. Each release also
-ships a `SHA256SUMS` file.
+established by attestation, not by reproducible builds. GitHub releases from
+`v0.14.0` on also carry a `SHA256SUMS` file; several older versions are on PyPI
+without a published GitHub release.
 
 [gh-attest]: https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations
 
@@ -69,7 +70,7 @@ licensing is in [License](license.md#vendored-software). Key points:
   pytest 9's behavior regardless of the pytest version installed elsewhere in
   your environment; there is no older-core build.
 - The vendored core's own runtime dependencies must exist in the target
-  virtualenv: `pluggy>=1.5`, `iniconfig`, `packaging`, `pygments`, plus
+  virtualenv: `pluggy>=1.6`, `iniconfig`, `packaging`, `pygments`, plus
   `exceptiongroup` and `tomli` on Python 3.10 and `colorama` on Windows
   (pytest's own conditional dependencies). rstest
   depends on the **real** pluggy by design.
@@ -163,7 +164,7 @@ the provenance check answers "is what shipped really upstream pytest?".
 - **Sources**: every crate must come from crates.io; an unknown registry or
   git source fails.
 
-The Rust toolchain is pinned to `stable` via
+The Rust toolchain is pinned to an exact version in
 [`rust-toolchain.toml`](https://github.com/KovantAI/rstest/blob/main/rust-toolchain.toml)
 so local dev, pre-commit, and CI build with the same compiler.
 
@@ -187,7 +188,7 @@ boundary is worth stating plainly:
   [Architecture](../concepts/architecture.md) for how the worker environment
   is assembled.
 
-### No telemetry; network only when you ask for a remote cache
+### No telemetry; no network access in a normal test run { #no-telemetry-network-only-when-you-ask-for-a-remote-cache }
 
 **rstest collects no telemetry and has no analytics SDK.** By default it
 opens no network connections: orchestrator and workers talk over
@@ -195,8 +196,17 @@ opens no network connections: orchestrator and workers talk over
 Windows) carrying msgpack, never a socket and never a TCP/UDP connection to
 a remote host.
 
-The one exception is the shared cache, and only when you opt in with
-`--cache-remote` (or `RSTEST_CACHE_REMOTE`):
+These are the cases where rstest, or a CLI it starts, does reach the network:
+
+| When | What talks to the network | Credentials |
+|---|---|---|
+| `--cache-remote` / `RSTEST_CACHE_REMOTE` with a remote URL | rstest itself, or the cloud CLI (next table) | `RSTEST_CACHE_REMOTE_TOKEN`, or the cloud CLI's own |
+| `rstest replay --ci` | `gh`, to download the run's journal artifact | `gh`'s own |
+| `rstest report --fleet` with a `gh:` or `gl:` source | `gh` or `glab`, to list and download history artifacts | the CLI's own |
+| `rstest report` with **no local history**, in a GitHub or GitLab project with that CLI on `PATH` | the same, for the current repository, without a flag | the CLI's own |
+| flaky-test and `--doctor` annotations on Buildkite | `buildkite-agent annotate` | the agent's own |
+
+The shared cache is opt-in, and its transport depends on the URL:
 
 | `--cache-remote` value | Network behavior |
 |---|---|
@@ -259,6 +269,23 @@ job holds:
   action also passes the token only to the rstest command, not to the rest
   of its run step.
 
+### What a cache segment holds
+
+`--cache-push` writes a segment, and so does the GitHub action: its
+`upload-history` input (on by default) uploads one as a workflow artifact on
+default-branch pushes, which anyone can download on a public repository. A
+segment holds:
+
+- test ids, outcomes, timings and fixture names;
+- after a green run of the whole suite: the commit, the Python version, the
+  installed packages with their versions, and the **values** of
+  `PYTEST_ADDOPTS`, `PYTHONPATH`, `PYTHONHASHSEED`, `PYTHONWARNINGS`,
+  `PYTHONUTF8`, `TZ`, `LANG` and `LC_ALL`;
+- with `--cov-context=test`: source paths and which tests ran each line.
+
+Don't put secrets in those variables. [Caching](../concepts/caching.md) lists
+every file rstest keeps.
+
 ### Replay journals
 
 A [replay journal](../guides/replay.md)
@@ -280,7 +307,8 @@ field first (`python -m json.tool latest.json`).
   nodeids in the journal. The journal records the pytest arguments given
   on the command line (the action's `args` input, for example), not
   `addopts` or `PYTEST_ADDOPTS`, so keep secrets out of those command-line
-  arguments. Shorten the artifact's `retention-days` if the order itself is
+  arguments. Keep them out of `PYTEST_ADDOPTS` too: shared-cache segments
+  [do record it](#what-a-cache-segment-holds). Shorten the artifact's `retention-days` if the order itself is
   sensitive.
 - **Replaying a fork's failure runs the fork's code.** Checking out the
   failing commit and installing its dependencies runs its conftest,
@@ -290,10 +318,12 @@ field first (`python -m json.tool latest.json`).
 
 ### GitHub action inputs
 
-!!! note "Pin `v0.8.0` or later"
-    Action tags before `v0.8.0` paste some inputs straight into shell code
-    and have no `warm-from-event` input. Pin the action to the `v0.8.0` tag
-    or a full commit SHA of that release or later.
+!!! note "Pin a release tag or a commit SHA"
+    Every release tag of `KovantAI/rstest-action` (`v0.12.0` is the oldest) has
+    the protections below. The action's old path,
+    `KovantAI/rstest/.github/actions/rstest`, also has tags before `v0.8.0`,
+    which paste some inputs straight into shell code and have no
+    `warm-from-event` input: don't use those.
 
 The composite action passes every input to its scripts through `env:`
 variables, never by pasting `${{ }}` expressions into shell code, so an input
@@ -330,7 +360,8 @@ for the `SHA256SUMS` file and building from source.
 
 ## SBOM
 
-Each release ships two CycloneDX Software Bills of Materials, generated by the
+GitHub releases from `v0.14.0` on carry two CycloneDX Software Bills of
+Materials, generated by the
 [release workflow](https://github.com/KovantAI/rstest/blob/main/.github/workflows/release.yml)
 and attached as release assets:
 

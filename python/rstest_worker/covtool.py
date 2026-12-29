@@ -69,14 +69,16 @@ def _context_mode(args: list[str]) -> bool:
 
 
 def _arg_value(args: list[str], name: str) -> str | None:
-    """Value of `--name value` or `--name=value`, or None."""
+    """Value of `--name value` or `--name=value`, or None. The last one wins, as
+    in argparse: `args` starts with `addopts`, which the command line overrides."""
+    value = None
     it = iter(args)
     for a in it:
         if a == name:
-            return next(it, None)
-        if a.startswith(name + "="):
-            return a.split("=", 1)[1]
-    return None
+            value = next(it, None)
+        elif a.startswith(name + "="):
+            value = a.split("=", 1)[1]
+    return value
 
 
 def _fmt_ranges(lines: list[int]) -> str:

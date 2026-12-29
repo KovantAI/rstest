@@ -192,14 +192,35 @@ impl CovScope {
 /// The args pytest actually runs with: the ini `addopts` (from the config file
 /// pytest discovers from `scope`), then `PYTEST_ADDOPTS`, then `args`, in
 /// pytest's own order. A `--cov=pkg` living only in `addopts` narrows coverage
-/// just as surely as one on the command line.
+/// just as surely as one on the command line. `-o addopts=...` replaces the ini
+/// value, as in pytest.
 pub fn effective_pytest_args(scope: &Path, args: &[String]) -> Vec<String> {
-    let mut out = crate::config::discover(scope, &mut std::io::sink()).addopts;
-    if let Ok(env) = std::env::var("PYTEST_ADDOPTS") {
-        out.extend(crate::config::shell_split(&env));
-    }
-    out.extend(args.iter().cloned());
+    let mut given = std::env::var("PYTEST_ADDOPTS")
+        .map(|env| crate::config::shell_split(&env))
+        .unwrap_or_default();
+    given.extend(args.iter().cloned());
+    let mut out = match addopts_override(&given) {
+        Some(value) => crate::config::shell_split(value),
+        None => crate::config::discover(scope, &mut std::io::sink()).addopts,
+    };
+    out.extend(given);
     out
+}
+
+/// The value of the last `-o addopts=...` / `--override-ini=addopts=...`.
+fn addopts_override(args: &[String]) -> Option<&str> {
+    let mut found = None;
+    let mut it = args.iter().map(String::as_str);
+    while let Some(a) = it.next() {
+        let ini = if matches!(a, "-o" | "--override-ini") {
+            it.next()
+        } else {
+            a.strip_prefix("--override-ini=")
+                .or_else(|| a.strip_prefix("-o"))
+        };
+        found = ini.and_then(|i| i.strip_prefix("addopts=")).or(found);
+    }
+    found
 }
 
 /// `path` with every `\\` turned into `/`, the one separator the matchers use.

@@ -237,7 +237,7 @@ pub(super) fn record_run(
         save_run_records(ctx, outcome, exitstatus, history, sink);
     }
     write_final_report_json(ctx, outcome)?;
-    record_since_green(ctx, exitstatus, sink)?;
+    record_since_green(ctx, &outcome.run, exitstatus, sink)?;
     // --incremental: persist this run's green set (tests that ran green + the
     // carried-forward cached passes) so the next run skips what stays unchanged.
     // Recorded regardless of exit status: failures simply aren't in the green
@@ -483,8 +483,14 @@ fn write_final_report_json(ctx: GateCtx, outcome: &pool::PoolOutcome) -> Result<
 /// we ran at, so the next --since-green run only re-selects changes made after
 /// it. Recorded only on green (exitstatus 0) — a failing test keeps being
 /// selected until it passes - and only on a clean tree, since a green dirty
-/// tree says nothing about HEAD itself.
-fn record_since_green(ctx: GateCtx, exitstatus: i32, sink: &mut Sink) -> Result<()> {
+/// tree says nothing about HEAD itself. Quarantined failures are recorded with
+/// it, to be selected again until they pass.
+fn record_since_green(
+    ctx: GateCtx,
+    run: &report::Run,
+    exitstatus: i32,
+    sink: &mut Sink,
+) -> Result<()> {
     let GateCtx { cfg, post, .. } = ctx;
     let PostRun {
         since_green,
@@ -500,6 +506,12 @@ fn record_since_green(ctx: GateCtx, exitstatus: i32, sink: &mut Sink) -> Result<
         );
     } else if since_green && exitstatus == 0 {
         if let Some(h) = head {
+            let quarantined: Vec<String> = run
+                .tests()
+                .iter()
+                .filter(|(_, e)| e.quarantined)
+                .map(|(id, _)| id.clone())
+                .collect();
             if !incremental::record_green_if_clean(
                 &std::env::current_dir()?,
                 &cfg.run_outputs
@@ -508,6 +520,7 @@ fn record_since_green(ctx: GateCtx, exitstatus: i32, sink: &mut Sink) -> Result<
                     .collect::<Vec<_>>(),
                 h,
                 env_fp,
+                &quarantined,
             ) {
                 sink.warn(incremental::DIRTY_TREE_NOTICE);
             }

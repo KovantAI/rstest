@@ -58,9 +58,11 @@ Python 3.10 and `colorama` on Windows). It does **not** require pytest to be
 installed (it is not a dependency, so installing rstest never installs or
 upgrades pytest), and it does not conflict with an installed pytest either: the
 vendored pytest core lives inside the `rstest_worker` package and never
-touches your `pytest` installation. The one exception is
-[`rstest try`](../reference/cli-commands.md#try): it runs a plain-pytest
-baseline, so that command needs `python -m pytest` to work in the project
+touches your `pytest` installation. The exceptions are
+[`rstest try`](../reference/cli-commands.md#try),
+[`rstest evaluate`](../reference/cli-commands.md#evaluate) and
+[`rstest plugin-check`](../reference/cli-commands.md#plugin-check): they run a
+plain-pytest baseline, so they need `python -m pytest` to work in the project
 environment.
 
 The wheel ships a single `rstest` binary (the Rust orchestrator), the
@@ -116,8 +118,19 @@ already provides the `rstest` command, which makes a tool install optional.
 
 ## From a wheel or git
 
-For an air-gapped install, point pip or uv at a downloaded release wheel (no
-index access needed):
+For an air-gapped install, download rstest together with its
+[dependencies](#requirements) on a connected machine with the same OS,
+architecture and Python version, then install from that folder:
+
+```console
+$ pip download rstest==0.17.0 -d wheels/        # connected machine
+$ pip install --no-index --find-links wheels/ rstest
+$ uv pip install --no-index --find-links wheels/ rstest   # or with uv
+```
+
+The rstest wheel alone is not enough offline: installing it still resolves
+its dependencies from an index. With an index or an internal mirror in reach,
+a downloaded release wheel installs directly:
 
 ```console
 $ pip install rstest-*.whl
@@ -140,7 +153,8 @@ repository's release workflow:
 $ gh attestation verify rstest-*.whl --repo KovantAI/rstest
 ```
 
-Each release also ships a `SHA256SUMS` file.
+GitHub releases from `v0.14.0` on also carry a `SHA256SUMS` file. Several older
+versions are on PyPI without a published GitHub release.
 
 [GitHub artifact attestations]: https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations
 
@@ -167,7 +181,8 @@ this order:
 2. `$VIRTUAL_ENV` (an activated virtualenv)
 3. a `.venv` found walking up from the working directory
 4. versioned `python` / `pythonX.Y` names on `PATH`
-5. uv-managed interpreters, as a fallback for version requests the above
+5. on Windows, installs behind the `py` launcher
+6. uv-managed interpreters, as a fallback for version requests the above
    can't satisfy
 
 A `.python-version` file sets the *version* that filters those candidates; it

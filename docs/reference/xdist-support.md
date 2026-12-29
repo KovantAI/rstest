@@ -12,6 +12,9 @@ You are moving a suite off pytest-xdist and need one lookup: for each xdist flag
   `-n 1` takes the same path unless `--reruns` turns it into a one-worker
   rerun pool. In that mode rstest itself handles only the [few flags it
   shares with pytest or a plugin](cli.md#shadowed-flags).
+  [Auto-quarantine](../guides/flaky-tests.md#let-the-history-decide-auto-quarantine) also
+  stays on, so failures of tests that keep flipping don't fail the run;
+  `auto-quarantine = 0` turns it off.
 - **Replace, not wrap.** rstest replaces xdist rather than wrapping it. The
   worker environment is xdist-shaped on purpose, so plugins keep working,
   and the worker-identity fixtures (`worker_id`, `testrun_uid`) are provided
@@ -26,10 +29,10 @@ For the narrative version see [Migrating from pytest-xdist](../guides/migrate-fr
 | pytest-xdist flag | rstest equivalent | Status / notes |
 |---|---|---|
 | `-n <N>` | `-n <N>` | Same. |
-| `-n auto` | `-n auto` (**differs**) | rstest's `auto` is the logical core count (as reported by the OS, which honors CPU affinity and, on Linux, a cgroup CPU quota), then capped by the selected work (test files on a cold cache, tests once timings are cached) and by the cached suite time; it is the default. xdist's `auto` is the **physical** core count when psutil is installed. On a machine with SMT the two can differ by 2x: while comparing the runners, pin `-n` to the count your xdist job used. `PYTEST_XDIST_AUTO_NUM_WORKERS` is ignored: pass `-n` or set `[tool.rstest] numprocesses`. |
+| `-n auto` | `-n auto` (**differs**) | rstest's `auto` is the logical core count (as reported by the OS, which honors CPU affinity and, on Linux, a cgroup CPU quota), then capped by the selected work (test files on a cold cache, tests once timings are cached) by the cached suite time and by the workers' recorded peak memory; it is the default. xdist's `auto` is the **physical** core count when psutil is installed. On a machine with SMT the two can differ by 2x: while comparing the runners, pin `-n` to the count your xdist job used. `PYTEST_XDIST_AUTO_NUM_WORKERS` is ignored: pass `-n` or set `[tool.rstest] numprocesses`. |
 | `-n logical` | `-n auto` (**differs**) | Accepted and runs as `-n auto`: logical cores like xdist's `logical`, but capped by the selected work and cached suite time (see the `-n auto` row). |
 | `-n 1` | `-n 1` (**differs**) | xdist's `-n 1` runs one `gw0` worker **with** `workerinput`; rstest's `-n 1` (like `-n 0`) is plain single-worker mode with **no worker identity**. |
-| `--dist load` | `--dist load` (default) | Same, plus [duration-aware scheduling](../concepts/glossary.md#duration-aware-scheduling). When auto picks [lazy collection](../concepts/lazy-collection.md) (large suite, warm cache), files are dispatched whole unless `--dist load` is given explicitly. |
+| `--dist load` | `--dist load` (default) | Same, plus [duration-aware scheduling](../concepts/glossary.md#duration-aware-scheduling). When auto picks [lazy collection](../concepts/lazy-collection.md) (large suite, warm cache), files are dispatched whole, except one well over an even per-worker share; an explicit `--dist load` lets any file split. |
 | `--dist loadfile` | `--dist loadfile` | Same. File affinity, in-file order. |
 | `--dist loadscope` / `loadgroup` | same names | Supported, incl. `@pytest.mark.xdist_group`; rejected under `--collect lazy` (needs full collection), and auto never picks lazy for them. See [`--dist`](cli.md). |
 | `--dist each` | `--dist each` (**partial**) | Full suite per worker, but every worker uses the **same** interpreter. Heterogeneous `--tx` gateways have no equivalent. `--reruns` rejected in this mode, and so is `--collect lazy`. |

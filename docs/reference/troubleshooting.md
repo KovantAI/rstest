@@ -177,7 +177,8 @@ layout). With `-n 0` it is used as given.
 
 Worker interpreter discovery order: `--python` flag, `$VIRTUAL_ENV`, a
 `.venv` walking up from the working directory, versioned `python`/`pythonX.Y`
-on PATH, then uv-managed interpreters (full list:
+on PATH, on Windows installs behind the `py` launcher, then uv-managed
+interpreters (full list:
 [Which Python does rstest use?](../getting-started/installation.md#which-python-does-rstest-use)).
 Activate your environment or pass `--python` explicitly. `--python` takes an
 interpreter path, a venv directory (`--python .venv`), a command on `PATH`
@@ -207,8 +208,7 @@ extension, or any test on Windows, see
 kills the worker and reports the test failed;
 [`--worker-timeout 300`](cli.md#-worker-timeout-secs) sets one fixed limit
 for every test instead. Hangs during collection or session config are outside
-both, so wrap the invocation in an external timeout if your environment can
-hang before tests start.
+both: set [`--deadline`](cli.md#-deadline-duration) to bound the whole run.
 
 ## A worker crashed: what happened to its tests?
 
@@ -302,8 +302,9 @@ writes no file at `-n 2` or more. `addopts = --cov=pkg --cov-report=xml`
 measures in every worker but nothing combines or reports it (no
 `coverage.xml`, exit 0); rstest warns `--cov is set only in addopts`, see
 [Coverage](../guides/coverage.md).
-Move these flags to the command line or
-`[tool.rstest]`. The rstest-owned flags that share a name with a pytest or
+Copy these flags to the command line or
+`[tool.rstest]`, and delete them from `addopts` once no pytest job reads them
+([why](../guides/migrate-from-pytest.md#addopts-and-pytest_addopts)). The rstest-owned flags that share a name with a pytest or
 plugin flag are listed under
 [Owned flags that shadow plugin or pytest flags](cli.md#shadowed-flags).
 

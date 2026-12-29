@@ -152,7 +152,7 @@ From the CI configuration, not from code:
   but not smoke-tested in CI.
 - Not on Windows: the Python 3.10 to 3.14 compatibility matrix, the
   service-backed plugin gates (postgres, playwright, Home Assistant) and the
-  bundled GitHub Action's smoke tests run on Linux only, and the 33-suite
+  bundled GitHub Action's smoke tests run on Linux only, and the 34-suite
   public corpus runs on macOS and Linux only. Gate checks that need Unix
   (fork pool, in-process timeout, SIGINT handling, pty rendering,
   pytest-memray, bash-based CI snippets) are skipped on Windows or replaced

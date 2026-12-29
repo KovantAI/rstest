@@ -110,7 +110,11 @@ pub(super) fn apply_selection(
             cli.changed_strict,
             rev,
         );
-        let selection = selection?;
+        let mut selection = selection?;
+        if since_green {
+            let failed = crate::incremental::baseline_quarantined(&cwd, env_fp);
+            add_quarantined(&mut selection, &failed, &project.rootdir, sink);
+        }
         // One-line nudge when the map is cold BUT a source (non-test) .py file
         // changed — exactly the case where a warm map would have selected fewer
         // tests than the import graph is about to. Silent when coverage wouldn't
@@ -162,6 +166,7 @@ pub(super) fn apply_selection(
                             &cli.run_outputs(),
                             h,
                             env_fp,
+                            &[],
                         ) {
                             sink.warn(crate::incremental::DIRTY_TREE_NOTICE);
                         }
@@ -211,6 +216,36 @@ pub(super) fn apply_selection(
         }
     }
     Ok(ControlFlow::Continue(args))
+}
+
+/// Add the files of the tests that `failed` under quarantine in the baseline
+/// run. That run exited 0 and moved the baseline past the change that broke
+/// them, so the diff alone would drop them while they are still red. Whole
+/// files: a test renamed since would be a usage error as a nodeid.
+fn add_quarantined(
+    selection: &mut select::Selection,
+    failed: &[String],
+    rootdir: &std::path::Path,
+    sink: &mut Sink,
+) {
+    let select::Selection::Tests(tests) = selection else {
+        return; // a full run has them
+    };
+    let files: std::collections::BTreeSet<&str> = failed
+        .iter()
+        .map(|id| crate::text::nodeid_file(id))
+        .filter(|f| rootdir.join(f).is_file())
+        .collect();
+    if files.is_empty() {
+        return;
+    }
+    sink.warn(&format!(
+        "rstest: --since-green: also running {} file(s) with quarantined failures in the last \
+         green run",
+        files.len()
+    ));
+    tests.retain(|t| !files.contains(crate::text::nodeid_file(&t.to_string_lossy())));
+    tests.extend(files.into_iter().map(std::path::PathBuf::from));
 }
 
 #[cfg(test)]

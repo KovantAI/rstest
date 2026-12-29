@@ -282,8 +282,8 @@ pub struct SnapshotMeta<'a> {
     pub duration_seconds: f64,
     /// Test-session exit status, recorded before the post-run gates
     /// (`--fail-on-leak`, `--durations-regress`, `--doctor-fail-on`,
-    /// `--cov-fail-under`, `--cov-diff-fail-under`) can raise the process
-    /// exit to 1.
+    /// `--stress-new`, `--cov-fail-under`, `--cov-diff-fail-under`) can raise
+    /// the process exit to 1.
     pub exitstatus: i32,
     /// The `pytest11` entry-point plugins the workers loaded, as
     /// `<name> <version>`. Absent when none were, or no worker reported them

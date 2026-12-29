@@ -69,8 +69,8 @@ and the GitHub recipes are [below](#github-actions).
     - Needs the parallel pool: `-n ≥ 2`. Prefer an explicit `-n 2` or higher
       over `-n auto` with `--shard`: `auto` is capped by the selected work
       (test files on a cold cache, tests once timings are cached) and by the
-      cached suite time (about one worker per 2s of tests),
-      so on a 1-vCPU runner, a one-file suite, or a warm cache under ~2s it
+      cached suite time (one worker per 0.25s of tests),
+      so on a 1-vCPU runner, a one-file suite, or a warm cache under 0.25s it
       resolves to one worker and the run fails with `--shard needs the
       parallel pool` (exit 1). A cold first run can pass and the next, warm
       run fail.
