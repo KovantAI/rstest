@@ -120,6 +120,41 @@ fn is_over_share(secs: f64, share: f64) -> bool {
     secs - share >= OVER_SHARE_MIN_EXCESS_SECS
 }
 
+/// How many of `n` workers a lazy run can keep busy. A file occupies one
+/// worker, unless it is over the fair share and may be split: then as many as
+/// its time holds of its longest test, since more would only wait for that
+/// one. Capping at the file count alone ran langgraph's libs/checkpoint (6
+/// files, one with 16 tests of 8s) on 6 of its 8 workers, 25s against 18s.
+pub fn usable_workers(
+    n: usize,
+    files: &[PathBuf],
+    cache: &HashMap<String, f64>,
+    cwd: &Path,
+    root: &Path,
+    steal: Steal,
+) -> usize {
+    let cap = files.len().max(1);
+    if n <= cap || steal == Steal::None {
+        return n.min(cap);
+    }
+    let (_, _, over_share) = order_files(files.to_vec(), cache, cwd, root, n);
+    // Over-share file -> (total, longest test) seconds.
+    let mut heavy: HashMap<&str, (f64, f64)> = HashMap::new();
+    for (id, &secs) in cache {
+        let file = crate::text::nodeid_file(id);
+        if over_share.contains(file) {
+            let (total, longest) = heavy.entry(file).or_default();
+            *total += secs;
+            *longest = longest.max(secs);
+        }
+    }
+    let extra: usize = heavy
+        .values()
+        .map(|(total, longest)| (total / longest).ceil() as usize - 1)
+        .sum();
+    n.min(cap + extra)
+}
+
 /// An over-share file's ids for dispatch: its long tests first, longest
 /// first, each followed by one of the others; what is left keeps its order.
 /// In file order a long test late in the file started late and ended the run

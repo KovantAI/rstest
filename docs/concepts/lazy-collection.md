@@ -124,6 +124,10 @@ out one at a time, so the rest stay available to take. Tests cached at 1s or
 more go first, longest first, each followed by a shorter one, so a long test
 late in the file can't start late and end the run alone.
 
+Lazy starts at most one worker per test file, plus the extra ones a split file
+can keep busy: its cached time divided by its longest test. The first run has no
+cached times, so it stays at one per file.
+
 The split file's tests no longer run in file order or all on one worker, and its
 module and class fixtures are set up once more on each worker that takes
 part of it. Three ways to choose differently:
