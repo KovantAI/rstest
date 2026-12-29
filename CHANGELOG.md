@@ -37,6 +37,10 @@ between 0.x releases and are listed here.
   See [`plugin-check`](docs/reference/cli-commands.md#plugin-check).
 - **`--report-json` lists the loaded plugins** in `meta.plugins`, with their
   versions.
+- **Releases include a source distribution.** `pip install rstest` on a
+  platform without a wheel, such as an Intel Mac, now compiles rstest instead
+  of failing with "no matching distribution". It needs Rust 1.91 or newer. See
+  [From source](docs/getting-started/installation.md#from-source).
 
 ### Performance
 
