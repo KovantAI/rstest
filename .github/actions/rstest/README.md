@@ -118,8 +118,10 @@ has no `parallel_efficiency`) are skipped, not failed.
 ### Sharding
 
 Shards balance by the duration cache, so every shard must partition from the
-same cache snapshot. Use the `artifact` (or `remote`)
-[cache backend](#warm-cache-as-a-service), not the default `actions-cache`:
+same cache snapshot. Use the `artifact`
+[cache backend](#warm-cache-as-a-service), not a live `remote` (for an object
+store, use the [snapshot layout](https://python-rstest.readthedocs.io/en/stable/guides/ci-shared-cache/#one-snapshot-per-shard-matrix))
+or the default `actions-cache`:
 with `actions-cache` each shard saves and restores on its own (every shard
 tries to save the same key and only the first wins), so shards can restore
 different entries. Resolve the warm run **once** upstream and pass it to every
@@ -343,7 +345,7 @@ covers GCS / Azure / HTTP.
 | `cache-backend` | `actions-cache` | `actions-cache` / `artifact` / `remote`: see [Warm cache as a service](#warm-cache-as-a-service) |
 | `cache-remote` | `""` | dir / `file://` / `s3://` / `gs://` / `http(s)://` remote; non-empty ⇒ `remote` backend |
 | `cache-remote-token` | `""` | bearer for an `http(s)://` remote → `RSTEST_CACHE_REMOTE_TOKEN` |
-| `cache-push` | `auto` | whether this job writes the cache: `auto` = `remote` pushes only from `push`/`schedule`/`workflow_dispatch` on `warm-from-branch` and `merge_group`; `actions-cache` saves only on `push`/`pull_request`/`schedule`/`workflow_dispatch`/`merge_group` (any other event, e.g. `pull_request_target` or `release`, never saves). `true` always, `false` never |
+| `cache-push` | `auto` | whether this job writes the cache: `auto` = `remote` pushes only from `push`/`schedule`/`workflow_dispatch` on `warm-from-branch` and `merge_group`; `actions-cache` saves only on `push`/`pull_request`/`schedule`/`workflow_dispatch`/`merge_group` (any other event, e.g. `pull_request_target` or `release`, never saves). `true` always, `false` never. The `artifact` backend ignores it |
 | `cache-compact-threshold` | `""` | `--cache-compact-threshold N`: fold loose segments inline on push past N (best-effort) |
 | `warm-from-branch` | `main` | your trusted branch. Artifact backend: its latest successful run seeds the warm cache. `remote` backend with `cache-push: auto`: the only branch whose runs push |
 | `warm-run-id` | `""` | Artifact backend: warm from this run id instead of resolving one per job; pass one id resolved upstream to every shard so they share a snapshot |
@@ -399,7 +401,8 @@ job; for a shard matrix use the `artifact` backend (see [Sharding](#sharding)).
 
 ## Security and matrix behavior
 
-> Tags before `v0.8.0` lack these fixes: they paste inputs into their
+> At the action's old path, `KovantAI/rstest/.github/actions/rstest`, tags
+> before `v0.8.0` lack these fixes: they paste inputs into their
 > scripts and have no `artifact-suffix` or `warm-from-event` input.
 
 - **Inputs never reach the shell as code.** Every input is passed to the
@@ -464,5 +467,3 @@ Artifact names now carry the leg suffix. Two consequences:
   billion-laughs); it uses `defusedxml` if installed, else a hardened stdlib
   parser.
 - rstest is on PyPI, so the default install works with no wheel URL.
-- This is a **subdir composite action**, so it is not on the Marketplace and the
-  `uses:` path is long.

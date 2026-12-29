@@ -1,8 +1,10 @@
 # Flag & config map: pytest / pytest-xdist → rstest
 
-rstest forwards every unrecognized flag straight to the pytest session, so the
-**entire pytest flag surface works unchanged** (`-k`, `-m`, `-x`, `-q`, `-v`,
-`--lf`, plugin flags, …). Only the runner-level concerns below differ.
+rstest forwards every flag it doesn't own straight to the pytest session (`-k`,
+`-m`, `-x`, `-q`, `-v`, `--lf`, most plugin flags). It handles these itself: `-n`,
+`--dist`, `--junitxml`, `--html`, `--timeout`, `--reruns`, `--only-rerun`,
+`--quarantine`, `--debug`, `--output` (for its own style names), `--help` and
+`--version`. To give one of them to pytest or a plugin, put it after `--`.
 
 ## Invocation
 
@@ -18,7 +20,8 @@ If the suite already uses xdist, the mental model carries over directly.
 
 | pytest-xdist | rstest | notes |
 |---|---|---|
-| `-n auto` / `-n 4` | `-n auto` / `-n 4` | same meaning |
+| `-n 4` | `-n 4` | same |
+| `-n auto` | `-n auto` (default) | differs: rstest starts from logical cores (xdist: physical when psutil is installed) and caps by the selected work, cached time and memory; pin `-n` when comparing |
 | `-n 0` | `-n 0` | rstest's `-n 0` is byte-exact serial; identical to `-n 1` |
 | `--dist load` | `--dist load` | default; test-granular, duration-aware (per file when auto picks lazy collection on a large warm suite) |
 | `--dist loadfile` | `--dist loadfile` | file affinity |
@@ -42,8 +45,9 @@ installed.
 - **pytest-cov**: coverage is collected per worker and merged by the
   orchestrator, but only when `--cov` is on the rstest command line. From
   `addopts`, a parallel run measures coverage in every worker, never combines
-  or reports it, and still exits 0. Move `--cov`/`--cov-report` to the command
-  line.
+  or reports it, and still exits 0. Repeat `--cov`/`--cov-report` (and
+  `--cov-fail-under`) on the command line; delete them from `addopts` only once no
+  pytest job reads them.
 - **pytest-order / pytest-ordering**: the ordered tests run as one chain on
   one worker, in the plugin's order, at any `-n`. Order relative to unmarked
   tests (`last` after everything else) holds only at `-n 0`.
@@ -90,7 +94,8 @@ order-dependent suite, `numprocesses = 4` for a load-sensitive one).
 ## Monorepo
 
 If there's no root pytest config but multiple sub-projects each have their own,
-rstest discovers them and runs them as one parallel session from the root. Pin
+rstest discovers them and runs each as its own isolated session, under one worker
+budget and one merged exit code. Pin
 the measured set if needed:
 
 ```toml
@@ -106,8 +111,9 @@ accepted:
 
 ```yaml
 - run: rstest                                   # the test run, -n auto
-- run: rstest migrate-check --migrate-check-json mc.json \
-        --migrate-allow tests/legacy/           # gate: non-zero on new issues
+- run: |                                        # gate: non-zero on new issues
+    rstest migrate-check --migrate-check-json mc.json \
+      --migrate-allow tests/legacy/
 ```
 
 `--migrate-allow <substring>` (repeatable) accepts a known finding by
@@ -129,7 +135,7 @@ history), and writes `junit.xml`:
     upload-junit: true
 ```
 
-Pin a release tag (`v0.8.0` or later) or a commit SHA, and set `version:` to
+Pin a release tag or a commit SHA, and set `version:` to
 pin the rstest wheel. Other inputs: `changed`, `durations-regress`,
 `reruns`/`rerun-on`, `fail-under-ratio`, `shard`/`shard-total`. On other CI
 systems, cache `.rstest_cache` yourself but exclude `.rstest_cache/replay`
@@ -149,6 +155,7 @@ Upload it on failure so a CI-only failure can be replayed locally later
   with:
     name: rstest-replay-${{ github.job }}-${{ strategy.job-index }}
     path: .rstest_cache/replay/latest.json
+    include-hidden-files: true   # .rstest_cache is a dot-directory
     if-no-files-found: ignore
 ```
 

@@ -144,14 +144,14 @@ Full methodology:
 
 | | pytest | pytest-xdist | rstest |
 |---|:---:|:---:|:---:|
-| Runs your suite unchanged | ✅ | parallel-safe tests | parallel-safe tests; any suite at `-n 0` |
+| Runs your suite unchanged | ✅ | parallel-safe tests; any suite at `-n 0` | parallel-safe tests; any pytest 9 suite at `-n 0` |
 | Parallel by default | ❌ | ⚙️ opt-in | ✅ |
 | Duration-aware scheduling | plugin (pytest-split, across CI jobs) | ❌ | ✅ |
 | Crashed workers replaced mid-run | ❌ | ✅ | ✅ |
 | Crash pinned to the exact test | ❌ | inferred from queue | ✅ explicit per-test signal |
 | Flaky tests | plugin (pytest-rerunfailures: retries) | same plugin | ✅ retries, history, automatic quarantine |
 | Monorepo: many pytest configs, one command | ❌ | ❌ | ✅ |
-| Suite diagnostics | ❌ | ❌ | ✅ `--doctor` |
+| Suite diagnostics | `--durations` | `--durations` | ✅ `--doctor` |
 | Watch mode | plugin (pytest-watch) | `--looponfail` (deprecated) | ✅ built-in |
 
 <!-- SOURCE OF TRUTH: docs/index.md "Highlights" (a persona test keeps them identical) -->
@@ -194,7 +194,7 @@ Full methodology:
 
 **Compatibility contract.** At `-n 0` (single-worker mode) per-test outcomes
 match pytest exactly, and any difference is a bug (except for the
-[few flags rstest shares with pytest or a plugin](https://python-rstest.readthedocs.io/en/stable/reference/cli/#shadowed-flags),
+[few flags and markers rstest shares with pytest or a plugin](https://python-rstest.readthedocs.io/en/stable/reference/cli/#shadowed-flags),
 which rstest handles itself at every worker count). The exit code has one
 exception: [auto-quarantine](https://python-rstest.readthedocs.io/en/stable/guides/flaky-tests/#let-the-history-decide-auto-quarantine)
 is on by default at every worker count, so a run whose only failures are tests

@@ -207,7 +207,9 @@ never starts more workers than the work you selected. On a cold cache that
 means one worker per selected test file (one selected test runs one
 session). Once timings are cached it counts tests instead of files, and also
 caps at [one worker per 0.25 seconds of cached test time](../reference/cli.md#-n-numprocesses-nauto),
-since worker startup isn't worth it for a run of a few milliseconds. So a tiny suite runs on one or
+since worker startup isn't worth it for a run of a few milliseconds. Once a run
+has recorded the workers' peak memory, it also caps at what fits in memory (not
+on Windows). So a tiny suite runs on one or
 two workers while a slow single file still spreads across workers. It only
 ever caps downward; pass an explicit `-n` to override.
 

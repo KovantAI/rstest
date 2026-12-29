@@ -55,16 +55,16 @@ The default (`--dist load`) distributes at test granularity, which
 balances better and splits slow files across workers. On a large suite with
 a warm cache, rstest may pick [lazy collection](../concepts/lazy-collection.md)
 automatically (under `--dist load` or `loadfile` only, for a whole-suite run;
-see the [full rules](../concepts/lazy-collection.md#auto-default)); files then
-run whole on one worker, in file order, and auto only makes that pick when no
-single file would hold up the run. Pass
+see the [full rules](../concepts/lazy-collection.md#auto-default)); files then run
+on one worker, in file order, except one well over an even per-worker share,
+which idle workers split (`--dist loadfile` prevents that). Pass
 `--collect full` to keep test-granular dispatch.
 
 ## Choosing the worker count
 
 `-n auto` is the safe default. It never exceeds your logical cores, and caps
 further by the selected work (test files on a cold cache, tests once timings
-are cached) and cached runtime, so it will not oversubscribe. Two
+are cached), cached runtime and the workers' recorded peak memory, so it will not oversubscribe. Two
 reasons to override it with an explicit `-n`, in opposite directions:
 
 - **Wait-bound suites want *more* workers than cores.** When tests mostly
@@ -97,7 +97,9 @@ peak ≈ orchestrator + N × (worker baseline + your suite's working set)
   at `-n 8`: 8 × its single-worker peak.
 
 That total is the upper bound, reached when every worker is at its peak at
-once (normal for a long suite; a short one comes in under it). Size `-n` as
+once (normal for a long suite; a short one comes in under it). `-n auto` caps
+itself this way once a run has recorded the workers' peak memory (not on
+Windows). Size an explicit `-n` as
 available RAM ÷ your serial peak RSS, and leave headroom for processes your
 tests start themselves (scikit-learn's joblib pools add about 500 MiB on its
 own suite). `--doctor` does not measure memory; use `/usr/bin/time -v`,
@@ -490,8 +492,8 @@ get N workers, each with its own pool. Measured on numpy with Accelerate
 - On a realistic suite (scikit-learn `linear_model`, small ops) the thread cap
   made no difference from `-n 2` up (at `-n 1`, uncapped was about 7% slower).
 - On heavy matmul/solve tests, library threads **help** while `-n` is below
-  the core count (one worker: 13.4s capped at one thread, 7.7s uncapped), and
-  the cap moves the wall by 3% at most once `-n` reaches the core count.
+  the core count (one worker: 13.3s capped at one thread, 7.5s uncapped). At the
+  core count (`-n 10` and `-n 14`) the cap makes no difference or costs up to 8%.
 
 So one thread per worker is not a free default. Pin it (the command under
 point 2 above) when you see oversubscription on your stack (OpenBLAS and MKL

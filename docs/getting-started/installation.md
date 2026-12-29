@@ -58,9 +58,11 @@ Python 3.10 and `colorama` on Windows). It does **not** require pytest to be
 installed (it is not a dependency, so installing rstest never installs or
 upgrades pytest), and it does not conflict with an installed pytest either: the
 vendored pytest core lives inside the `rstest_worker` package and never
-touches your `pytest` installation. The one exception is
-[`rstest try`](../reference/cli-commands.md#try): it runs a plain-pytest
-baseline, so that command needs `python -m pytest` to work in the project
+touches your `pytest` installation. The exceptions are
+[`rstest try`](../reference/cli-commands.md#try),
+[`rstest evaluate`](../reference/cli-commands.md#evaluate) and
+[`rstest plugin-check`](../reference/cli-commands.md#plugin-check): they run a
+plain-pytest baseline, so they need `python -m pytest` to work in the project
 environment.
 
 The wheel ships a single `rstest` binary (the Rust orchestrator), the
@@ -179,7 +181,8 @@ this order:
 2. `$VIRTUAL_ENV` (an activated virtualenv)
 3. a `.venv` found walking up from the working directory
 4. versioned `python` / `pythonX.Y` names on `PATH`
-5. uv-managed interpreters, as a fallback for version requests the above
+5. on Windows, installs behind the `py` launcher
+6. uv-managed interpreters, as a fallback for version requests the above
    can't satisfy
 
 A `.python-version` file sets the *version* that filters those candidates; it

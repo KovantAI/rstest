@@ -1,7 +1,7 @@
 # Report JSON
 
 `rstest --report-json FILE` writes a per-test outcome snapshot after the run.
-The schema is stable and intended for tooling (dashboards, flake tracking,
+The schema is versioned (`meta.schema`) and intended for tooling (dashboards, flake tracking,
 result diffing).
 
 ```console
@@ -301,7 +301,7 @@ The stream closes with exactly one `sessionfinish`:
 | `counts` | object | outcome tallies: the same keys and accounting as the snapshot's `meta.counts` |
 
 `exitstatus` reflects the test session only. Post-run gates
-(`--fail-on-leak`, `--durations-regress`, `--doctor-fail-on`,
+(`--fail-on-leak`, `--durations-regress`, `--doctor-fail-on`, `--stress-new`,
 `--cov-fail-under`, `--cov-diff-fail-under`; see
 [Exit codes](exit-codes.md#gating-ci-on-exit-code-and-report)) run **after** this envelope is
 streamed, so they cannot change it: a green session that fails a gate still
@@ -346,7 +346,7 @@ It is a **separate document** from the run snapshot above; combine with
   "schema": 4,
   "rstest_version": "0.17.0",
   "workers": 8,
-  "wall_seconds": 68.4,
+  "wall_seconds": 86.0,
   "startup_seconds": 0.6,
   "fork_prewarm": false,
   "tests": 2048,
@@ -367,14 +367,14 @@ It is a **separate document** from the run snapshot above; combine with
     ]
   },
   "parallel_efficiency": {
-    "realized_speedup": 6.04,
+    "realized_speedup": 4.8,
     "ideal_speedup": 8,
-    "efficiency_pct": 75.4,
+    "efficiency_pct": 60.0,
     "workers_busy": [
-      { "worker": "gw3", "busy_seconds": 68.0, "tests": 240 },
+      { "worker": "gw3", "busy_seconds": 84.9, "tests": 240 },
       { "worker": "gw1", "busy_seconds": 41.2, "tests": 268 }
     ],
-    "imbalance_pct": 39.4,
+    "imbalance_pct": 51.5,
     "long_pole_seconds": 84.1
   },
   "fixtures": [
@@ -401,7 +401,9 @@ It is a **separate document** from the run snapshot above; combine with
     "overrides": [
       { "nodeid": "tests/test_e2e.py::test_full_flow", "slowest_seconds": 83.2, "runs": 41, "timeout": 250 }
     ]
-  }
+  },
+  "drift": null,
+  "network": null
 }
 ```
 

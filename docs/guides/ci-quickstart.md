@@ -53,10 +53,10 @@ jobs:
           upload-junit: true
 ```
 
-!!! note "Use `@v0.8.0` or later"
-    Action tags before `v0.8.0` interpolate some inputs straight into their
-    shell steps and lack the `warm-from-event` guard on the artifact cache
-    backend. See
+!!! note "Still using `KovantAI/rstest/.github/actions/rstest`?"
+    Switch to `KovantAI/rstest-action`. At that old path, tags before `v0.8.0`
+    interpolate some inputs straight into their shell steps and lack the
+    `warm-from-event` guard on the artifact cache backend. See
     [Security: GitHub action inputs](../reference/security.md#github-action-inputs).
 
 That defaults `--output github` (so failures show as `::error` annotations and
@@ -64,7 +64,7 @@ flaky reruns as `::warning`), persists `.rstest_cache` across runs, and writes
 `junit.xml`. See the [action README][action] for all inputs (`changed`,
 `durations-regress`, `reruns`/`rerun-on`, `fail-under-ratio`, `shard`, …).
 
-Pin the action to a release tag (`v0.8.0` or later) or a full commit SHA,
+Pin the action to a release tag or a full commit SHA,
 and set `version:` to pin the rstest wheel; without it the action installs the
 latest rstest from PyPI. Under `runner: uv` (the default when the project has a
 `uv.lock` or `[tool.uv]`) `version:` is ignored and rstest comes from your

@@ -6,7 +6,8 @@ rstest keeps two caches in your project, its own `.rstest_cache/` and pytest's `
 
 Each JSON file below carries a `schema` field, the version of its format. A
 file of another version, or one written by an older rstest without the field,
-is ignored and rebuilt by the next run, as if it were missing.
+is ignored and rebuilt by the next run, as if it were missing. The exception is
+`selected_files.json`, a plain list with no version.
 
 - `durations.json`: per-test call durations, merged over runs (a filtered
   run updates only the tests it ran), and the setup and teardown time of each
@@ -92,11 +93,16 @@ is ignored and rebuilt by the next run, as if it were missing.
   tests it slowed. `--dist load` dispatches them last. Written by parallel
   runs; local only (not pushed or pulled). Safe to delete: such a test goes
   back to its usual place until it is found again.
+- `warm/`: the app modules earlier runs imported, for
+  [`--fork-pool=app`](../reference/cli.md#-fork-pool). Safe to delete; the next
+  such run records them again.
+- `matrix/<label>/`: with a [`--python`](../reference/cli.md#-python-path-or-version)
+  list, one cache directory per interpreter, each laid out like this one.
 - `report.html`: the history dashboard [`rstest report`](../reference/cli-commands.md#report)
   writes by default. Output, not input: no run reads it; leave it out of a
   CI cache.
-- `green_env.json`: what the last full run that exited 0 ran with (a run
-  that selected part of the suite doesn't count): its commit,
+- `green_env.json`: what the last full run that exited 0 on a clean git tree
+  ran with (a run that selected part of the suite doesn't count): its commit,
   the interpreter version, installed third-party packages (read from the
   venv's `site-packages`, the project's own editable install excluded) and a
   few test-relevant environment variables (`PYTEST_ADDOPTS`, `PYTHONPATH`,
@@ -209,7 +215,8 @@ size: on pandas, the 154 MB history adds about 0.4s to every run.
 How many runs to keep depends on what reads them:
 
 - [`--auto-quarantine`](../reference/cli.md#-auto-quarantinen) needs 3
-  flips (a failure right after a pass on the same clean commit), so a
+  flips (a failure right after a pass on the same clean commit in the same
+  environment), so a
   handful of recent runs catches most flapping tests; more runs catch
   rarer ones.
 - [`--durations-regress`](../reference/cli.md#-durations-regress-ratio)

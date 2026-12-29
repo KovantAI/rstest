@@ -99,7 +99,7 @@ depends on suite *shape* and a warm duration cache:
 - At `-n 0` (single-worker mode), rstest runs one pytest session:
   **per-test outcomes match pytest exactly**, and pytest renders the output
   itself for `--co`, `-s`, and `--pdb`. The exceptions are the
-  [few flags rstest shares with pytest or a plugin](reference/cli.md#shadowed-flags),
+  [few flags and markers rstest shares with pytest or a plugin](reference/cli.md#shadowed-flags),
   which rstest handles itself at every worker count; see
   [Compatibility](concepts/compatibility.md#the-contract).
 - The exit code has one exception, at `-n 0` too:

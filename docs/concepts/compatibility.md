@@ -8,11 +8,13 @@ What rstest promises about matching pytest's behavior, how that promise is measu
    runs one vendored-pytest session over your arguments. Any difference in
    per-test outcomes at `-n 0` is a bug in rstest. The named exceptions are
    the [flags rstest shares with pytest or a plugin](../reference/cli.md#shadowed-flags)
-   (`--junitxml`, `--html`, `--timeout`, `--reruns`, `--debug`, ...): rstest
+   (`--html`, `--timeout`, `--reruns`, `--debug`, ...): rstest
    handles them itself at every worker count, so they behave the same at
    `-n 0` as in parallel rather than as in pytest. `@pytest.mark.timeout` is
    rstest's native timeout too (its SIGALRM timer is armed for marked tests
-   even without `--timeout`). To give one of these flags to pytest instead,
+   even without `--timeout`). `@pytest.mark.flaky` is native as well: without
+   pytest-rerunfailures installed, rstest still retries a marked test at `-n 0`,
+   where plain pytest runs it once. To give one of these flags to pytest instead,
    pass it after `--`.
 
     The **exit code** has one exception, also at `-n 0`:
@@ -177,7 +179,7 @@ would. Clear it there before scaling to workers. For the common stack see
 ## Measured at scale
 
 Beyond the four-suite battery, the public-suite corpus runs rstest
-against 33 well-known projects (the parity suites in
+against 34 well-known projects (the parity suites in
 `corpus/suites.toml`; its other two entries, sympy and scikit-learn, are
 benchmark-only). The one that matters for advanced
 xdist users: **SQLAlchemy** (about 25,300 tests) runs at `-n auto` with its
@@ -251,7 +253,7 @@ Maintained as things close:
 | Time-derived or random parametrize ids | pool refuses to dispatch | [7](#gap-parametrize-ids) |
 
 1. **Windows at corpus scale.**{ #gap-windows } The full gate runs on
-   `windows-latest` in CI on every commit, but the 33-suite public corpus
+   `windows-latest` in CI on every commit, but the 34-suite public corpus
    runs only on macOS/Linux, so large-real-world-suite validation on Windows
    is lighter. What runs where, and what behaves differently:
    [Running on Windows](../guides/windows.md#validation).

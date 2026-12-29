@@ -318,10 +318,12 @@ field first (`python -m json.tool latest.json`).
 
 ### GitHub action inputs
 
-!!! note "Pin `v0.8.0` or later"
-    Action tags before `v0.8.0` paste some inputs straight into shell code
-    and have no `warm-from-event` input. Pin the action to the `v0.8.0` tag
-    or a full commit SHA of that release or later.
+!!! note "Pin a release tag or a commit SHA"
+    Every release tag of `KovantAI/rstest-action` (`v0.12.0` is the oldest) has
+    the protections below. The action's old path,
+    `KovantAI/rstest/.github/actions/rstest`, also has tags before `v0.8.0`,
+    which paste some inputs straight into shell code and have no
+    `warm-from-event` input: don't use those.
 
 The composite action passes every input to its scripts through `env:`
 variables, never by pasting `${{ }}` expressions into shell code, so an input

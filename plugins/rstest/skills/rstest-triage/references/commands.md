@@ -36,7 +36,9 @@ $ rstest replay --journal ci.json --python .venv/bin/python
   re-run that shard's tests unsharded with `-n` set to the CI worker count,
   which records one.
 - **CI side.** Upload `.rstest_cache/replay/latest.json` as an artifact on
-  failure (`if: failure()`, `if-no-files-found: ignore`). The journal keys on
+  failure (`if: failure()`, `include-hidden-files: true`,
+  `if-no-files-found: ignore`). Without `include-hidden-files` the upload
+  silently skips `.rstest_cache`. The journal keys on
   nodeid, so it survives the hop to another machine.
 - **Session args come from the journal**, not the command line (paths, `-k`,
   `-m`, plugins), and are printed as `rstest: replay: args: ...`. They go to
@@ -158,7 +160,7 @@ $ rstest flaky --top 0 --json # every flipping test, for a dashboard
 - Suite-wide view of `.rstest_cache/history.msgpack`; runs nothing, needs no
   interpreter, exits `0`.
 - Lists tests with at least one flip (a pass only on rerun, or a failure
-  right after a pass), ranked by flips. Columns: flips, trend, the last 20
+  right after a pass on the same clean commit in the same environment), ranked by flips. Columns: flips, trend, the last 20
   outcomes, flaky and failed counts, age of the last flip, and
   `[auto-quarantined]` for tests the next run will quarantine.
 - Trend: `failing` = last 3 results all failed (it broke, stop treating it
@@ -186,7 +188,7 @@ $ rstest since-green          # what changed since the last green run
 $ rstest since-green --json
 ```
 
-- Every full run that exits 0 (not `-k`, a sub-path, a nodeid, `--lf`,
+- Every full run that exits 0 on a clean git tree (not `-k`, a sub-path, a nodeid, `--lf`,
   `--changed`, `--shard`, ...) records its commit, interpreter version, installed
   third-party packages and a few env vars (`PYTEST_ADDOPTS`, `PYTHONPATH`,
   `PYTHONHASHSEED`, `PYTHONWARNINGS`, `PYTHONUTF8`, `TZ`, `LANG`, `LC_ALL`) in
@@ -217,9 +219,9 @@ $ rstest --shuffle=1234 -n 2 --dist loadfile   # reproduce a failing order
 ## Hangs: --timeout, --worker-timeout, --deadline, --stream-json
 
 - **Without any of these, a hung run tells you nothing.** Dots only print
-  when a test finishes, and when CI's job timeout kills rstest it writes no
-  report and no replay journal (the journal is written at the end of a run),
-  so there is nothing to replay.
+  when a test finishes. At CI's job time limit, rstest writes its report and
+  replay journal only if the cancel signal reaches it with a few seconds to
+  spare; killed outright, it writes nothing and there is nothing to replay.
 - `--timeout SECS` fails a test whose **call** phase runs longer than SECS,
   interrupted in-process so the traceback points at the stuck line.
   `@pytest.mark.timeout(N)` overrides per test. It also arms a watchdog at
@@ -273,8 +275,9 @@ $ rstest --shuffle=1234 -n 2 --dist loadfile   # reproduce a failing order
   fixtures, helpers and `conftest.py` stress nothing. The diff base is the
   `--changed=REV` one, else the PR base in CI (needs `fetch-depth: 0`), else
   `HEAD`. Costs about N times startup plus those tests' time.
-- `-x` / `--maxfail` count a test only once its reruns are used up, and never
-  count a quarantined test (file or auto set).
+- `-x` / `--maxfail` count a test only once its reruns are used up, and don't
+  count a quarantined test. The exception: once more auto-quarantined tests have
+  failed than `--auto-quarantine-max` allows, those failures count.
 - The marker works without a global `--reruns`: a marked test that recovers
   on retry counts as `flaky` and the run exits 0.
 - History: every run (except `--dist each` and `replay`) merges into

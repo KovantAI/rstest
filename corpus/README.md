@@ -100,7 +100,7 @@ cores). The default spectrum is picked to span every regime, not just the wins:
 | httpx | struggler: forced `-n 0` (session fixture, fixed port) | ~1.0× |
 | fastapi | mid gain | 2.6× |
 | anyio | big gain (also the sweep suite) | 3.9× |
-| langgraph | monorepo: N serial per-lib pytest vs one root run | 7.4× |
+| langgraph | monorepo: N serial per-lib pytest vs one root run | 9.6× |
 
 Speedup tracks the *parallelizable share*, not raw size (a tiny or
 serial-pinned suite can sit at or below 1×). Every point is the **median** of
@@ -137,9 +137,8 @@ runs published in the docs are archived in `bench-results/`.
 Runs weekly (+ manual) on a standard GitHub runner via
 `.github/workflows/corpus-bench.yml`: a fresh measured datapoint on public
 hardware, never a projection. Soft gate: the first sweep suite's best speedup
-must clear `--floor` (default 2x warm, 1.2x with `--cold`: a cold run
-dispatches in collection order, so aiohttp's one long file holds it near
-1.27x). Within `--floor-tolerance` under the floor (default 10%) the job warns
+must clear `--floor` (default 2x warm, 1.2x with `--cold`, a floor set when a
+cold aiohttp run stayed near 1.27x; since 0.15 it measures about 2.8x). Within `--floor-tolerance` under the floor (default 10%) the job warns
 instead of failing. Wall time is otherwise advisory; never gate ordinary CI on
 it.
 
@@ -154,13 +153,12 @@ mark in the report. Every raw wall is kept in `bench.json` (`walls`,
 ## Results (2026-06-13, M-series macOS, wheel 0.0.5)
 
 A historical snapshot, kept as the per-suite parity record. The current
-published numbers (re-measured 2026-11-18 with rstest 0.12.0) are in
+published numbers (re-measured 2026-12-12 with rstest 0.14.0; aiohttp cold and langgraph later) are in
 [docs/reference/benchmarks.md](../docs/reference/benchmarks.md); test counts
 and walls there differ from this table.
 
-The table covers 31 of the 33 parity suites: langgraph is measured
-separately [below](#monorepo-mono-mode), and langchain joined the
-corpus after this snapshot. 25/31 suites at 100% per-test outcome parity; every non-100% suite is
+The table covers 31 of the 34 parity suites: langgraph is measured
+separately [below](#monorepo-mono-mode), and langchain and pretix joined the corpus after this snapshot. 25/31 suites at 100% per-test outcome parity; every non-100% suite is
 explained below (permanent by-design diffs or upstream flakes that hit
 plain pytest equally).
 
@@ -203,10 +201,10 @@ anyio 3.9×, allauth 3.0×, requests 5.5×, typer 3.1×.
 
 ### Monorepo (mono mode)
 
-Measured separately from the table above (2026-11-18, rstest 0.12.0, pytest
+Measured separately from the table above (2026-12-28, rstest 0.17.0, pytest
 9.2.0 pin, `bench.py --only langgraph --sweep ''`: median of 5 after one
 warm-up, min-max in parentheses; result in
-`bench-results/2026-11-18-langgraph.json`). langgraph is a monorepo: N
+`bench-results/2026-12-28-langgraph.json`). langgraph is a monorepo: N
 per-lib pytest configs the baseline runs serially vs one root rstest
 pass. The measured subset is the five DB-free, service-free libs
 (`libs/langgraph` itself is excluded: its live-app/service tests hang
@@ -214,7 +212,7 @@ the plain-pytest baseline in a service-less env; see `suites.toml`).
 
 | suite | tests | parity | pytest | rstest | speedup |
 |---|---|---|---|---|---|
-| langgraph (5 libs) | 838 | 100% | 192.0s (186.3-200.1) | 26.1s (25.2-26.6) | 7.4× |
+| langgraph (5 libs) | 838 | 100% | 189.2s (181.2-194.3) | 19.8s (17.7-25.7) | 9.6× |
 
 `libs/sdk-py` collects no tests under either runner (its test modules import
 `starlette`, which the prepared venv lacks; both runners report the same 10

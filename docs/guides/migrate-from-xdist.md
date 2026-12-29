@@ -29,9 +29,10 @@ The short version, in order:
 
 Most xdist flags carry over unchanged. The ones people actually touch:
 
-- **`-n 4` / `-n auto`**: same, and `auto` is the default. `auto` is capped by
-  the selected work (test files on a cold cache, tests once timings are
-  cached) and by cached suite time, so pass an explicit `-n` when you
+- **`-n 4` / `-n auto`**: `-n 4` is the same; `auto` differs, and is the default.
+  It is capped by the selected work (test files on a cold cache, tests once
+  timings are cached), by cached suite time and by the workers' recorded peak
+  memory, so pass an explicit `-n` when you
   need a fixed count (for example with `--shard`). `auto` also counts
   differently: rstest starts from **logical** cores, while xdist's `auto`
   counts **physical** cores when psutil is installed (logical otherwise). On
@@ -52,7 +53,9 @@ Most xdist flags carry over unchanged. The ones people actually touch:
   16 000, under `--dist load` or `loadfile` only; see the
   [full rules](../concepts/lazy-collection.md#auto-default)) it switches to
   [lazy collection](../concepts/lazy-collection.md):
-  each file is collected once, on one worker, and runs whole there. Conftest
+  each file is collected on one worker and runs whole there, unless its cached
+  time is well over an even per-worker share: idle workers then take part of it.
+  Conftest
   collection hooks then see only that worker's files. Pin `--collect full`
   (or `[tool.rstest] collect = "full"`) to keep xdist's collection model
   exactly.
@@ -263,11 +266,12 @@ these before you switch:
   command line or set `[tool.rstest] reruns = N`
   ([why](migrate-from-pytest.md#addopts-and-pytest_addopts)).
 - **`--cov=...` / `--cov-report=...`**: a parallel run measures coverage in
-  every worker but never combines or reports it, and still exits 0. Move the
-  flags to the command line
-  ([Coverage](coverage.md)).
+  every worker but never combines or reports it, and still exits 0. Repeat
+  the flags on the command line, and leave them in `addopts` while a pytest job
+  still reads them ([Coverage](coverage.md)).
 - **`--timeout N`**: works only while pytest-timeout is installed, and then
-  the plugin and rstest both arm a timer. Once you remove the plugin it is a
+  only the plugin's timer runs (rstest adds its own only for tests marked
+  `@pytest.mark.timeout`). Once you remove the plugin it is a
   usage error (exit 4). Pass `rstest --timeout N` on the command line; there
   is no `[tool.rstest]` key for it
   ([pytest-timeout](plugins.md)).
@@ -326,8 +330,8 @@ pytest-xdist and drop it from your dependency lists. See
   late in collection order starts late (`loadfile` / `loadscope` pin files
   outright). rstest's default mode dispatches slowest-first from the
   duration cache and splits slow files across workers (when auto picks lazy
-  collection it dispatches whole files, slowest first, and only does so when
-  no file would be the long pole). On wait-heavy
+  collection it dispatches files instead: the heaviest first, the rest in path
+  order, splitting a file well over an even per-worker share). On wait-heavy
   suites this can more than halve the wall time vs xdist's default
   `--dist load`. If you already run `--dist worksteal`, expect a small win at
   most (see [Benchmarks](../reference/benchmarks.md#reading-the-numbers)).

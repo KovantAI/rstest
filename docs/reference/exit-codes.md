@@ -6,7 +6,7 @@ rstest uses pytest's exit-code vocabulary:
 |---|---|
 | 0 | All tests passed |
 | 1 | Some tests failed; a gating flag fired (table below); or rstest itself rejected the run before or after dispatch (see below) |
-| 2 | Interrupted (e.g. collection errors abort the run, as in pytest); also a **parse error from rstest's argument parser**: a missing flag value (`--python` with no argument), an unexpected argument (`-n -5`), or a `-n` value that is not a worker count (`-n abc`, `-n 4.0`) |
+| 2 | Interrupted (collection errors abort the run, as in pytest; Ctrl+C; [`--deadline`](cli.md#-deadline-duration) passed); also a **parse error from rstest's argument parser**: a missing flag value (`--python` with no argument), an unexpected argument (`-n -5`), or a `-n` value that is not a worker count (`-n abc`, `-n 4.0`) |
 | 3 | Internal error (including a worker lost beyond the restart budget) |
 | 4 | **Usage error from the vendored pytest core**: an unrecognized argument forwarded to it, or a bad pytest option |
 | 5 | No tests collected |
@@ -14,8 +14,8 @@ rstest uses pytest's exit-code vocabulary:
 **Exit 1 is not only "tests failed".** On a test run, only syntax errors
 caught by rstest's argument parser exit 2. Every other error rstest raises
 itself exits **1**, the same code as a test failure. The verdict subcommands
-`try`, `migrate-check`, `xdist-removal-check`, `audit` and `bisect` are the
-exception: their errors exit 2 (see
+`try`, `evaluate`, `plugin-check`, `migrate-check`, `xdist-removal-check`,
+`audit` and `bisect` are the exception: their errors exit 2 (see
 [below](#gating-flags-and-their-exit-codes)). Errors that exit 1 include:
 
 - a bad value or combination for an rstest flag: `--dist bogus`,
@@ -47,7 +47,7 @@ rejected runs write none.
 The process exit code alone can't separate every case. Combine it with
 whether the `--report-json` file exists and its `meta.exitstatus`, which
 records the test session's result **before** the post-run gates
-(`--fail-on-leak`, `--durations-regress`, `--doctor-fail-on`,
+(`--fail-on-leak`, `--durations-regress`, `--doctor-fail-on`, `--stress-new`,
 `--cov-fail-under`, `--cov-diff-fail-under`) raise the exit to 1:
 
 | Exit | Report file | `meta.exitstatus` | What happened |
@@ -57,7 +57,7 @@ records the test session's result **before** the post-run gates
 | 1 | written | 1 | tests failed |
 | 1 | written | 0 | tests passed, a post-run gate failed |
 | 1 | **none** | n/a | a test run rstest refused: bad flag value, failed cache pull, no interpreter, `--require-baseline` with a cold cache |
-| 2 | written | 2 | collection errors interrupted the run |
+| 2 | written | 2 | the run was interrupted: collection errors (the report's `collect_errors` lists them), or `--deadline` or Ctrl+C (`collect_errors` is empty) |
 | 5 | written | 5 | no tests collected |
 | 5 | **none** | n/a | `--changed-strict` and nothing affected |
 
@@ -80,8 +80,10 @@ Flags and subcommands that gate CI have exit semantics beyond the table above:
 |---|---|
 | [`evaluate`](cli-commands.md#evaluate) | `0` both rstest legs (cold and warm) match pytest, `1` either differs, `2` couldn't run pytest, nothing to compare (a collection error or no tests), or an rstest leg produced no comparable run; the pytest-xdist leg never sets it |
 | [`try`](cli-commands.md#try) | `0` outcomes identical to pytest, `1` they differ, `2` nothing to compare (either side hit a collection error or ran no tests), couldn't run pytest, rstest refused to dispatch, or an error |
+| [`plugin-check`](cli-commands.md#plugin-check) | `0` works as is, `1` any other verdict, `2` no verdict or an error |
 | [`migrate-check`](cli-commands.md#migrate-check) / `--migrate-check-json` | `0` ready, `1` any WILL-bail unstable id **or** parallel-only failure, `2` the parallel pass produced no outcomes or an error |
 | [`xdist-removal-check`](cli-commands.md#xdist-removal-check) / `--xdist-removal-json` | `0` ready to uninstall pytest-xdist, `1` a blocking finding not allowed by `--migrate-allow`, or a `--xdist-trial` session that didn't start or regressed, `2` an error |
+| [`--deadline`](cli.md#-deadline-duration) | `2` when the deadline passes; tests still running are reported failed, and the reports are written |
 | [`--durations-regress`](cli.md#-durations-regress-ratio) | `1` on a duration regression over the threshold |
 | [`--stress-new`](cli.md#-stress-new-n) | `1` when a new or edited test fails in any round, when `--deadline` passes before the first round finishes, or when the diff base is not in the clone (before the run) |
 | [`--cov-fail-under`](../guides/coverage.md) | `1` when coverage falls below the target |
@@ -96,14 +98,17 @@ Flags and subcommands that gate CI have exit semantics beyond the table above:
 | [`bisect`](cli-commands.md#bisect-nodeid) | `0` order-dependent culprit found, `1` not order-dependent, `2` nodeid not in the suite, a selection passed after `--`, or an error |
 | [`replay`](cli-commands.md#replay) | the replayed run's own code; `1` with an `Error:` line when the journal is missing or unreadable |
 | [`shard-verify`](cli-commands.md#shard-verify) | `0` shards agree and cover the suite, `1` any drop, overlap, missing/duplicate shard, or divergent collection |
+| [`cache-compact`](cli-commands.md#cache-compact) | `0` compacted, `1` with an `Error:` line when it can't (no `--cache-remote`, an unreachable remote) |
 | [`explain`](cli-commands.md#explain) | human mode: `1` for an unknown nodeid; with `--json`: always `0` |
 | [`flaky`](cli-commands.md#flaky) | `0`, also with no history or no flaky test |
-| [`report`](cli-commands.md#report) | `0`, also with no history yet (it says so and writes nothing); `1` with an `Error:` line when it can't write the file |
+| [`report`](cli-commands.md#report) | `0`, also with no history yet (it says so and writes nothing); `1` with an `Error:` line when it can't write the file, or when `--fleet` has no `gh` / `glab` CLI or could read no remote |
 | [`since-green`](cli-commands.md#since-green) | `0`, whether or not anything changed or a green run was recorded; `1` with an `Error:` line when no interpreter can be resolved |
 | [`install-skills`](cli-commands.md#install-skills) | `0` every bundled skill installed or already up to date, `1` an installed skill differs from the bundled copy and was left alone (pass `--force` to overwrite it) |
+| [`mcp`](cli-commands.md#mcp) | `0` when the agent closes stdin |
 | [`verify-vendor`](cli-commands.md#verify-vendor) | `0` vendored tree matches its manifest, `1` on any drift (a changed, missing or extra file), a missing `vendor.lock` or `_vendor/`, or no usable Python interpreter (pass one with `--python`) |
 
-For `try`, `migrate-check`, `xdist-removal-check`, `audit` and `bisect`,
+For `try`, `evaluate`, `plugin-check`, `migrate-check`, `xdist-removal-check`,
+`audit` and `bisect`,
 `1` is always a verdict ("found something"), never an rstest error: an
 error inside them (no usable interpreter, a failed spawn) exits `2` and
 prints an `Error:` line on stderr, so a CI gate can treat `1` as "fix the
@@ -117,8 +122,8 @@ same). A subcommand name after a test path or a pytest option's value
 directory of that name exists, in which case it is a plain test run with
 the test-run exit codes above.
 
-When several gates fire, the exit is still `1`; each gate only raises a `0`
-to `1`, never lowers a failing code.
+When several post-run gates fire, the exit is still `1`; each gate only raises
+a `0` to `1`, never lowers a failing code.
 
 ## Special cases
 

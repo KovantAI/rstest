@@ -69,8 +69,8 @@ Warm means rstest had its duration cache from a prior run; cold means it was
 deleted before every run.
 
 pandas' three tests rely on a sibling test module having been imported, which
-[lazy collection](../concepts/lazy-collection.md) doesn't do. They are the same
-three in every recorded run, and xdist, which collects everything, matches
+[lazy collection](../concepts/lazy-collection.md) doesn't do. At `-n 8` they are the
+same count in every run since 0.12.0 (one `-n auto` run had a fourth), and xdist, which collects everything, matches
 pytest on them; see
 [Parity divergences §11](parity-divergences.md#11-lazy-collection-import-side-effects).
 

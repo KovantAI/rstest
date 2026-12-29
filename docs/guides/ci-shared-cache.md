@@ -52,7 +52,8 @@ recipe therefore:
    `--cache-remote rcache --cache-pull --cache-push`) with
    `--report-json shard.K.json`;
 3. uploads only the segment each shard wrote, and only from trusted
-   default-branch builds: whoever can push segments can steer a later
+   default-branch builds (the GitHub-artifact recipe uploads from every run, but
+   warms only from default-branch push runs): whoever can push segments can steer a later
    `--changed` selection or `--reruns-only-known-flaky`
    ([trust boundary](../concepts/caching.md#trust-boundary));
 4. gates on `rstest shard-verify shard.*.json` in a job after the matrix,
@@ -90,7 +91,8 @@ restored. The bundled action already leaves them out. Wherever you persist
 - **Cache only the files that matter** where the provider takes file paths:
   `durations.json`, `flakes.json`, `coverage_index.json`, `wall.json`,
   `collect.json`, `mode_wall.json`, `selected_files.json`, `since_green_baseline.json`, `incremental_outcomes.json`, `history.msgpack`,
-  `fixture_uses.json`, `absorbed.json` and `green_env.json` under `.rstest_cache/`. Without `history.msgpack`, auto-quarantine has no history
+  `fixture_uses.json`, `scope_costs.json`, `memory.json`, `absorbed.json` and
+  `green_env.json` under `.rstest_cache/`. Without `history.msgpack`, auto-quarantine has no history
   to work from and quarantines nothing. (With `--cache-pull`, the history
   arrives through the shared cache instead.)
 - **Turn journaling off** with `RSTEST_NO_REPLAY_JOURNAL=1` if you won't

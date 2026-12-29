@@ -177,7 +177,8 @@ layout). With `-n 0` it is used as given.
 
 Worker interpreter discovery order: `--python` flag, `$VIRTUAL_ENV`, a
 `.venv` walking up from the working directory, versioned `python`/`pythonX.Y`
-on PATH, then uv-managed interpreters (full list:
+on PATH, on Windows installs behind the `py` launcher, then uv-managed
+interpreters (full list:
 [Which Python does rstest use?](../getting-started/installation.md#which-python-does-rstest-use)).
 Activate your environment or pass `--python` explicitly. `--python` takes an
 interpreter path, a venv directory (`--python .venv`), a command on `PATH`
@@ -207,8 +208,7 @@ extension, or any test on Windows, see
 kills the worker and reports the test failed;
 [`--worker-timeout 300`](cli.md#-worker-timeout-secs) sets one fixed limit
 for every test instead. Hangs during collection or session config are outside
-both, so wrap the invocation in an external timeout if your environment can
-hang before tests start.
+both: set [`--deadline`](cli.md#-deadline-duration) to bound the whole run.
 
 ## A worker crashed: what happened to its tests?
 

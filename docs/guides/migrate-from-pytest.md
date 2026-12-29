@@ -45,10 +45,11 @@ It first collects the suite twice and flags test ids that differ between
 collections (a per-process address or uuid is a hard blocker, since workers
 can't agree on the test set; a timestamp may bail). If the ids are stable, it
 runs the suite in parallel (at least two workers) and sorts every failing
-test into one of six classes. Five are parallel-only: order dependency,
+test into one of seven classes. Six are parallel-only: order dependency,
 isolation leak (a [polluter](../concepts/glossary.md#polluter) test leaves
 global state behind that breaks a later test on the same worker), wall-clock
-sensitivity, intrinsic flake, and inconclusive. The sixth, not
+sensitivity, intrinsic flake, concurrent race (a test alone in its file contends
+with another file for a shared resource), and inconclusive. The seventh, not
 parallel-specific, is a test that also fails at `-n 0`, reported apart as a
 pre-existing problem. It names the fix for each class, and for order and
 isolation failures it bisects the polluting file, for at most three such
@@ -99,7 +100,7 @@ tests.
 | You want to… | Run | It tells you |
 |---|---|---|
 | Check if rstest is worth adopting | [`rstest try`](../getting-started/evaluating.md#try-it-first) | Parity and speedup against plain pytest, with no config or code changes |
-| Fix tests that fail **only** in parallel after switching | [`rstest migrate-check`](../reference/cli-commands.md#migrate-check) | Unstable test ids first, then each failure in one of six classes (the five parallel-only ones are order dependency, isolation leak, wall-clock, intrinsic flake and inconclusive) with its fix |
+| Fix tests that fail **only** in parallel after switching | [`rstest migrate-check`](../reference/cli-commands.md#migrate-check) | Unstable test ids first, then each failure in one of seven classes (the six parallel-only ones are order dependency, isolation leak, wall-clock, intrinsic flake, concurrent race and inconclusive) with its fix |
 | Quarantine the parallel-unsafe tests in one step | [`rstest audit`](../reference/cli-commands.md#audit) | Same classification, repeatable, plus a `conftest.py` block marking exactly the serial-fixable tests `@pytest.mark.serial` |
 | Understand why a passing suite is **slow** | [`rstest --doctor`](doctor.md) | Where test time goes (wait-bound tests, a long-pole test, poor parallel balance) |
 

@@ -82,10 +82,10 @@ intermittent bugs, so prefer fixing.
 ## ORDER DEPENDENCY
 
 **Cause.** Passes serial and under `--dist loadfile`, fails only under `--dist
-load`. That is a **cross-file** coupling: some other file's tests leave state this test
-depends on (or is broken by), and `load` can run them on the same worker in a
-different order. migrate-check **bisects and names the polluting file**
-("POLLUTED BY: …").
+load`. That is usually an **in-file** coupling: the test relies on another test of its
+own file having run before it on the same worker, and `load` splits the file.
+migrate-check **bisects the cause**: `SAME-FILE co-location (inspect <file>)`, or
+`POLLUTED BY: <file>` when it is in another file.
 
 **Upstream fix.** Decouple: find what the named polluter leaves behind (module
 global, env var, monkeypatch not undone, shared file) and make this test set up

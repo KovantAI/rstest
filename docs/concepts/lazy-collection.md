@@ -29,8 +29,9 @@ strategy automatically. rstest picks `lazy` when all of these hold, and
   selection: each resolves to its package or module path, the file walk
   starts there, and the walk check below confirms they cover the whole
   cached suite.
-- **Features:** no `--shard`, `--shuffle`, `--incremental` or fail-fast
-  `--order` (including the one `--watch` picks by default).
+- **Features:** no `--shard`, `--shuffle`, `--incremental`, `--budget` or
+  fail-fast `--order` (including the one `--watch` picks by default), and no
+  pytest-dependency or pytest-order chain that spans files.
 - **Doctests:** none enabled (argv, ini `addopts` or `PYTEST_ADDOPTS`). Lazy
   hands workers only `python_files` matches, so it would miss doctests in
   non-test modules, `--doctest-glob` files and plugin-collected non-`.py`
@@ -114,8 +115,7 @@ dispatch is the file, not the test. A file heavier than an even per-worker
 share would pin one worker while the rest idle, so by default lazy
 **steals** from that file alone: once the file queue is empty, an idle
 worker takes half of the rest of its undispatched tests, paying one extra
-collection of the file. A file counts when its cached time, plus about
-0.2ms per test for the hooks and reporting the cache doesn't time, is more
+collection of the file. A file counts when its cached time is more
 than a second over `total / workers`. Every other file keeps strict file
 affinity: its tests run on one worker, in file order. One 4s file among
 twelve small ones at `-n 4` runs in 2.4s this way, against 4.4s whole;
@@ -136,9 +136,8 @@ part of it. Three ways to choose differently:
 - `--collect full` (often the right call for full runs of suites with
   giant files) dispatches tests, not files.
 
-A `load` from either source wins, so a command-line `--dist loadfile` does
-not switch off a `dist = "load"` in `[tool.rstest]`; remove it from the
-config for strict affinity.
+The command line wins over `[tool.rstest]`: `--dist loadfile` keeps every file
+whole even when the config says `dist = "load"`.
 
 Files go out in path order, so neighbouring files, which tend to share
 imports and fixtures, reach the same worker and pay that setup once. Only

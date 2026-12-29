@@ -162,8 +162,7 @@ build, where every shard would save its own partial cache.
 Cloud Build likewise has no annotation protocol. It streams step logs
 to Cloud Logging and has no native test-report UI, so again there is no
 `--output` style to add. Run rstest as a build step and publish the
-JUnit XML (and any doctor/report-json) as build
-[artifacts](https://cloud.google.com/build/docs/building/store-artifacts-in-cloud-storage).
+JUnit XML (and any doctor/report-json) to Cloud Storage.
 
 ```yaml
 # cloudbuild.yaml
@@ -175,15 +174,23 @@ steps:
       - |
         pip install -r requirements.txt
         pip install rstest
-        rstest -n auto --junitxml junit.xml
+        code=0
+        rstest -n auto --junitxml junit.xml || code=$$?
+        echo $$code > rstest-exit-code
 
-# Upload the JUnit (and doctor JSON, if produced) to Cloud Storage.
-artifacts:
-  objects:
-    location: 'gs://$PROJECT_ID-ci-artifacts/$BUILD_ID/'
-    paths:
-      - 'junit.xml'
+  # Upload the JUnit file, also when tests failed.
+  - name: gcr.io/cloud-builders/gcloud
+    args: [storage, cp, junit.xml, 'gs://$PROJECT_ID-ci-artifacts/$BUILD_ID/']
+
+  # Now fail the build if rstest failed.
+  - name: python:3.13
+    entrypoint: bash
+    args: [-c, 'exit $$(cat rstest-exit-code)']
 ```
+
+Cloud Build's `artifacts:` field uploads only after every step succeeded, so it
+would drop the JUnit file on exactly the runs where tests failed. That is why
+the recipe uploads it in a step and fails the build afterwards.
 
 The duration cache lives in `.rstest_cache`; on Cloud Build persist it
 between runs by syncing it to Cloud Storage

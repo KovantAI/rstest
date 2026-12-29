@@ -3,11 +3,7 @@
 The 100 most-downloaded pytest plugins (30-day PyPI counts via
 [pythontest.com/top-pytest-plugins](https://pythontest.com/top-pytest-plugins/),
 Aug–Sep 2026), each classified for how it behaves under rstest's parallel pool.
-Ranks 1–50 are all runtime-verified; ranks 51–100 are
-classified by category, with the code-touched and genuinely-risky ones
-(pytest-mypy, the report aggregators), the plugins a corpus suite loads in
-parallel, and the plugins whose own test suites pass `rstest plugin-check`
-also runtime-`V`.
+All 100 are runtime-verified.
 
 **Verdicts**
 
@@ -16,7 +12,7 @@ also runtime-`V`.
 | ✅ Works | Parallel-safe as-is; no change needed. |
 | 🟦 Native | Works, but rstest ships a built-in that supersedes it (prefer the native flag). |
 | ⚠️ Caveat | Works with a stated limitation, usually a subset that needs `-n 0`. |
-| 🔶 `-n 0` | Run single-worker for this plugin's feature (terminal painting, benchmarks, ordering). |
+| 🔶 `-n 0` | Run single-worker for this plugin's feature (for example terminal painting). |
 | ➖ N/A | Unaffected by parallelism (assertion / fixture / format helpers). |
 
 **Verified** column: **V** = exercised by an e2e gate, loaded by a
@@ -50,7 +46,7 @@ plugin's row from its own test suite
 | 15 | pytest-repeat | 15.5M | ✅ Works | V | `@mark.repeat(N)` and `--count` expand at collection, so the copies distribute across workers, each run exactly once (e2e gate). |
 | 16 | pytest-json-report | 15.0M | ✅ Works | V | Report aggregator, replayed controller-side at `-n ≥ 2`: every test, a crashed one as failed, a `--reruns` attempt as a rerun (e2e gate). |
 | 17 | pytest-benchmark | 14.2M | ⚠️ Caveat | V | With a measuring flag (`--benchmark-only`, `--benchmark-json`, `--benchmark-autosave`, ...) benchmark tests run alone on one worker after the parallel phase, so the numbers are real; the table prints in the run's summary. Without one it stays auto-disabled (target runs once). `--benchmark-compare-fail` fails the run at any `-n`. e2e gate: JSON, autosave, `--benchmark-only` and `--benchmark-compare-fail` at `-n 2`, each benchmark after every plain test. |
-| 18 | pytest-socket | 13.9M | ✅ Works | V | Loads under the pool in the langchain and urllib3 corpus suites at `-n auto`; `--allow-hosts` fails a hidden call on every worker, alongside `--doctor` (e2e `pytest-socket` gate); `--disable-socket` is not exercised. The recommended way to fail the calls doctor's NETWORK ACCESS lists. |
+| 18 | pytest-socket | 13.9M | ✅ Works | V | Loads under the pool in the langchain (`-n auto`) and urllib3 (`-n 4`) corpus suites; `--allow-hosts` fails a hidden call on every worker, alongside `--doctor` (e2e `pytest-socket` gate); `--disable-socket` is not exercised. The recommended way to fail the calls doctor's NETWORK ACCESS lists. |
 | 19 | syrupy | 13.4M | ✅ Works | V | Snapshot asserts are per-test; `--snapshot-update` runs in one process automatically (no same-file write races). Corpus: langchain (`libs/core`) + langgraph snapshot asserts at `-n auto`. |
 | 20 | pytest-unordered | 11.0M | ➖ N/A | V | Assertion helper; works under the pool (e2e gate). |
 | 21 | pytest-base-url | 10.2M | ✅ Works | V | Config/fixture only; `--base-url` reaches the fixture under the pool (e2e gate with one test, so one worker). |
