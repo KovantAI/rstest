@@ -8,8 +8,7 @@ green?", from different angles:
   of the last fully green run. It narrows what gets **collected**.
 - [`--incremental`](../reference/cli.md#-incremental) collects the whole
   suite, then **skips** every test that passed last run and whose executed
-  source is byte-identical now. It needs no git, but needs a warm coverage
-  index.
+  code is unchanged now. It needs no git, but needs a warm coverage index.
 
 Both keep their state in [`.rstest_cache`](../concepts/caching.md).
 
@@ -167,9 +166,13 @@ rstest: --incremental: 3 of 5 test(s) unchanged since last green -> skipped (cac
 5 passed in 0.22s (3 cached)
 ```
 
-A test is skipped only if it passed last run **and** every file it executed,
-its own test file, and every first-party module its test file imports
-(transitively) are byte-identical now. A failing test is never green, so it
+A test is skipped only if it passed last run **and** the code it depends on
+is unchanged: the functions it ran, plus the module-level code of every file
+it executed, of its own test file, and of every first-party module that file
+imports (transitively). Editing another function in the same file, a comment
+or a blank line does not re-run it. The
+[reference](../reference/cli.md#-incremental) lists the cases where a file is
+compared whole. A failing test is never green, so it
 runs every time until it passes. Outcomes are recorded after every eligible
 run, red or green, so unlike `--since-green` a single failure doesn't make the
 rest of the suite rerun.
@@ -185,7 +188,10 @@ a narrower `--cov` turns any edit outside it into a full run, with a warning.
 Skipping is **off for the run**, silently (no `(N cached)` in the summary),
 when a config file (`pyproject.toml`, `pytest.ini`, `setup.cfg`, `tox.ini`,
 `.coveragerc`, the pytest 9 names) or any `conftest.py` changed, or when any
-git-tracked non-Python file changed. Untracked data files are not watched.
+git-tracked non-Python file changed. Documentation and repository files
+(`*.md`, `docs/`, `.github/` and similar) usually don't turn it off; see the
+[reference](../reference/cli.md#-incremental) for when they do. Untracked data
+files are not watched.
 
 It needs the parallel pool with full collection and `--dist load`. Under
 `-n 0`/`-n 1`, another `--dist`, `--collect lazy`, `--shard` or `--shuffle`,

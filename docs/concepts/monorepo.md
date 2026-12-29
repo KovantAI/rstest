@@ -38,7 +38,9 @@ projects = ["libs/*", "services/api"]
 ```
 
 Passing an explicit path (`rstest libs/core`) opts out of monorepo mode and
-runs that project alone.
+runs that project alone: one session with the project's pytest config, but
+the root's working directory and interpreter. To run it as monorepo mode
+would, run `rstest` from inside the project.
 
 ## Session isolation
 

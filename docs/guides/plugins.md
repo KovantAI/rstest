@@ -219,8 +219,9 @@ script, Makefile).
 
 **Options with no equivalent.** The plugin's `timeout_method`,
 `timeout_func_only` and `session_timeout` are dropped the same way: rstest's
-timeout always covers the call phase only and always uses a signal, and
-nothing bounds the whole session.
+timeout always covers the call phase only and always uses a signal. To bound
+the whole run, use [`--deadline`](../reference/cli.md#-deadline-duration) in
+place of `session_timeout`.
 
 **Windows.** `--timeout` and `@pytest.mark.timeout` cannot interrupt the test
 in-process there; only the per-test

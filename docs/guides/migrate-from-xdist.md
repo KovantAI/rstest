@@ -352,9 +352,9 @@ If your suite is **CPU-bound** (real compute per test, no sleeps or socket
 waits) and it already splits cleanly under xdist (`-n 8` ≈ 8× serial, workers
 stay busy, no single long test gating the run), **rstest
 is no faster on raw speed, and xdist can be slightly ahead.** sympy (3,061
-pure-Python compute tests) runs 15.5s under rstest `-n 8` and 14.2s under
-xdist `-n 8`; across worker counts 1 to 14 the two are within noise or xdist
-leads by up to 11% (see the
+pure-Python compute tests) runs 15.4s under rstest `-n 8` and 14.6s under
+xdist `-n 8`, within noise, as at every worker count from 1 to 14. On
+scikit-learn's `linear_model` tests xdist leads by up to 9% (see the
 [CPU-bound benchmarks](../reference/benchmarks.md#cpu-bound-suites)). Don't
 switch for wall-clock alone.
 

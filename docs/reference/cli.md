@@ -30,10 +30,10 @@ rstest <COMMAND> [OPTIONS]
     `addopts = --junitxml=x.xml` writes no file at `-n 2` or more. Move these
     flags to the command line or `[tool.rstest]`.
 
-Subcommands (`try`, `migrate-check`, `xdist-removal-check`, `audit`,
-`bisect`, `replay`, `shard-verify`, `explain`, `flaky`, `report`,
-`since-green`, `cache-compact`, `verify-vendor`, `install-skills`) and their
-flags are on
+Subcommands (`try`, `evaluate`, `plugin-check`, `migrate-check`,
+`xdist-removal-check`, `audit`, `bisect`, `replay`, `shard-verify`,
+`cache-compact`, `explain`, `flaky`, `report`, `since-green`,
+`verify-vendor`, `install-skills`, `mcp`) and their flags are on
 [CLI subcommands](cli-commands.md).
 
 At a [monorepo](../concepts/monorepo.md) root, rstest forwards most of these
