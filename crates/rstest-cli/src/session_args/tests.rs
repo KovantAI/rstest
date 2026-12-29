@@ -16,42 +16,47 @@ fn short_switches_expand_clusters_up_to_a_value_flag() {
 
 #[test]
 fn path_args_skip_option_values_that_exist_on_disk() {
-    // `src` exists (cwd is the crate dir under cargo test): as a value it
-    // is not a selection, as a positional it is.
+    // `src` exists: as a value it is not a selection, as a positional it is.
+    // Absolute, because sibling tests change the CWD.
+    let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+    let at_src = format!("@{src}");
     let args = v(&[
         "-k",
-        "src",
+        src,
         "--ignore",
-        "src",
+        src,
         "--cov",
-        "src",
+        src,
         "-xk",
-        "src",
+        src,
         "--tb=short",
-        "src",
+        src,
     ]);
-    assert_eq!(path_args(&args), vec!["src"]);
+    assert_eq!(path_args(&args), vec![src]);
     assert_eq!(
         without_path_args(&args),
         v(&[
             "-k",
-            "src",
+            src,
             "--ignore",
-            "src",
+            src,
             "--cov",
-            "src",
+            src,
             "-xk",
-            "src",
+            src,
             "--tb=short"
         ])
     );
     // `--cov` without a value leaves the next positional alone.
-    assert_eq!(path_args(&v(&["--cov", "-q", "src"])), vec!["src"]);
+    assert_eq!(path_args(&v(&["--cov", "-q", src])), vec![src]);
     // After `--` everything is positional.
-    assert_eq!(path_args(&v(&["--", "src"])), vec!["src"]);
+    assert_eq!(path_args(&v(&["--", src])), vec![src]);
     // `@argsfile` counts by its file; a missing path isn't a selection.
-    assert_eq!(path_args(&v(&["@src", "no/such/dir"])), vec!["@src"]);
-    assert_eq!(without_path_args(&v(&["@src", "-q"])), v(&["-q"]));
+    assert_eq!(
+        path_args(&v(&[at_src.as_str(), "no/such/dir"])),
+        vec![at_src.as_str()]
+    );
+    assert_eq!(without_path_args(&v(&[at_src.as_str(), "-q"])), v(&["-q"]));
 }
 
 #[test]

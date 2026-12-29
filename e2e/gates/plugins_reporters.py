@@ -248,8 +248,10 @@ def gate_azurepipelines_pool(g, args, binary):
 
 # A ReportPortal API stand-in: answers every call and logs it, one JSON line each.
 _RP_STUB = """
-import json, sys, uuid
+import json, sys, threading, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+lock = threading.Lock()  # appends are not atomic on Windows
 
 
 class H(BaseHTTPRequestHandler):
@@ -260,7 +262,7 @@ class H(BaseHTTPRequestHandler):
             data = json.loads(body) if body.startswith(b"{") else None
         except ValueError:
             data = None
-        with open(sys.argv[2], "a") as f:
+        with lock, open(sys.argv[2], "a") as f:
             f.write(json.dumps({"m": self.command, "p": self.path, "b": data}) + "\\n")
         raw = json.dumps({"id": str(uuid.uuid4()), "message": "ok", "responses": []}).encode()
         self.send_response(201 if self.command == "POST" else 200)

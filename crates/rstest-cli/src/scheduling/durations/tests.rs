@@ -152,6 +152,8 @@ fn fresh_keeps_matching_drops_changed_and_vanished() {
 
 #[test]
 fn own_fixture_setup_is_learned_apart_from_the_call_and_scheduled_with_it() {
+    // Reads the CWD, which sibling tests change.
+    let _held = crate::test_env::lock();
     let root = temp_root("own-setup");
     let path = root.join("durations.json");
     let setup = |id: &str, d: f64, wide: Option<f64>| crate::proto::Report {

@@ -217,9 +217,7 @@ impl TryFrom<Packed> for History {
                     .collect::<Result<_, &str>>()?;
             }
         }
-        let words = |b: &Blob| -> Vec<[u8; 4]> {
-            b.0.chunks_exact(4).map(|c| c.try_into().unwrap()).collect()
-        };
+        let words = |b: &Blob| -> Vec<[u8; 4]> { b.0.as_chunks().0.to_vec() };
         let (lens, run, call, setup) = (
             words(&p.lens),
             words(&p.run),
