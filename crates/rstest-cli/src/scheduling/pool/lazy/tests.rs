@@ -1,4 +1,4 @@
-use super::{file_batch, longest_first, order_files, wants_files};
+use super::{file_batch, longest_first, order_files, usable_workers, wants_files, Steal};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
@@ -40,6 +40,34 @@ fn wants_files_only_when_idle_enough() {
                                          // Plenty queued but little in flight: took files before, piling the
                                          // heaviest files on one worker.
     assert!(!wants_files(0, 78_000, 10, 64));
+}
+
+#[test]
+fn usable_workers_exceeds_the_file_count_only_for_a_splittable_file() {
+    let cwd = Path::new("/proj");
+    let files = [PathBuf::from("test_big.py"), PathBuf::from("test_ok.py")];
+    let cache = |big: &[f64]| -> HashMap<String, f64> {
+        let big = big.iter().enumerate();
+        big.map(|(i, &s)| (format!("test_big.py::t{i}"), s))
+            .chain([("test_ok.py::t".to_string(), 0.1)])
+            .collect()
+    };
+    let usable =
+        |n, cache: &HashMap<String, f64>, steal| usable_workers(n, &files, cache, cwd, cwd, steal);
+    let even = cache(&[8.0; 16]);
+    assert_eq!(usable(8, &even, Steal::OverShare), 8);
+    assert_eq!(usable(8, &even, Steal::All), 8);
+    // 16 for the big file, one for the other.
+    assert_eq!(usable(32, &even, Steal::OverShare), 17);
+    // Strict affinity: a file is never split.
+    assert_eq!(usable(8, &even, Steal::None), 2);
+    // One long test holds nearly all the time: one more worker takes the rest.
+    assert_eq!(usable(8, &cache(&[10.0, 0.1, 0.1]), Steal::OverShare), 3);
+    // Nothing heavy, or nothing timed yet: one worker per file.
+    assert_eq!(usable(8, &cache(&[0.01; 16]), Steal::OverShare), 2);
+    assert_eq!(usable(8, &HashMap::new(), Steal::OverShare), 2);
+    assert_eq!(usable(1, &even, Steal::OverShare), 1);
+    assert_eq!(usable_workers(8, &[], &even, cwd, cwd, Steal::OverShare), 1);
 }
 
 #[test]

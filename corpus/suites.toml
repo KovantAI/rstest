@@ -320,7 +320,9 @@ install = ["-r test-requirements.txt", "-e ."]
 repo = "https://github.com/agronholm/anyio"
 install = ["--group test", "-e .[trio]"]
 # subprocess-cancellation tests are load-sensitive
-rstest_args = ["-n", "4"]
+# lazy: 14.9s against 17.7s full, both at 100% parity (2026-12-29, 3 runs each);
+# at -n 4 the suite sits just under the size where auto would pick it.
+rstest_args = ["-n", "4", "--collect", "lazy"]
 # anyio's pytest plugin (loaded by anyio, starlette and fastapi) imports
 # `_pytest.python.CallSpec2`, deprecated in pytest 9.2 with a
 # PytestRemovedIn10Warning that `filterwarnings = error` turns into a session

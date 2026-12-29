@@ -85,6 +85,14 @@ between 0.x releases and are listed here.
   mode is kept. The first run with a cold cache no longer counts as the full
   measurement: it was scheduled without timings. See
   [Lazy collection](docs/concepts/lazy-collection.md#auto-default).
+- **Tests that skip from a slow fixture are scheduled by the time they take.**
+  A skip in setup has no call phase, so the duration cache left the test out
+  and its file looked free. With 16 tests that each waited 8s for a missing
+  Redis before skipping, `--collect lazy` kept them all on one worker: 130s.
+- **`--collect lazy` can use more workers than there are test files.** The
+  count was capped at the number of files, even when one file was heavy enough
+  to be split across workers. It now goes past that by as many workers as the
+  heavy file's tests can keep busy (never under `--dist loadfile`).
 - **Lazy collection calls `pytest_report_collectionfinish` once per worker.**
   Each batch of files a lazy worker collected called every plugin's hook
   again, for report lines a worker never shows. tach's plugin walks its whole

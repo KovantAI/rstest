@@ -435,6 +435,22 @@ impl Run {
         })
     }
 
+    /// Tests skipped in setup (a mark, or a fixture that called `pytest.skip`),
+    /// with their own setup and teardown seconds. They have no call phase, so
+    /// [`Run::learned_timings`] leaves them out, but a fixture that waits for a
+    /// missing server before it skips occupies the worker all the same.
+    pub fn skipped_timings(&self) -> impl Iterator<Item = (&String, f64, f64)> {
+        self.tests
+            .iter()
+            .filter(|(_, e)| {
+                !e.interrupted
+                    && !e.any_phase_failed()
+                    && e.duration.is_none()
+                    && e.setup.as_deref() == Some("skipped")
+            })
+            .map(|(id, e)| (id, e.own_setup_seconds(), e.own_teardown_seconds()))
+    }
+
     /// Flag a test that carried a wait `culprit` left behind; `fast` is the
     /// time to learn for it (see [`TestEntry::absorbed`]).
     pub fn mark_absorbed(&mut self, nodeid: &str, culprit: &str, fast: f64) {

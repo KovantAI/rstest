@@ -171,8 +171,18 @@ fn dispatch_run(
                     files.len()
                 ));
             }
+            // Explicit --dist load splits any file, loadfile none; the
+            // default splits only a file over the fair share.
+            let steal = lazy_steal(dist_explicit);
             let cfg = pool::PoolConfig {
-                n: n.min(files.len().max(1)),
+                n: lazy::usable_workers(
+                    n,
+                    &files,
+                    duration_cache.get(),
+                    &cwd,
+                    &crate::cache::base_dir(),
+                    steal,
+                ),
                 ..base_cfg
             };
             lazy::run_lazy_pool(
@@ -180,9 +190,7 @@ fn dispatch_run(
                 files,
                 duration_cache.get(),
                 durations.is_some(),
-                // Explicit --dist load splits any file, loadfile none; the
-                // default splits only a file over the fair share.
-                lazy_steal(dist_explicit),
+                steal,
                 // A shard is a partial suite: no journal (same as run_pool).
                 shard.is_none().then_some(dist.name()),
                 sink,
