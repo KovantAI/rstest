@@ -279,6 +279,36 @@ an xdist controller; rstest gives each worker its own report server, so the
 package runs unmodified at the full worker count (see
 [xdist hooks](../concepts/xdist-hooks.md#numprocesses-visibility)).
 
+## Incremental runs
+
+How much of a suite [`--incremental`](cli.md#-incremental) re-runs after an edit to one
+function. Each figure is the mean over 8 to 10 edited functions per kind of
+edit, at `-n 4` with `--cov=.`, as a share of the suite.
+
+| Suite | Tests | Function body: needed | Function body: re-ran | Comment | Test function | Rename, move or delete |
+|---|--:|--:|--:|--:|--:|--:|
+| attrs | 1,391 | 12% | 24% | 0% | 0.1% | 52-72% |
+| click | 1,697 | 9% | 19% | 0% | 10% | 78-100% |
+| itsdangerous | 297 | 46% | 51% | 0% | 4% | 100% |
+| jinja2 | 911 | 8% | 18% | 0% | 0.1% | 89-100% |
+| markupsafe | 80 | 8% | 8% | 0% | 6% | 100% |
+| packaging | 61,570 | 6% | 8% | 0% | 0% | 40-43% |
+
+"Needed" is the share of tests that ran the edited function. The last three
+columns are what re-ran. No needed test was skipped in any suite.
+
+- **It pays off on body, comment and test edits.** Renaming, moving or deleting
+  a function changes the module itself, so every test that imports it re-runs,
+  often most of the suite.
+- **Some tests re-run every time** and are left out of the percentages: 26 in
+  click, 14 in jinja2, 8 in attrs, at most 1 in the others. jinja2's use a
+  template that one of its tests touches on every run.
+
+Raw:
+[`2026-12-30-incremental-hits.json`, and `2026-12-30-incremental-hits-jinja2-fixed.json` for jinja2](https://github.com/KovantAI/rstest/tree/main/corpus/bench-results).
+Reproduce: `python3 corpus/incremental_hits.py --only click,attrs --probes 10
+--stratify --follow-up`.
+
 ## Fork pool on Linux
 
 [`--fork-pool=app`](cli.md#-fork-pool) against plain worker spawns, on a
