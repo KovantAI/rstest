@@ -1,6 +1,6 @@
 use super::{
-    build_run_meta, validate_regress_ratio, warn_cov_only_in_addopts, warn_doctor_gate_passthrough,
-    write_run_reports, GateVerdicts,
+    build_run_meta, validate_regress_ratio, warn_doctor_gate_passthrough, write_run_reports,
+    GateVerdicts,
 };
 use crate::reporting::report::Run;
 use std::time::Instant;
@@ -95,21 +95,6 @@ fn write_run_reports_writes_requested_formats_only() {
 
     let _ = std::fs::remove_file(&xml);
     let _ = std::fs::remove_file(&html);
-}
-
-#[test]
-fn warn_cov_only_in_addopts_fires_only_in_the_pool_without_cli_cov() {
-    let warns = |cli, eff, pooled| {
-        let mut buf = Vec::new();
-        warn_cov_only_in_addopts(&mut buf, cli, eff, pooled);
-        !buf.is_empty()
-    };
-    assert!(warns(false, true, true));
-    // --cov on the command line: rstest combines and reports.
-    assert!(!warns(true, true, true));
-    // In-process session: pytest-cov reports on its own.
-    assert!(!warns(false, true, false));
-    assert!(!warns(false, false, true));
 }
 
 #[test]

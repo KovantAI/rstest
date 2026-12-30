@@ -27,9 +27,10 @@ rstest <COMMAND> [OPTIONS]
     `addopts` (ini / `[tool.pytest.ini_options]`) or in `PYTEST_ADDOPTS` never
     reaches rstest: it goes to the pytest session inside each worker. For
     example `addopts = --reruns 2` gives no reruns under the pool, and
-    `addopts = --junitxml=x.xml` writes no file at `-n 2` or more. Copy these
-    flags to the command line or, where a key exists, `[tool.rstest]`, and delete
-    them from `addopts` once no pytest job reads them.
+    `addopts = --junitxml=x.xml` writes no file at `-n 2` or more. rstest warns
+    about these, and about `-n`, `--dist` and `--cov`, at the start of a
+    parallel run. Copy these flags to the command line or, where a key exists,
+    `[tool.rstest]`, and delete them from `addopts` once no pytest job reads them.
 
 Subcommands (`try`, `evaluate`, `plugin-check`, `migrate-check`,
 `xdist-removal-check`, `audit`, `bisect`, `replay`, `shard-verify`,

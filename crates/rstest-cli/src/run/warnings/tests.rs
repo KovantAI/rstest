@@ -96,3 +96,138 @@ fn one_worker_pool_note_only_for_reruns() {
     // `--watch --incremental` uses the same pool with no --reruns: no note.
     assert_eq!(note(0), "");
 }
+
+/// The warnings for `cli` with ini `addopts` and `PYTEST_ADDOPTS = env`, in a
+/// pool of `n`. `session` are the pytest args from the command line.
+fn addopts_warnings(cli: &[&str], n: usize, ini: &str, env: &str, session: &[&str]) -> Vec<String> {
+    use clap::Parser;
+    let held = crate::test_env::lock();
+    let _env = crate::test_env::set_var(&held, "PYTEST_ADDOPTS", env);
+    let dir = tempdir();
+    std::fs::write(
+        dir.join("pytest.ini"),
+        format!("[pytest]\naddopts = {ini}\n"),
+    )
+    .unwrap();
+    let cli = crate::cli::Cli::parse_from([&["rstest"], cli].concat());
+    let out = super::ignored_addopts_warnings(&cli, n, true, &dir, &sv(session));
+    let _ = std::fs::remove_dir_all(&dir);
+    out
+}
+
+fn tempdir() -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "rstest-addopts-warn-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn ignored_addopts_flags_warn_in_every_spelling() {
+    for (addopts, flag, setting) in [
+        ("--junitxml=r.xml", "--junitxml=r.xml", None),
+        ("--junitxml r.xml", "--junitxml r.xml", None),
+        ("--junit-xml=r.xml", "--junit-xml=r.xml", None),
+        ("--reruns 2", "--reruns 2", Some("reruns = 2")),
+        ("--reruns=2", "--reruns=2", Some("reruns = 2")),
+        ("--reruns 0 --reruns 3", "--reruns 3", Some("reruns = 3")),
+        ("-n 0", "-n 0", Some("numprocesses = 0")),
+        ("-n4", "-n4", Some("numprocesses = 4")),
+        ("-n auto -n 4", "-n 4", Some("numprocesses = 4")),
+        (
+            "--numprocesses=4",
+            "--numprocesses=4",
+            Some("numprocesses = 4"),
+        ),
+        (
+            "--dist loadfile",
+            "--dist loadfile",
+            Some("dist = \"loadfile\""),
+        ),
+        (
+            "--dist=loadscope",
+            "--dist=loadscope",
+            Some("dist = \"loadscope\""),
+        ),
+        (
+            "--dist load --dist loadgroup",
+            "--dist loadgroup",
+            Some("dist = \"loadgroup\""),
+        ),
+        ("--dist each", "--dist each", Some("dist = \"each\"")),
+    ] {
+        let setting = setting.map_or(String::new(), |s| format!(" or set [tool.rstest] {s}"));
+        let want = vec![format!(
+            "rstest: {flag} in addopts/PYTEST_ADDOPTS has no effect in a parallel run; \
+             pass it on the rstest command line{setting}"
+        )];
+        assert_eq!(addopts_warnings(&[], 2, addopts, "", &[]), want, "ini");
+        assert_eq!(addopts_warnings(&[], 2, "-q", addopts, &[]), want, "env");
+        let over = format!("addopts={addopts}");
+        assert_eq!(
+            addopts_warnings(&[], 2, "-q", "", &["-o", &over]),
+            want,
+            "-o"
+        );
+    }
+    let all = "-n 4 --dist loadgroup --reruns 2 --junitxml=r.xml --cov=pkg";
+    assert_eq!(addopts_warnings(&[], 2, all, "", &[]).len(), 5);
+    // `-o addopts=` clears them all.
+    assert!(addopts_warnings(&[], 2, all, "", &["-o", "addopts="]).is_empty());
+}
+
+#[test]
+fn ignored_addopts_flags_are_silent_when_nothing_is_lost() {
+    for (cli, n, addopts) in [
+        // rstest has its own value.
+        (&["--junitxml", "own.xml"][..], 2, "--junitxml=r.xml"),
+        (&["--reruns", "1"], 2, "--reruns 2"),
+        (&["--reruns", "0"], 2, "--reruns 2"),
+        (&["-n", "2"], 2, "-n 4"),
+        (&["--dist", "load"], 2, "--dist loadgroup"),
+        // The value is what rstest does anyway.
+        (&[], 2, "--reruns 0"),
+        (&[], 2, "--reruns 2 --reruns 0"),
+        (&[], 2, "--junitxml="),
+        (&[], 2, "-n auto"),
+        (&[], 2, "-n logical"),
+        (&[], 2, "-n 4 -n auto"),
+        (&[], 2, "--dist load"),
+        (&[], 2, "--dist worksteal"),
+        (&[], 2, "--dist no"),
+        (&[], 2, "--dist loadgroup --dist load"),
+        // One worker: neither the count nor the grouping matters.
+        (&[], 1, "-n 4 --dist loadgroup"),
+        (&[], 2, "-q -p no:cacheprovider --reruns-delay 2"),
+    ] {
+        let got = addopts_warnings(cli, n, addopts, "", &[]);
+        assert!(got.is_empty(), "{cli:?} {addopts}: {got:?}");
+    }
+}
+
+#[test]
+fn cov_only_in_addopts_warns_unless_on_the_command_line() {
+    let got = addopts_warnings(&[], 2, "--cov=pkg", "", &[]);
+    assert_eq!(got.len(), 1);
+    assert!(got[0].starts_with("rstest: --cov is set only in addopts/PYTEST_ADDOPTS:"));
+    assert!(addopts_warnings(&[], 2, "--cov=pkg", "", &["--cov=pkg"]).is_empty());
+}
+
+#[test]
+fn ignored_addopts_flags_are_silent_outside_the_pool() {
+    use clap::Parser;
+    // In-process, pytest and its plugins honor every one of them.
+    let cli = crate::cli::Cli::parse_from(["rstest"]);
+    let args = sv(&["-o", "addopts=--cov=pkg --junitxml=r.xml --reruns 2 -n 4"]);
+    let dir = std::env::temp_dir();
+    assert!(super::ignored_addopts_warnings(&cli, 0, false, &dir, &args).is_empty());
+    assert_eq!(
+        super::ignored_addopts_warnings(&cli, 2, true, &dir, &args).len(),
+        4
+    );
+}

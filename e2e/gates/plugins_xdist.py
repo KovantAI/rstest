@@ -134,6 +134,44 @@ def gate_pytest_rerunfailures_xdist_no_sock_port_(g, args, binary):
     )
 
 
+def gate_addopts_flags_ignored_in_the_pool(g, args, binary):
+    """A flag rstest owns, set only in addopts, does nothing in the pool: say so."""
+    print("== ignored addopts flags warn ==")
+    rf_venv = Path(args.venv + "-rerunfailures").resolve()
+    make_venv(rf_venv, extra_deps=["pytest-rerunfailures", "pytest-xdist"])
+    grf = Gate(binary, rf_venv)
+    grf.write("ao/test_ao.py", "def test_a(): assert True\ndef test_b(): assert True\n")
+    adir = grf.tmp / "ao"
+    note = "in addopts/PYTEST_ADDOPTS has no effect in a parallel run"
+
+    def warned(r):
+        return [line for line in r.stderr.splitlines() if note in line]
+
+    for addopts, own, fix in (
+        ("--junitxml=r.xml", "--junitxml=own.xml", "pass it on the rstest command line"),
+        ("--reruns 2", "--reruns=1", "[tool.rstest] reruns = 2"),
+        ("--dist loadfile", "--dist=load", '[tool.rstest] dist = "loadfile"'),
+    ):
+        grf.write("ao/pytest.ini", f"[pytest]\naddopts = {addopts}\n")
+        r = grf.run("-n", "2", cwd=adir)
+        lines = warned(r)
+        check(
+            f"addopts {addopts}: one warning at -n 2, exit 0",
+            r.returncode == 0 and len(lines) == 1 and addopts in lines[0] and fix in lines[0],
+            f"rc={r.returncode} {r.stderr[-400:]}",
+        )
+        for quiet in (("-n", "0"), ("-n", "2", own)):
+            r = grf.run(*quiet, cwd=adir)
+            check(
+                f"addopts {addopts}: silent with {' '.join(quiet)}",
+                r.returncode == 0 and not warned(r),
+                f"rc={r.returncode} {r.stderr[-400:]}",
+            )
+    grf.write("ao/pytest.ini", "[pytest]\n")
+    r = grf.run("-n", "2", cwd=adir, env_extra={"PYTEST_ADDOPTS": "--reruns 2"})
+    check("PYTEST_ADDOPTS --reruns 2 warns", len(warned(r)) == 1, r.stderr[-400:])
+
+
 def gate_pdb_with_addopts_n_and_xdist(g, args, binary):
     print("== --pdb with addopts -n and pytest-xdist installed ==")
     # xdist's tryfirst pytest_cmdline_main raised "--pdb is incompatible with

@@ -73,21 +73,6 @@ fn warn_doctor_gate_passthrough(w: &mut dyn Write, gate_empty: bool, passthrough
     }
 }
 
-/// `--cov` only in `addopts` / `PYTEST_ADDOPTS`: pytest-cov measures in every
-/// pool worker but rstest decides from its own command line whether to
-/// combine and report, so nothing is combined, no `coverage.xml` is written,
-/// and the run still exits 0. Silent until this warning (see coverage.md).
-fn warn_cov_only_in_addopts(w: &mut dyn Write, cli_cov: bool, effective_cov: bool, pooled: bool) {
-    if pooled && effective_cov && !cli_cov {
-        let _ = writeln!(
-            w,
-            "rstest: --cov is set only in addopts/PYTEST_ADDOPTS: coverage is measured \
-             per worker but not combined or reported (no coverage.xml); pass --cov \
-             on the rstest command line"
-        );
-    }
-}
-
 /// The `--durations-regress` ratio must be strictly > 1.0: a test is a
 /// regression only when it is *slower* than baseline by that factor.
 pub(super) fn validate_regress_ratio(ratio: f64) -> Result<()> {
@@ -165,9 +150,7 @@ pub(super) fn run_post_gates(
 ) -> Result<i32> {
     let GateCtx { cfg, post, args } = ctx;
     let RunConfig {
-        ref doctor_gate,
-        ref scope,
-        ..
+        ref doctor_gate, ..
     } = *cfg;
     let passthrough = cfg.path.is_passthrough();
     let PostRun {
@@ -196,16 +179,6 @@ pub(super) fn run_post_gates(
     // Runs BEFORE the cache-push below so this run's coverage-index slice is
     // materialized (covtool overwrites the local index) in time to be published.
     let has_cov = crate::session_args::coverage_requested(args);
-    if !passthrough {
-        warn_cov_only_in_addopts(
-            sink.err(),
-            has_cov,
-            crate::session_args::coverage_requested(
-                &crate::incremental::cov_scope::effective_pytest_args(scope, args),
-            ),
-            cfg.path.is_pool(),
-        );
-    }
     let want_diff = cfg.cov_diff_fail_under.is_some() || cfg.cov_diff_json.is_some();
     if want_diff && !has_cov && !passthrough {
         sink.warn("rstest: diff coverage needs --cov (no coverage data to score); ignoring");
