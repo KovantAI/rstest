@@ -283,6 +283,11 @@ struct LazyLoop<'a> {
     /// with reruns off, so a duplicate entry would run the test twice.
     journaled: HashSet<String>,
     collect_skipped: HashSet<String>,
+    /// Files no worker has reported collected yet. `file_queue` and the
+    /// workers' own lists can't say: a stopping run drops what they held.
+    uncollected: HashSet<String>,
+    /// Distinct tests collected, for `shard-verify`.
+    collected: u64,
 }
 
 impl<'a> LazyLoop<'a> {
@@ -314,6 +319,8 @@ impl<'a> LazyLoop<'a> {
         let recorder =
             crate::timeline::Recorder::new(if journaling { n } else { 0 }, pr.spawn_start);
         Ok(Self {
+            uncollected: file_order.iter().cloned().collect(),
+            collected: 0,
             cfg,
             steal,
             journal_dist,
@@ -543,6 +550,8 @@ impl<'a> LazyLoop<'a> {
         let (pr, ctl) = (&mut self.pr, &mut self.ctl);
         pr.run.deselected += deselected;
         ctl.total_items += ids.len();
+        self.uncollected.remove(&path);
+        self.collected += ids.iter().collect::<HashSet<_>>().len() as u64;
         pr.prog.set_total(ctl.total_items);
         pr.sources.record(&ids);
         if let Some(id) = ids.first() {
@@ -837,8 +846,7 @@ impl<'a> LazyLoop<'a> {
         // Files left uncollected (-x/--maxfail or a collection error stopped the
         // run) make `total_items` a partial count; record 0 then, which skips
         // replay's size-drift check instead of flagging a suite change.
-        let fully_collected = self.file_queue.is_empty()
-            && states.iter().all(|s| s.extra.uncollected_files.is_empty());
+        let fully_collected = self.uncollected.is_empty();
         // -x can stop the run before every file is collected, leaving the count
         // unsettled: the collected files still bound it better than what reported.
         pr.run.cap_total = Some(ctl.fail_count.total.unwrap_or(ctl.total_items));
@@ -869,9 +877,16 @@ impl<'a> LazyLoop<'a> {
         let mut out = self
             .pr
             .finish(workers, self.cfg.reruns, self.collect_aborted);
-        // Lazy collection shards at file granularity with no global nodeid hash,
-        // so shard-verify does not cover lazy runs (no collection hash), and it
-        // records no `collect_seconds`: per-file collection timed under every
+        // What `shard-verify` needs from the pool; the dispatch adds the shard's
+        // files, or drops it all when the run is no shard.
+        let mut uncollected: Vec<String> = self.uncollected.into_iter().collect();
+        uncollected.sort_unstable();
+        out.run.shard_files = Some(crate::reporting::report::ShardFiles {
+            collected: self.collected,
+            uncollected,
+            ..Default::default()
+        });
+        // Lazy records no `collect_seconds`: per-file collection timed under every
         // worker's contention sums to far more than one eager worker's collection
         // (2x on pandas at -n 14), and lazy runs refreshing it would ratchet the
         // auto-lazy budget up. Only eager runs measure what lazy saves.

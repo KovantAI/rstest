@@ -564,7 +564,7 @@ fn write_final_report_json(ctx: GateCtx, outcome: &pool::PoolOutcome) -> Result<
     run_meta.warm = outcome.warm.clone();
     // Stamp the sharding identity so `rstest shard-verify` can reconcile the
     // per-shard reports. Only when we have a full-collection hash (parallel
-    // full-collect path); the lazy path carries none.
+    // full-collect path); a lazy shard carries `Run::shard_files` instead.
     if let (Some((k, total)), Some(hash)) = (shard, &outcome.collection_hash) {
         run_meta.shard = Some(report::ShardMeta {
             k,

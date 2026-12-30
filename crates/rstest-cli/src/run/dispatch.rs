@@ -6,6 +6,7 @@ use anyhow::Result;
 use super::lazy::{lazy_roots, lazy_steal, DurationCache};
 use super::RunConfig;
 use crate::cli::Cli;
+use crate::reporting::report::ShardFiles;
 use crate::reporting::sink::Sink;
 use crate::scheduling::pool::{self, lazy};
 use crate::scheduling::{session, shard, worker};
@@ -103,9 +104,6 @@ fn dispatch_run(
              the journal was recorded from a pool run"
         );
     }
-    // Only the explicit cap travels here: without one, the pool sizes each
-    // test's watchdog from the timeout the worker reports at item_start.
-    let watchdog = worker_timeout.map(std::time::Duration::from_secs);
     // Compiled once and shared by both pool paths (a config-struct field, so it
     // must outlive the borrow); the passthrough path below ignores it.
     let only_rerun = cfg
@@ -122,7 +120,9 @@ fn dispatch_run(
         maxfail: parse_maxfail(args),
         reruns,
         only_rerun: &only_rerun,
-        worker_timeout: watchdog,
+        // Only the explicit cap travels here: without one, the pool sizes each
+        // test's watchdog from the timeout the worker reports at item_start.
+        worker_timeout: worker_timeout.map(std::time::Duration::from_secs),
         known_flaky,
         worker_env,
         fork_prewarm: cfg.fork_pool.is_some(),
@@ -156,16 +156,20 @@ fn dispatch_run(
             // `collect_lazy` already resolved these (memoized), so Some.
             let paths = lazy_roots(python, args).unwrap_or_default();
             let mut files = collect::collect_test_files(&paths, &project)?;
+            let root = crate::cache::base_dir();
+            let mut stamp = None;
             if let Some((k, total)) = shard {
                 let before = files.len();
-                files = shard::shard_files(
-                    &files,
-                    duration_cache.get(),
-                    &cwd,
-                    &crate::cache::base_dir(),
+                let all = shard::file_keys(&files, &cwd, &root);
+                files = shard::shard_files(&files, duration_cache.get(), &cwd, &root, k, total);
+                stamp = Some(ShardFiles {
                     k,
-                    total,
-                );
+                    n: total,
+                    files_hash: shard::files_hash(&all),
+                    files_total: before as u64,
+                    files: shard::file_keys(&files, &cwd, &root),
+                    ..Default::default()
+                });
                 sink.warn(&format!(
                     "rstest: shard {k}/{total} -> {} of {before} test file(s)",
                     files.len()
@@ -176,10 +180,10 @@ fn dispatch_run(
             let steal = lazy_steal(dist_explicit);
             let costs = duration_cache.file_costs(args);
             let cfg = pool::PoolConfig {
-                n: lazy::usable_workers(n, &files, costs, &cwd, &crate::cache::base_dir(), steal),
+                n: lazy::usable_workers(n, &files, costs, &cwd, &root, steal),
                 ..base_cfg
             };
-            lazy::run_lazy_pool(
+            let mut out = lazy::run_lazy_pool(
                 &cfg,
                 files,
                 costs,
@@ -189,7 +193,14 @@ fn dispatch_run(
                 // A shard is a partial suite: no journal (same as run_pool).
                 shard.is_none().then_some(dist.name()),
                 sink,
-            )?
+            )?;
+            let pool = out.run.shard_files.take().unwrap_or_default();
+            out.run.shard_files = stamp.map(|s| ShardFiles {
+                collected: pool.collected,
+                uncollected: shard::file_keys(&pool.uncollected, &cwd, &root),
+                ..s
+            });
+            out
         } else {
             if dist == pool::Dist::Each && reruns > 0 {
                 anyhow::bail!(
