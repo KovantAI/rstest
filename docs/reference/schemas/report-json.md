@@ -35,6 +35,20 @@ Failures with one cause: the same exception type, message (numbers and addresses
 | `message` | string | yes | The first member's exception message (first line). |
 | `nodeids` | array of string | yes | The failed tests, sorted. |
 
+### ShardFiles
+
+What a `--collect lazy --shard K/N` run covered. Lazy shards split files and never build the full test list, so `shard-verify` checks them by file.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `collected` | integer | yes | Number of tests this shard collected. |
+| `files` | array of string | yes | The files this shard took, relative to the rootdir. |
+| `files_hash` | string | yes | sha256 of every test file's path before the split, sorted (identical across shards). |
+| `files_total` | integer | yes | Number of test files before the split. |
+| `k` | integer | yes | This shard's index (1-based). |
+| `n` | integer | yes | Total shard count. |
+| `uncollected` | array of string | yes | Those of `files` the run ended without collecting. |
+
 ### ShardJson
 
 Sharding identity block (only under `--shard`).
@@ -60,7 +74,8 @@ Run-level envelope for the report document.
 | `plugins` | array of string | no | The `pytest11` entry-point plugins the workers loaded, as `<name> <version>`. Absent when none were, or no worker reported them (nothing ran, or the reporting worker crashed). |
 | `runner` | string | yes | Constant producer tag: always `"rstest"`. |
 | `schema` | integer | yes | Document schema version. |
-| `shard` | ShardJson | no | Sharding identity; present only under `--shard K/N`. |
+| `shard` | ShardJson | no | Sharding identity; present only under `--shard K/N` with full collection. |
+| `shard_files` | ShardFiles | no | The shard's files; present only under `--shard K/N` with `--collect lazy`. |
 | `started_at_epoch` | integer | yes | Unix epoch (seconds) the run started. |
 | `warm_template` | WarmTemplateJson or null | no | The `--fork-pool=app` warm template this run's workers were forked from; present only when one imported the app this run. |
 | `workers` | integer | yes | Worker count for the run (`-n`). |
