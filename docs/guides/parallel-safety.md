@@ -364,7 +364,8 @@ Replace `myapp.db` with the module that holds your engine, and `create_all`
 with your migrations if you use them. If your app reads its URL from another
 setting, set that one instead. Each worker gets its own `app_gw0`, `app_gw1`,
 ... database (`app_master` below `-n 2`), so nothing collides. The databases are
-kept and reused by the next run.
+kept and reused by the next run. Under pytest-xdist, whose controller imports
+the conftest first, the names come out as `app_master_gw0` instead.
 
 Two server limits to check, for Django too:
 
