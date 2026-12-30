@@ -150,7 +150,7 @@ fn a_new_test_that_needs_another_file_fails_the_run_and_replays() {
 }
 
 #[test]
-fn a_sharded_run_keeps_the_failing_rounds_journal() {
+fn a_sharded_run_keeps_its_own_and_the_failing_rounds_journal() {
     let Some(repo) = Repo::new("shard") else {
         return;
     };
@@ -166,8 +166,7 @@ fn a_sharded_run_keeps_the_failing_rounds_journal() {
     repo.write("test_new.py", &format!("import pathlib\n\n{body}"));
     let (code, out) = repo.run(&["-n", "2", "--shard", "1/2", "--stress-new", "1"]);
     assert_eq!(code, 1, "{out}");
-    let replay = repo.dir.join(".rstest_cache/replay");
-    assert!(!replay.join("latest.json").exists(), "{out}");
+    assert_eq!(repo.json("replay/latest.json")["shard"], "1/2", "{out}");
     let (code, out) = repo.run(&["replay", "--journal", ".rstest_cache/replay/stress.json"]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("failed"), "{out}");

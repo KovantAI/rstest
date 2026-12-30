@@ -82,6 +82,10 @@ pub struct Journal {
     /// on journals written before 0.16; replay ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<Timeline>,
+    /// `K/N` when the recording run was one `--shard` of the suite, so
+    /// `assignment` holds only that shard's tests. Informational.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shard: Option<String>,
 }
 
 /// Busy spans of one pool run, in ms since the pool spawned.
@@ -137,7 +141,13 @@ impl Journal {
             collection_size,
             assignment,
             timeline: None,
+            shard: None,
         }
+    }
+
+    /// Tests the recording run started: a shard's own, not the whole suite's.
+    pub(crate) fn assigned(&self) -> usize {
+        self.assignment.iter().map(Vec::len).sum()
     }
 
     pub(crate) fn pinned(&self) -> PinnedSchedule {
@@ -273,7 +283,7 @@ pub fn load(run_id: Option<&str>, path: Option<&Path>) -> Result<Journal> {
     if !file.exists() {
         anyhow::bail!(
             "no replay journal at {}. Only parallel runs record one (-n >= 2, not \
-             --dist each / --shard); run the suite that way once, or \
+             --dist each); run the suite that way once, or \
              pass --journal <file> for a downloaded CI artifact",
             file.display()
         );
@@ -310,6 +320,13 @@ fn validate(journal: &Journal) -> Result<()> {
             journal.workers,
             journal.assignment.len()
         );
+    }
+    // Printed as is, and a journal may be a downloaded artifact: accept only
+    // digits and the slash.
+    if let Some(s) = &journal.shard {
+        if !s.bytes().all(|b| b.is_ascii_digit() || b == b'/') {
+            anyhow::bail!("records a malformed shard {s:?}");
+        }
     }
     Ok(())
 }

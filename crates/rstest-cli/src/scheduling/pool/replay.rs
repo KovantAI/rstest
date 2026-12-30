@@ -184,14 +184,17 @@ fn warn_replay_drift(
         .collection_hash
         .as_deref()
         .is_some_and(|h| h != hash.as_str());
-    if *count == 0 && pin.collection_size > 0 {
+    // collection_size is 0 when a lazy run did not count the whole suite.
+    let assigned = pin.assignment.iter().map(Vec::len).sum::<usize>() as u64;
+    let had = pin.collection_size.max(assigned);
+    if *count == 0 && had > 0 {
         // Nothing collected is not "the suite changed": it is almost always
         // the wrong directory or a recorded path that doesn't exist here.
         sink.warn(&format!(
             "rstest: replay: collected no tests here (the journal had {}). Run replay from \
              the directory the recording ran in, and check that the recorded test paths \
              exist on this machine.",
-            pin.collection_size
+            had
         ));
     } else if size_drift || hash_drift {
         sink.warn(&format!(

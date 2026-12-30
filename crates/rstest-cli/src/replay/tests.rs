@@ -17,6 +17,7 @@ pub(crate) fn journal(uid: &str, assignment: Vec<Vec<&str>>) -> Journal {
             .map(|w| w.into_iter().map(String::from).collect())
             .collect(),
         timeline: None,
+        shard: None,
     }
 }
 
@@ -329,4 +330,16 @@ fn canonical_lenient_returns_an_unresolvable_path_as_is() {
     // No ancestor of a missing relative path canonicalizes (not even "").
     let p = Path::new("no-such-dir-xyz/f.py");
     assert_eq!(canonical_lenient(p), p);
+}
+
+#[test]
+fn a_journals_shard_must_be_plain_k_of_n() {
+    let mut j = journal("u", vec![vec!["a"], vec!["b"]]);
+    j.shard = Some("2/10".into());
+    assert!(validate(&j).is_ok());
+    // Printed before replaying: no spelling that carries control characters.
+    for bad in ["x", "\r1/2", "1/2\n"] {
+        j.shard = Some(bad.into());
+        assert!(validate(&j).is_err(), "{bad:?}");
+    }
 }

@@ -11,6 +11,7 @@ Source: `report --timeline --json`
 | `pool_seconds` | number | yes | Pool wall time: spawn to the end of the run. |
 | `run_uid` | string | yes | The recorded run's uid. |
 | `schema` | integer | yes | Document schema version. |
+| `shard` | string or null | no | `K/N` when the run was one `--shard` of the suite; absent otherwise. |
 | `untracked` | integer | yes | Rerun attempts and redistributed tests the journal does not time; their time shows as idle. |
 | `workers` | integer | yes | Worker count. |
 | `workers_detail` | array of WorkerRow | yes | One row per worker. |

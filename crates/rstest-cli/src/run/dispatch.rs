@@ -190,8 +190,7 @@ fn dispatch_run(
                 duration_cache.get(),
                 durations.is_some(),
                 steal,
-                // A shard is a partial suite: no journal (same as run_pool).
-                shard.is_none().then_some(dist.name()),
+                (dist.name(), shard),
                 sink,
             )?;
             let pool = out.run.shard_files.take().unwrap_or_default();
