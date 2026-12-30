@@ -1,6 +1,7 @@
 """e2e gate sections: dispatch."""
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -363,8 +364,10 @@ def gate_rootdir_matches_pytest(g, args, binary):
 
 def gate_auto_lazy_long_pole_budget(g, args, binary):
     print("== auto-lazy long-pole budget ==")
-    # Auto-lazy keeps full collection when one file would run long past its
-    # per-worker share, unless lazy saves more than that: every eager worker
+    # Auto-lazy keeps full collection when one file kept whole (--dist
+    # loadfile) would run long past its per-worker share, unless lazy saves more
+    # than that. The default --dist splits the file, so it holds nothing up.
+    # What lazy saves: every eager worker
     # re-collects the whole suite, which collect.json records. 2,000 tests x
     # 8 workers clears the size gate; the seeded timings put test_big.py ~31s
     # past its share. Every run rewrites both caches, so each check re-seeds.
@@ -377,6 +380,10 @@ def gate_auto_lazy_long_pole_budget(g, args, binary):
         g.write(f"autolazy/{f}", body)
     cache = proj / ".rstest_cache"
 
+    def key(*args):  # selection::selection_key
+        raw = b"".join(a.encode() + b"\0" for a in args) + b"\1"
+        return hashlib.sha256(raw + os.environ.get("PYTEST_ADDOPTS", "").encode()).hexdigest()
+
     def seed(collect, mode_walls=None):
         cache.mkdir(parents=True, exist_ok=True)
         timings = {
@@ -387,20 +394,24 @@ def gate_auto_lazy_long_pole_budget(g, args, binary):
         (cache / "durations.json").write_text(
             json.dumps({"schema": 1, "tests": timings}), encoding="utf-8"
         )
+        # A run records what its tests really cost, which would win over the seed.
+        (cache / "selected_files.json").unlink(missing_ok=True)
         (cache / "collect.json").unlink(missing_ok=True)
         if collect is not None:
             (cache / "collect.json").write_text(
-                json.dumps({"schema": 1, "secs": collect, "epoch": 0}), encoding="utf-8"
+                json.dumps({"schema": 2, "runs": [[key(), {"secs": collect, "epoch": 0}]]}),
+                encoding="utf-8",
             )
         # Every run records its mode's wall: start each check from a known one.
         (cache / "mode_wall.json").unlink(missing_ok=True)
         if mode_walls is not None:
             (cache / "mode_wall.json").write_text(
-                json.dumps({"schema": 1, **mode_walls}), encoding="utf-8"
+                json.dumps({"schema": 2, "runs": [[f"{key()}:8", mode_walls]]}),
+                encoding="utf-8",
             )
 
-    def picked_lazy():
-        r = g.run("-n", "8", cwd=proj)
+    def picked_lazy(*extra):
+        r = g.run("-n", "8", *extra, cwd=proj)
         return r.returncode == 0 and "auto-selected lazy" in r.stderr, r
 
     for collect, want, label in [
@@ -409,18 +420,22 @@ def gate_auto_lazy_long_pole_budget(g, args, binary):
         (5.0, False, "too little collection saved: full"),
     ]:
         seed(collect)
-        lazy, r = picked_lazy()
+        lazy, r = picked_lazy("--dist", "loadfile")
         check(
             f"auto-lazy: {label}",
             lazy == want and r.returncode == 0,
             f"rc={r.returncode} " + r.stderr[-300:],
         )
 
+    seed(None)
+    lazy, r = picked_lazy()
+    check("auto-lazy: the default --dist splits the long file: lazy", lazy, r.stderr[-300:])
+
     # The outcome guard: with the budget allowing lazy, a recorded lazy run
     # that took longer than the recorded full run (same workers, same suite)
     # keeps auto on full collection; a faster one keeps lazy.
     def walls(full_secs, lazy_secs):
-        run = lambda secs: {"secs": secs, "workers": 8, "tests": 2000, "epoch": 0}  # noqa: E731
+        run = lambda secs: {"secs": secs, "tests": 2000, "epoch": 0}  # noqa: E731
         return {"full": run(full_secs), "lazy": run(lazy_secs)}
 
     for full_secs, lazy_secs, want, label in [
@@ -434,11 +449,12 @@ def gate_auto_lazy_long_pole_budget(g, args, binary):
             lazy == want and r.returncode == 0,
             f"rc={r.returncode} " + r.stderr[-300:],
         )
-    recorded_walls = json.loads((cache / "mode_wall.json").read_text())
+    recorded_walls = dict(json.loads((cache / "mode_wall.json").read_text())["runs"]).get(
+        f"{key()}:8", {}
+    )
     check(
         "auto-lazy: a parallel run records its mode's wall",
         (recorded_walls.get("lazy") or {}).get("tests") == 2000
-        and (recorded_walls.get("lazy") or {}).get("workers") == 8
         # seeded entries carry epoch 0; only a real recording stamps one
         and (recorded_walls.get("lazy") or {}).get("epoch", 0) > 0,
         f"mode_wall.json={recorded_walls} " + r.stdout[-300:] + r.stderr[-300:],
@@ -446,7 +462,7 @@ def gate_auto_lazy_long_pole_budget(g, args, binary):
     seed(None)
     r = g.run("-n", "8", "--collect", "full", cwd=proj)
     recorded = (
-        json.loads((cache / "collect.json").read_text())
+        dict(json.loads((cache / "collect.json").read_text())["runs"]).get(key(), {})
         if (cache / "collect.json").exists()
         else {}
     )

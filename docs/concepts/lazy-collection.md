@@ -9,7 +9,7 @@ streams back the nodeids.
 
 ## Auto-default
 
-![Nine checks in order (workers, size, dist, selection, features, doctests, file walk, balance, outcome); any failure keeps full collection, and passing all of them picks lazy.](../assets/lazy-auto.svg)
+![Ten checks in order (workers, size, dist, selection, features, doctests, file walk, balance, outcome, lost tests); any failure keeps full collection, and passing all of them picks lazy.](../assets/lazy-auto.svg)
 
 Setting neither `--collect` nor `[tool.rstest] collect` selects the
 strategy automatically. rstest picks `lazy` when all of these hold, and
@@ -38,37 +38,50 @@ strategy automatically. rstest picks `lazy` when all of these hold, and
   items.
 - **File walk:** every cached test's file is found by the lazy walk; a
   missing one means lazy would lose tests.
-- **Balance:** no file's cached time exceeds an even per-worker share
-  (`total time / workers`) by more than lazy saves each worker. Lazy runs
-  each file whole on one worker, so such a file holds up the run; but every
-  worker under full collection collects the whole suite, and lazy spares it
-  all but its own share of that. The allowance is the per-worker collection
-  time the last full-collection parallel run recorded
-  (`.rstest_cache/collect.json`) times
-  `1 - 1/workers`, and at least one second (all of it before anything is
-  recorded). pandas at `-n 14`: its heaviest file runs 7.8s past its share,
-  inside the roughly 10s each worker saves, and lazy takes 28s against 55s.
-  The check holds whatever `--dist` says: lazy can split such a file (see
-  [When it doesn't](#when-it-doesnt)), but auto doesn't count on the split.
-  Pass `--collect lazy` to try it (aiohttp at `-n 8`: 57s against 67s full).
+- **Balance:** no file holds up the run. By default
+  lazy splits a file whose cached time is more than a second over an even
+  per-worker share (`total time / workers`, see
+  [When it doesn't](#when-it-doesnt)), so such a file doesn't count. Two kinds
+  do: any file under `--dist loadfile`, and a file that is long only through
+  its number of very short tests (under 1ms on average), since every worker that
+  helps with it collects all of it again. Such a file may run
+  past the share, or past the longest single test when that is longer (full
+  collection can't split a test either), by what lazy saves each worker. Under
+  full collection every worker collects the whole suite, and lazy spares it all
+  but its own share of that. The allowance is the per-worker collection time
+  the last full-collection parallel run with the same args recorded
+  (`.rstest_cache/collect.json`) times `1 - 1/workers`, and at least one second
+  (all of it before anything is recorded).
 - **Outcome:** the last lazy run here wasn't more than 5% slower than the
   last full one. rstest records each parallel run's wall time per mode
-  (`.rstest_cache/mode_wall.json`), and once both modes have run at this
-  worker count on about the same suite (test counts within 5%), a slower
+  (`.rstest_cache/mode_wall.json`), and once both modes have run with the same
+  args and worker count on about the same suite (test counts within 5%), a slower
   lazy run keeps auto on full. The checks above can't see every cost: a
   suite whose files share one-time setup can pass them all and still run
   slower lazy (52s against 47s full on a 360-file flat test directory).
   Records age out like `wall.json`, and auto then tries lazy again.
   When a lazy run of the whole suite has no full run to compare with (none
-  recorded, aged out, or from another worker or test count), the next run with
-  the same args uses full collection once to measure it, and says so. A run
+  recorded for these args and workers, aged out, or from another test count),
+  the next run with the same args uses full collection once to measure it, and says so. A run
   with a cold cache is not recorded: it was scheduled without timings.
 
-The file walk and balance checks weigh only the files earlier runs with the
-same args reported tests from (`.rstest_cache/selected_files.json`): a tier
-that only `-m slow` selects, cached by one such run, doesn't keep a
-`-m "not slow"` run on full collection. The first run with new args weighs
-every cached file.
+- **Lost tests:** lazy isn't known to lose tests here. When a lazy run reports
+  fewer tests from an unchanged test file than the run before it with the same
+  args, auto uses full collection for those args from then on, and the run it
+  picked lazy for warns with the file and, when it can tell, the missing tests.
+  Editing the file gives lazy another try, and so does a full run that doesn't
+  find the tests either (a `conftest.py` change removed them, say). `--lf` and
+  `--sw` runs are not compared. A test that runs but fails only under lazy is
+  not detected.
+
+The file walk and balance checks weigh only the tests the last parallel run
+with the same args reported (`.rstest_cache/selected_files.json`), and so does
+the choice of which files lazy splits. A tier that only `-m slow` selects,
+cached by one such run, doesn't keep a `-m "not slow"` run on full collection,
+even when it shares its files with other tests. The first run with new args
+weighs every cached test. A run that covers only part of its selection (a
+shard, `--budget`, `--incremental`, one stopped by `-x` or Ctrl-C) is not
+recorded.
 
 The test count comes from `.rstest_cache/durations.json`, so a **cold cache
 counts as zero tests** and a suite's first run stays `full`; a warm run of a
@@ -165,6 +178,12 @@ anything runs. Some suites depend on that, usually without knowing:
   registered something (attrs' forward-reference and version-metadata
   tests fail under plain `pytest tests/test_forward_references.py`
   too; isolation exposes them, and lazy is just systematic isolation).
+- Tests that only **exist** because a sibling module was imported first.
+  pandas parametrizes `test_setitem_with_ea_name` over a dtype registry that
+  two other test files add to, so it has 17 tests under full collection and 15
+  under lazy (or under plain pytest, run alone). Nothing fails: the two tests
+  are just gone. When lazy was the automatic choice, rstest warns about this
+  and goes back to full collection (see the **Lost tests** check above).
 - Cross-file run-order pollution: rich's `test_table.py` mutates the
   `box.ASCII` singleton and never restores it; any scheduler that runs
   it before `test_box.py` (including plain pytest with the files

@@ -128,7 +128,7 @@ fn store_to(path: &Path, tests: HashMap<String, Timing>) {
 /// files again, so an unchanged file is read once and afterwards only
 /// `stat`ed, while an edit (new len or mtime) is re-hashed, which keeps a
 /// long-lived watch/serve process current.
-fn content_hash(path: &Path) -> Option<String> {
+pub(crate) fn content_hash(path: &Path) -> Option<String> {
     type Memo = HashMap<PathBuf, (u64, Option<SystemTime>, String)>;
     static MEMO: OnceLock<Mutex<Memo>> = OnceLock::new();
     let md = std::fs::metadata(path).ok()?;
@@ -308,6 +308,15 @@ impl<'a> Freshness<'a> {
     }
 }
 
+/// A test's own setup or teardown seconds as the cache stores them: nothing
+/// under [`MIN_SETUP_SECS`].
+pub(crate) fn recorded_setup(secs: f64) -> f64 {
+    match secs >= MIN_SETUP_SECS {
+        true => (secs * 1e4).round() / 1e4,
+        false => 0.0,
+    }
+}
+
 /// Load→prune→fold `add`→write the cache at `path`. Each added
 /// entry is tagged with its source: from `collected` when the run reported its
 /// rootdir (hash as collected), else the source a previous run recorded for the
@@ -324,15 +333,11 @@ fn persist_to(path: &Path, add: impl Iterator<Item = Learned>, collected: &Colle
         .map(|(id, t)| (id.clone(), t.src.clone()))
         .collect();
     let mut cache = fresh(raw, base);
-    let rounded = |s: f64| match s >= MIN_SETUP_SECS {
-        true => (s * 1e4).round() / 1e4,
-        false => 0.0,
-    };
     for (id, secs, setup, teardown) in add {
         let prev = cache.get(&id);
-        let setup = setup.map(rounded).or_else(|| prev?.setup);
+        let setup = setup.map(recorded_setup).or_else(|| prev?.setup);
         let teardown = teardown
-            .map(rounded)
+            .map(recorded_setup)
             .or_else(|| prev?.teardown)
             .filter(|&s| s > 0.0);
         let tagged = match collected.source(&id) {

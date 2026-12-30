@@ -6,8 +6,7 @@ rstest keeps two caches in your project, its own `.rstest_cache/` and pytest's `
 
 Each JSON file below carries a `schema` field, the version of its format. A
 file of another version, or one written by an older rstest without the field,
-is ignored and rebuilt by the next run, as if it were missing. The exception is
-`selected_files.json`, a plain list with no version.
+is ignored and rebuilt by the next run, as if it were missing.
 
 - `durations.json`: per-test call durations, merged over runs (a filtered
   run updates only the tests it ran), and the setup and teardown time of each
@@ -43,24 +42,30 @@ is ignored and rebuilt by the next run, as if it were missing. The exception is
   fingerprint, so it ages out on time instead: entries older than
   `RSTEST_WALL_TTL_DAYS` (default 30, `0` disables) are ignored on read.
 - `collect.json`: how long one worker spends collecting the whole suite, from
-  the last parallel run with full collection (lazy runs leave it as is).
+  the last parallel run with full collection (lazy runs leave it as is), for
+  each of the last 16 sets of run args (hashed, with `PYTEST_ADDOPTS`).
   Under full collection every worker repeats that, and
-  lazy collection saves it, so the automatic collection choice lets the
-  heaviest test file run that much past its per-worker share before it keeps
-  full collection ([Lazy collection](lazy-collection.md)). Same TTL as
+  lazy collection saves it, so the automatic collection choice lets a test
+  file that lazy can't split run that much past its per-worker share before it
+  keeps full collection ([Lazy collection](lazy-collection.md)). Same TTL as
   `wall.json`. Safe to delete; the choice then allows one second.
 - `mode_wall.json`: the last parallel run's wall time under each collection
-  mode (full and lazy), with its worker count, test count and a hash of its
-  args. Runs with a cold duration cache are not recorded. When lazy took
-  longer than full at the same worker count, the automatic choice keeps full
+  mode (full and lazy), with its test count, for each of the last 16
+  combinations of run args (hashed) and worker count, so a run of a few files
+  doesn't replace the whole suite's record. Runs with a cold duration cache and
+  runs that covered only part of their selection (a shard, `-x`) are not
+  recorded. When lazy took longer than full, the automatic choice keeps full
   collection ([Lazy collection](lazy-collection.md)). Same TTL as `wall.json`.
   Safe to delete; the choice then goes by the other checks alone.
 - `selected_files.json`: per set of run args (hashed, with
-  `PYTEST_ADDOPTS`), the files that reported tests in runs with those args,
-  for the last 16 such sets. The automatic collection choice weighs only
-  these files, so a tier one `-m` run cached doesn't decide for runs that
-  deselect it ([Lazy collection](lazy-collection.md)). Safe to delete; the
-  choice then weighs every cached file.
+  `PYTEST_ADDOPTS`), the files the last whole parallel run reported tests from,
+  each with those tests' total time, longest test and count, a hash of the
+  file, and whether lazy collection lost some of them, for the last 16 such
+  sets. The automatic collection choice, and lazy collection when it picks
+  the files to split, weigh only these tests, so a tier one `-m` run cached
+  doesn't decide for runs that deselect it
+  ([Lazy collection](lazy-collection.md)). Safe to delete; every cached test
+  then counts.
 - `flakes.json`: sparse record of tests that flaked (passed only on rerun,
   via [`--reruns`](../guides/flaky-tests.md) / `@pytest.mark.flaky`) or
   hard-failed, quarantined failures included. Used to surface repeat

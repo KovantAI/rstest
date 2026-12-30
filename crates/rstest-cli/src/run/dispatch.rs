@@ -104,9 +104,6 @@ fn dispatch_run(
              the journal was recorded from a pool run"
         );
     }
-    // Only the explicit cap travels here: without one, the pool sizes each
-    // test's watchdog from the timeout the worker reports at item_start.
-    let watchdog = worker_timeout.map(std::time::Duration::from_secs);
     // Compiled once and shared by both pool paths (a config-struct field, so it
     // must outlive the borrow); the passthrough path below ignores it.
     let only_rerun = cfg
@@ -123,7 +120,9 @@ fn dispatch_run(
         maxfail: parse_maxfail(args),
         reruns,
         only_rerun: &only_rerun,
-        worker_timeout: watchdog,
+        // Only the explicit cap travels here: without one, the pool sizes each
+        // test's watchdog from the timeout the worker reports at item_start.
+        worker_timeout: worker_timeout.map(std::time::Duration::from_secs),
         known_flaky,
         worker_env,
         fork_prewarm: cfg.fork_pool.is_some(),
@@ -179,13 +178,15 @@ fn dispatch_run(
             // Explicit --dist load splits any file, loadfile none; the
             // default splits only a file over the fair share.
             let steal = lazy_steal(dist_explicit);
+            let costs = duration_cache.file_costs(args);
             let cfg = pool::PoolConfig {
-                n: lazy::usable_workers(n, &files, duration_cache.get(), &cwd, &root, steal),
+                n: lazy::usable_workers(n, &files, costs, &cwd, &root, steal),
                 ..base_cfg
             };
             let mut out = lazy::run_lazy_pool(
                 &cfg,
                 files,
+                costs,
                 duration_cache.get(),
                 durations.is_some(),
                 steal,

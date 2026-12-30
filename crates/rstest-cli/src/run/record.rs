@@ -283,6 +283,94 @@ pub(super) fn write_merged_lastfailed(cache_dir: &str, run: &report::Run) {
     }
 }
 
+/// Whether the args select tests by what pytest's cache holds, so that the same
+/// args select other tests on the next run.
+fn selects_by_cache(args: &[String], scope: &std::path::Path) -> bool {
+    let project = crate::config::discover(scope, &mut std::io::sink());
+    crate::config::session_args(scope, args)
+        .iter()
+        .chain(&project.addopts)
+        .any(|a| {
+            matches!(
+                a.as_str(),
+                "--lf"
+                    | "--last-failed"
+                    | "--sw"
+                    | "--stepwise"
+                    | "--sw-skip"
+                    | "--stepwise-skip"
+                    | "--sw-reset"
+                    | "--stepwise-reset"
+            )
+        })
+}
+
+/// Files, and tests of a file, the lost-tests warning names.
+const LOSSES_SHOWN: usize = 5;
+
+/// The warning for tests an automatic lazy run no longer found: they did not
+/// run, and nothing else in the output says so.
+fn lost_tests_warning(losses: &[selection::Loss], run: &report::Run) -> String {
+    let total: usize = losses.iter().map(|l| l.before - l.now).sum();
+    let mut msg = format!(
+        "rstest: warning: {total} test(s) did not run: lazy collection found fewer tests than \
+         the run before it, in test files that have not changed"
+    );
+    // Still cached: the file is unchanged. With other selections' tests cached
+    // too there can be more than were lost; then only the count is certain.
+    let cached = durations::load();
+    for l in losses.iter().take(LOSSES_SHOWN) {
+        msg.push_str(&format!("\n  {}: {} of {}", l.file, l.now, l.before));
+        let mut gone: Vec<&str> = cached
+            .keys()
+            .filter(|id| crate::text::nodeid_file(id) == l.file && !run.tests().contains_key(*id))
+            .map(|id| {
+                id.strip_prefix(&l.file)
+                    .unwrap_or(id)
+                    .trim_start_matches("::")
+            })
+            .collect();
+        if gone.len() == l.before - l.now {
+            gone.sort_unstable();
+            let more = gone.len().saturating_sub(LOSSES_SHOWN);
+            gone.truncate(LOSSES_SHOWN);
+            msg.push_str(&format!(", missing {}", gone.join(", ")));
+            if more > 0 {
+                msg.push_str(&format!(" and {more} more"));
+            }
+        }
+    }
+    if losses.len() > LOSSES_SHOWN {
+        msg.push_str(&format!(
+            "\n  and {} more file(s)",
+            losses.len() - LOSSES_SHOWN
+        ));
+    }
+    msg.push_str(
+        "\n  They may exist only once another test file is imported. The next runs with these \
+         args use full collection; pass --collect lazy or --collect full to choose yourself",
+    );
+    msg
+}
+
+/// Whether the run reported every test its pytest args select. `--shard`,
+/// `--budget` and `--incremental` leave tests out without showing in those
+/// args, and `-x`, a signal or `pytest.exit()` stops the run early: recorded,
+/// such a run would make the rest look deselected. Pool runs only: a single
+/// session stops on `-x` without saying so.
+fn covers_selection(ctx: GateCtx, outcome: &pool::PoolOutcome) -> bool {
+    let run = &outcome.run;
+    ctx.cfg.path.is_pool()
+        // 2 to 4: a collection error, an internal error or bad usage.
+        && matches!(outcome.exitstatus, 0 | 1)
+        && ctx.post.shard.is_none()
+        && ctx.cfg.budget.is_none()
+        && !ctx.post.incremental_active
+        && run.stopped_after.is_none()
+        && run.interruption.is_none()
+        && run.session_exit.is_none()
+}
+
 /// Save this run's durations, scope costs, walls, peak RSS, flake and run
 /// history, then publish it with `--cache-push`.
 fn save_run_records(
@@ -323,24 +411,34 @@ fn save_run_records(
     // real cost here, so weighting by call time alone starves it to one
     // worker on the warm run. See `mono::project_cost`.
     walls::save_wall(start.elapsed().as_secs_f64(), outcome.run.work_seconds());
+    // What the automatic lazy choice reads, all of it per selection, so a run
+    // of a few files leaves the whole suite's records alone.
+    let selection = selection::selection_key(args);
     // Per-worker whole-suite collection, auto-lazy's long-pole budget.
     if let Some(secs) = outcome.collect_seconds {
-        walls::save_collect(secs);
+        walls::save_collect(&selection, secs);
     }
-    // The wall per collection mode, so auto-lazy can stop picking lazy
-    // where it measured slower. Warm parallel pool runs only.
-    let selection = selection::selection_key(args);
-    if cfg.parallel() && warm {
-        walls::save_mode_wall(
-            outcome.lazy,
-            start.elapsed().as_secs_f64(),
-            n,
-            outcome.run.tests().len(),
-            selection.clone(),
-        );
+    if covers_selection(ctx, outcome) {
+        // The wall per collection mode, so auto-lazy can stop picking lazy
+        // where it measured slower. Warm parallel pool runs only.
+        if cfg.parallel() && warm {
+            walls::save_mode_wall(
+                &selection,
+                n,
+                outcome.lazy,
+                start.elapsed().as_secs_f64(),
+                outcome.run.tests().len(),
+            );
+        }
+        // What this selection's tests cost per file. `--lf` and `--sw` select
+        // by pytest's cache, so fewer tests than last time is no loss.
+        let lazy = outcome.lazy && !selects_by_cache(args, &cfg.scope);
+        let losses = selection::save_selected_files(&selection, &outcome.run, lazy);
+        // An explicit `--collect lazy` is the user's call.
+        if cfg.collect.is_none() && !losses.is_empty() {
+            sink.warn(&lost_tests_warning(&losses, &outcome.run));
+        }
     }
-    // The files this selection touched, so auto-lazy judges only those.
-    selection::save_selected_files(&selection, &outcome.run);
     // The workers' peak RSS, for the next memory-aware `-n auto`.
     if let Some(peak) = outcome.peak_rss {
         crate::scheduling::memory::record(peak);

@@ -29,6 +29,7 @@ use crate::scheduling::ordering::SLOW_THRESHOLD_SECS;
 use crate::scheduling::pool::PoolOutcome;
 use crate::scheduling::pool_run::{spawn_session, start_session, Next, PoolRun};
 use crate::scheduling::reruns::Reruns;
+use crate::scheduling::selection::FileCosts;
 
 type WorkerState = InFlight<String, Lazy>;
 
@@ -67,25 +68,19 @@ const POLE_SHARE: usize = 16;
 /// parts (rootdir-relative, what the ids workers collect start with).
 fn order_files(
     files: Vec<PathBuf>,
-    cache: &HashMap<String, f64>,
+    costs: &FileCosts,
     cwd: &Path,
     root: &Path,
     workers: usize,
 ) -> (Vec<String>, HashMap<String, f64>, HashSet<String>) {
-    // The duration cache keys on nodeids relative to the rootdir; group
-    // totals by the file prefix.
-    let mut totals: HashMap<String, f64> = HashMap::new();
-    for (id, secs) in cache {
-        let file = crate::text::nodeid_file(id);
-        *totals.entry(file.to_string()).or_insert(0.0) += secs;
-    }
     let mut weights: HashMap<String, f64> = HashMap::new();
     let mut walked: Vec<String> = Vec::new();
     let mut by_key: Vec<(String, f64)> = Vec::new();
     for f in files {
         let rel = crate::scheduling::durations::file_key(&f, cwd, cwd);
+        // Costs key on the nodeids' file part, relative to the rootdir.
         let key = crate::scheduling::durations::file_key(&f, cwd, root);
-        if let Some(&t) = totals.get(&key) {
+        if let Some(t) = costs.get(&key).map(|c| c.secs) {
             weights.insert(rel.clone(), t);
             by_key.push((key, t));
         }
@@ -108,15 +103,14 @@ fn order_files(
 
 /// How far over the fair share a file's cached call time must be before
 /// [`Steal::OverShare`] splits it: a fast suite's millisecond timings are
-/// noise, and splitting a file costs one more collection of it. Call time
-/// only, not the untimed per-test cost: a file of many sub-millisecond tests
-/// is collection-bound, and every worker that takes part of it collects the
-/// whole file again (packaging's 52k-test file at `-n 8`: 17s whole, 33s
-/// split, 5.6s under full collection).
+/// noise, and splitting a file costs one more collection of it. A file of many
+/// sub-millisecond tests gains too once they add up (packaging's 52k-test file
+/// at `-n 14`: 6s split, 18s whole), though auto-lazy prefers full collection
+/// there (`run::lazy::SPLIT_PAYS_MEAN_SECS`).
 pub(crate) const OVER_SHARE_MIN_EXCESS_SECS: f64 = 1.0;
 
 /// Whether a file of `secs` cached call time is over the fair share `share`.
-fn is_over_share(secs: f64, share: f64) -> bool {
+pub(crate) fn is_over_share(secs: f64, share: f64) -> bool {
     secs - share >= OVER_SHARE_MIN_EXCESS_SECS
 }
 
@@ -125,10 +119,10 @@ fn is_over_share(secs: f64, share: f64) -> bool {
 /// its time holds of its longest test, since more would only wait for that
 /// one. Capping at the file count alone ran langgraph's libs/checkpoint (6
 /// files, one with 16 tests of 8s) on 6 of its 8 workers, 25s against 18s.
-pub fn usable_workers(
+pub(crate) fn usable_workers(
     n: usize,
     files: &[PathBuf],
-    cache: &HashMap<String, f64>,
+    costs: &FileCosts,
     cwd: &Path,
     root: &Path,
     steal: Steal,
@@ -137,20 +131,11 @@ pub fn usable_workers(
     if n <= cap || steal == Steal::None {
         return n.min(cap);
     }
-    let (_, _, over_share) = order_files(files.to_vec(), cache, cwd, root, n);
-    // Over-share file -> (total, longest test) seconds.
-    let mut heavy: HashMap<&str, (f64, f64)> = HashMap::new();
-    for (id, &secs) in cache {
-        let file = crate::text::nodeid_file(id);
-        if over_share.contains(file) {
-            let (total, longest) = heavy.entry(file).or_default();
-            *total += secs;
-            *longest = longest.max(secs);
-        }
-    }
-    let extra: usize = heavy
-        .values()
-        .map(|(total, longest)| (total / longest).ceil() as usize - 1)
+    let (_, _, over_share) = order_files(files.to_vec(), costs, cwd, root, n);
+    let extra: usize = over_share
+        .iter()
+        .filter_map(|file| costs.get(file))
+        .map(|c| (c.secs / c.longest).ceil() as usize - 1)
         .sum();
     n.min(cap + extra)
 }
@@ -225,11 +210,14 @@ fn wants_files(uncollected: usize, own_queue: usize, outstanding: usize, chunk: 
     uncollected == 0 && own_queue <= chunk && outstanding <= chunk
 }
 
-pub fn run_lazy_pool(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_lazy_pool(
     cfg: &crate::scheduling::pool::PoolConfig,
     files: Vec<PathBuf>,
-    // The run's duration cache (orders files, and an over-share file's tests,
-    // longest first).
+    // Orders files and picks the over-share ones.
+    costs: &FileCosts,
+    // The run's duration cache (orders an over-share file's tests, longest
+    // first).
     duration_cache: &HashMap<String, f64>,
     // `--durations N` asked for: record per-phase timings for the report.
     track_durations: bool,
@@ -243,6 +231,7 @@ pub fn run_lazy_pool(
     LazyLoop::start(
         cfg,
         files,
+        costs,
         duration_cache,
         track_durations,
         steal,
@@ -302,9 +291,11 @@ struct LazyLoop<'a> {
 }
 
 impl<'a> LazyLoop<'a> {
+    #[allow(clippy::too_many_arguments)]
     fn start(
         cfg: &'a crate::scheduling::pool::PoolConfig<'a>,
         files: Vec<PathBuf>,
+        costs: &FileCosts,
         duration_cache: &'a HashMap<String, f64>,
         track_durations: bool,
         steal: Steal,
@@ -323,7 +314,7 @@ impl<'a> LazyLoop<'a> {
         })?;
         let cwd = std::env::current_dir()?;
         let (file_order, file_weights, over_share) =
-            order_files(files, duration_cache, &cwd, &crate::cache::base_dir(), n);
+            order_files(files, costs, &cwd, &crate::cache::base_dir(), n);
         let journaling = n >= 2 && crate::replay::journaling_enabled();
         let recorder =
             crate::timeline::Recorder::new(if journaling { n } else { 0 }, pr.spawn_start);
