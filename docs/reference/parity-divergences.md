@@ -286,9 +286,10 @@ change is required.
 
 ### sqlalchemy: IMV / RETURNING tests
 
-The corpus runs SQLAlchemy (about 25,300 tests) at `-n auto` and measures
-about 99.96% parity
-(`corpus/bench-results/2026-09-26-sqlalchemy-parity.json`). The gap is 9
+The corpus runs SQLAlchemy (28,642 tests) at `-n auto`. The number of differing
+tests moves between runs: 31 (99.89%) in the 2026-12-30 parity run
+(`corpus/bench-results/2026-12-30-parity.json`), 5 and 6 (99.98%) in that day's
+timed runs. The ones the result file lists (it keeps 20) are all
 IMV/RETURNING tests (`test_insert_exec.py` `IMVSentinelTest`,
 `test_suite.py` `ReturningTest`)
 that **skip in the serial pytest baseline**, where their outcome depends on
@@ -299,6 +300,18 @@ follower-database defect.
 
 **Upstream fix:** make these tests independent of full-suite order, so the
 serial run no longer skips them.
+
+### langchain: a tracer metadata test
+
+`libs/core`'s
+`test_astream_events_v3_invocation_params_passed_to_tracer_metadata` fails when
+it is the first test in its process to build the LangSmith client, whose
+`os.stat` call trips the suite's blocking-call detector. In serial order an
+earlier test has built and cached the client. It also fails under plain pytest
+when run alone, so any parallel runner can hit it.
+
+**Upstream fix:** build the client outside the async test, or allow that call in
+the detector.
 
 ---
 
@@ -350,8 +363,10 @@ descriptor open after its teardown, which is the one to fix.
 
 ### pandas: 3 of 193,843 tests
 
-A suite this large gets [lazy collection](../concepts/lazy-collection.md) by
-default: each worker imports only the test files it runs. Three pandas tests
+Under [lazy collection](../concepts/lazy-collection.md) each worker imports only
+the test files it runs. A suite this large can get it by default; once a lazy
+run reports fewer tests than a full one, rstest warns and goes back to full
+collection, which matches pytest on all of them. Three pandas tests
 rely on another module having been imported first, which pytest's full
 collection does for them:
 

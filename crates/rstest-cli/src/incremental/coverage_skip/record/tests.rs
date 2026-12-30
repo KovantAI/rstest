@@ -266,6 +266,65 @@ fn a_test_file_saved_mid_run_is_not_recorded_green() {
     let _ = std::fs::remove_dir_all(&scope);
 }
 
+/// A two-test project whose index says `renders` executed `page.html` and
+/// `helper.py`, recorded after `touched` was rewritten mid-run.
+fn green_after_mid_run_save(name: &str, touched: &str) -> (HashSet<String>, HashSet<String>) {
+    let scope = std::env::temp_dir().join(format!("rstest-covskip-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scope);
+    std::fs::create_dir_all(&scope).unwrap();
+    let path = |f: &str| scope.join(f).to_string_lossy().into_owned();
+    for f in ["t_w.py", "page.html", "helper.py"] {
+        std::fs::write(scope.join(f), "x\n").unwrap();
+    }
+    let renders = format!("{}::test_renders", path("t_w.py"));
+    let other = format!("{}::test_other", path("t_w.py"));
+    let entry = || crate::select::CoverageFile {
+        lines: [(1, vec![renders.clone()])].into(),
+        ..Default::default()
+    };
+    let index = crate::select::CoverageIndex {
+        files: [(path("page.html"), entry()), (path("helper.py"), entry())].into(),
+        ..Default::default()
+    };
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let started = std::time::SystemTime::now();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(scope.join(touched), "x\n").unwrap();
+    let all: HashSet<String> = [renders, other.clone()].into();
+    record_with_index(
+        &scope,
+        &ConfigState {
+            fp: "A".to_string(),
+            started: Some(started),
+            ..ConfigState::default()
+        },
+        all.clone(),
+        HashMap::new(),
+        &all,
+        None,
+        &Default::default(),
+        &index,
+    );
+    let green = load(&scope, "A").green;
+    let _ = std::fs::remove_dir_all(&scope);
+    (green, [other].into())
+}
+
+#[test]
+fn a_template_touched_mid_run_forgets_only_the_tests_that_rendered_it() {
+    // jinja2: one test `os.utime`s a template that coverage measures, so every
+    // run dropped the whole record and `--incremental` never skipped anything.
+    let (green, untouched) = green_after_mid_run_save("template", "page.html");
+    assert_eq!(green, untouched);
+}
+
+#[test]
+fn a_covered_python_file_saved_mid_run_drops_the_record() {
+    // Tests can depend on it without covering it (a fixture that ran under
+    // another test), so nothing is vouched for.
+    assert!(green_after_mid_run_save("python", "helper.py").0.is_empty());
+}
+
 #[test]
 fn a_future_mtime_is_not_a_mid_run_save() {
     // `os.utime`, `touch -d` or an unpacked archive can date mtime ahead of

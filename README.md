@@ -79,9 +79,9 @@ The wins come from suite *shape*, not magic. Quick self-check:
 <!-- --8<-- [start:speed-table] -->
 | Your suite | What to expect |
 |---|---|
-| Very many tests (100k+; measured at 194k) | **Win over xdist**: xdist's single Python controller becomes the bottleneck; rstest's orchestrator is Rust (pandas `-n 8`: 34s vs 114s). |
-| Wait-bound (IO, sleeps, network, timeouts) | **Big win over serial pytest and xdist's default `--dist load`**, which hands out consecutive batches in collection order with no timing data, so a file of slow tests clusters on a few workers and starts late; rstest's duration cache starts the slowest tests first, spread across workers. **Close to parity with xdist's `--dist worksteal`**. |
-| CPU-bound, already splits well under xdist | **No win, xdist can be slightly ahead**: gain up to the [performance-core](https://python-rstest.readthedocs.io/en/stable/concepts/glossary/#performance-cores) count, same as xdist (sympy `-n 8`: rstest 15.4s vs xdist 14.6s). |
+| Very many tests (100k+; measured at 194k) | **Win over xdist**: xdist's single Python controller becomes the bottleneck; rstest's orchestrator is Rust (pandas `-n 8`: 44s vs 111s). |
+| Wait-bound (IO, sleeps, network, timeouts) | **Big win over serial pytest and xdist's default `--dist load`**, which hands out consecutive batches in collection order with no timing data, so a file of slow tests clusters on a few workers and starts late; rstest's duration cache starts the slowest tests first, spread across workers. **A smaller win over xdist's `--dist worksteal`** (aiohttp `-n 8`: 55s vs 73s). |
+| CPU-bound, already splits well under xdist | **No win, xdist can be slightly ahead**: gain up to the [performance-core](https://python-rstest.readthedocs.io/en/stable/concepts/glossary/#performance-cores) count, same as xdist (sympy `-n 4`: rstest 27.7s vs xdist 25.4s). |
 | Gated by one long test | **No win beyond that test**: no worker count beats the [long pole](https://python-rstest.readthedocs.io/en/stable/concepts/glossary/#long-pole). `--doctor` names it. |
 | Small (< ~10s serial) | **Little wall-time change**: value is `--watch`, `--changed`, `--doctor`, not raw speed. |
 | Many tiny per-service suites | Speedup is per-suite; the aggregate CI win depends on your largest suites. |
@@ -103,24 +103,23 @@ with `rstest -n auto` and reports parity and speed, with no config
 ## Benchmarks
 
 Real open-source suites, end-to-end, with per-test outcome diffing against
-the pytest baseline. In the measured runs aiohttp, django-allauth and rich
-match on every test, and pandas on all but 3 of 193,843, which depend on imports
-that lazy collection skips. Other runs of aiohttp, allauth and rich can land at
+the pytest baseline. In the measured runs all four suites match on every test.
+Other runs of aiohttp, allauth and rich can land at
 ~99.8-99.9%: they have tests that flake under xdist or plain pytest too. Every known case is in
 [Parity divergences](https://python-rstest.readthedocs.io/en/stable/reference/parity-divergences/).
 
 <!-- SOURCE OF TRUTH: docs/reference/benchmarks.md, keep numbers in sync -->
 | Suite | Tests | pytest | xdist `-n 8` | rstest `-n 8` |
 |---|---|---|---|---|
-| aiohttp | 4,469 | 193s | 160s (73s with `--dist worksteal`) | **67s** warm · 70s cold |
-| pandas | 193,843 | 194s | 114s | **34s** (xdist's controller pins a core) |
-| django-allauth | 2,050 | 25s | 8.6s | **5.1s** |
+| aiohttp | 4,469 | 193s | 160s (73s with `--dist worksteal`) | **55s** warm · 70s cold |
+| pandas | 193,843 | 194s | 111s | **44s** (xdist's controller pins a core) |
+| django-allauth | 2,050 | 25s | 8.8s | **4.9s** |
 | rich | 981 | 3.7s | 2.7s | **2.4s** |
 
-Apple M4 Max, CPython 3.13, rstest 0.14.0 (0.16.0 for aiohttp cold), pytest 9.2.0, pytest-xdist 3.8,
+Apple M4 Max, CPython 3.13, rstest 0.18.0, pytest 9.2.0, pytest-xdist 3.8,
 median of 5 runs at the same `-n` for both runners. On CPU-bound suites
-(sympy, scikit-learn) xdist is at parity or up to 9% ahead; see the
-benchmarks page.
+(sympy, scikit-learn) the two are mostly at parity, from xdist 8% ahead to
+rstest 14% ahead; see the benchmarks page.
 
 **Monorepo** (langchain-ai/langgraph, the 5 `libs/*` packages that need no
 live services, 838 tests, each with its own pytest config; a single pytest
@@ -129,11 +128,10 @@ can't run from the root at all):
 <!-- SOURCE OF TRUTH: docs/reference/benchmarks.md, keep numbers in sync -->
 | | wall | parity |
 |---|---|---|
-| pytest: 5 serial invocations | 189.2s | baseline |
-| rstest at the root | **19.8s** (9.6×) | 100% |
+| pytest: 5 serial invocations | 180.7s | baseline |
+| rstest at the root | **18.8s** (9.6×) | 100% |
 
-Same method as above (median of 5, rstest `-n auto`), measured on rstest
-0.17.0. One of the five packages, `libs/sdk-py`, collects no tests under
+Same method and build as above (median of 5, rstest `-n auto`). One of the five packages, `libs/sdk-py`, collects no tests under
 either runner in the benchmark venv (a missing test dependency), so the 838
 tests come from the other four.
 
@@ -183,7 +181,7 @@ Full methodology:
 - **Scales to very large suites.** pytest-xdist sends every result through one
   Python controller, which becomes the bottleneck on a suite like pandas
   (193,843 tests). rstest's orchestrator is Rust and finishes that suite about
-  3x sooner at the same worker count ([Benchmarks](https://python-rstest.readthedocs.io/en/stable/reference/benchmarks/)).
+  2.5x sooner at the same worker count ([Benchmarks](https://python-rstest.readthedocs.io/en/stable/reference/benchmarks/)).
   Duration-aware scheduling starts your slowest tests first (per test, or per
   file when a large suite gets [lazy collection](https://python-rstest.readthedocs.io/en/stable/concepts/lazy-collection/)).
 - **`rstest --watch`.** Reruns on save; changed test files rerun

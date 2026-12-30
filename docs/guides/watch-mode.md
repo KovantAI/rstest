@@ -87,13 +87,13 @@ against an edited module's old code. On macOS and Linux those workers are forked
 warm template that already imported your app
 ([below](#warm-template)); on Windows each worker imports it again. Either
 way the price is a small fixed cost on top of your tests' own time. Measured from save to result on a one-test
-project (Apple M4 Max, rstest 0.14.0, CPython 3.13; median of 10 saves, min-max
+project (Apple M4 Max, CPython 3.13; median of 10 saves, min-max
 in parentheses):
 
 | Worker count | Save to rerun start | Rerun (spawn, collect, test, report) | Save to result |
 |---|---|---|---|
-| `-n 0` | 321ms (314-323) | 145ms (130-148) | 464ms (446-469) |
-| `-n 2` | 318ms (312-323) | 91ms (74-201) | 411ms (386-518) |
+| `-n 0` | 321ms (312-323) | 150ms (145-156) | 471ms (463-476) |
+| `-n 2` | 318ms (307-323) | 100ms (89-213) | 417ms (395-528) |
 
 The first column is the 300ms debounce plus file-event delivery; the rerun
 itself costs about 90-145ms here. Reproduce with

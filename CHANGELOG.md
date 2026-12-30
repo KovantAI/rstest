@@ -85,6 +85,12 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **`--incremental` works in a suite that touches its own templates.** A
+  non-Python file that coverage measures (a Jinja template) and that was
+  touched while the tests ran made rstest drop the whole record of green tests,
+  so a suite with a test that does so on every run never skipped anything
+  (jinja2: 0 of 911 tests skipped, now 897). Only the tests that rendered the
+  file run again now. A Python file saved during the run still drops the record.
 - **`--since-green` keeps running a test that failed under quarantine.** A run
   whose only failures are quarantined exits 0 and moves the baseline, so the
   next run no longer selected the broken test: it said "no tests affected"

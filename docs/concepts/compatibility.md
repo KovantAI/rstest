@@ -85,9 +85,10 @@ pytest-cov. The recorded runs in
 (django-allauth's recommended count is `-n 4`, because its
 rate-limit-window tests can flake at high worker counts).
 
-django-allauth, rich and aiohttp measured 100% parity on the recorded runs.
-pandas differs on 3 of its 193,843 tests, which rely on imports that
-[lazy collection](lazy-collection.md) skips. Other aiohttp runs measured
+All four measured 100% parity on the recorded runs. Under
+[lazy collection](lazy-collection.md) pandas differs on 3 of its 193,843 tests,
+which rely on imports lazy skips; the automatic choice avoids lazy there once
+it has seen tests go missing. Other aiohttp runs measured
 99.91-99.98%, from a socket-leak warning flake that moves
 under any parallel runner, xdist included. rich and django-allauth also
 contain tests that flake *under plain pytest itself*, so an individual run

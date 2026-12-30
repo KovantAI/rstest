@@ -30,11 +30,27 @@ use crate::select::ModuleKey;
 pub fn record(
     scope: &Path,
     config: &ConfigState,
+    green: HashSet<String>,
+    lines: HashMap<String, u64>,
+    ran: &HashSet<String>,
+    python: Option<&Path>,
+    seen: &crate::reporting::report::SeenInputs,
+) {
+    let index = crate::select::load_coverage_index().unwrap_or_default();
+    record_with_index(scope, config, green, lines, ran, python, seen, &index);
+}
+
+/// [`record`] against a given coverage index.
+#[allow(clippy::too_many_arguments)]
+fn record_with_index(
+    scope: &Path,
+    config: &ConfigState,
     mut green: HashSet<String>,
     mut lines: HashMap<String, u64>,
     ran: &HashSet<String>,
     python: Option<&Path>,
     seen: &crate::reporting::report::SeenInputs,
+    index: &crate::select::CoverageIndex,
 ) {
     let mut test_file_hashes = test_file_hashes(&green);
     let prev_store = read_outcomes(scope);
@@ -77,9 +93,6 @@ pub fn record(
             green.insert(id);
         }
     }
-    let shared = crate::select::load_coverage_index()
-        .map(|i| i.shared_lines)
-        .unwrap_or_default();
     let Closures {
         hashes: import_hashes,
         imports: test_imports,
@@ -87,7 +100,7 @@ pub fn record(
     } = test_import_closures(
         test_file_hashes.keys(),
         python,
-        &shared,
+        &index.shared_lines,
         prev_store.as_ref(),
     );
     let inputs = next_inputs(
@@ -96,7 +109,7 @@ pub fn record(
         &green,
         ran,
     );
-    let doc = Outcomes {
+    let mut doc = Outcomes {
         inputs,
         meta_hashes: config.meta.clone(),
         schema: SCHEMA,
@@ -117,16 +130,29 @@ pub fn record(
     // one, so storing them would skip the edited test next run with a stale
     // green. Drop the record instead; the next run skips nothing and records
     // afresh.
+    //
+    // A non-Python file (a template coverage measures) can't be imported, so
+    // only the tests that executed it are in doubt: forget those and keep the
+    // rest. A suite that touches its own template on every run would otherwise
+    // never have a record. An edit that lands in the file also changes the
+    // tracked-file hashes, which were taken at the start of the run.
     if let Some(start) = config.started {
-        let index = crate::select::load_coverage_index().unwrap_or_default();
+        let saved = |f: &String| saved_since(&cache::resolve(f), start);
+        let (python_files, others): (Vec<_>, Vec<_>) =
+            index.files.iter().partition(|(f, _)| f.ends_with(".py"));
         let mut vouched = doc
             .test_file_hashes
             .keys()
             .chain(doc.import_hashes.keys())
-            .chain(index.files.keys());
-        if vouched.any(|f| saved_since(&cache::resolve(f), start)) {
+            .chain(python_files.into_iter().map(|(f, _)| f));
+        if vouched.any(saved) {
             let _ = std::fs::remove_file(&path);
             return;
+        }
+        for (_, entry) in others.into_iter().filter(|(f, _)| saved(f)) {
+            for id in entry.lines.values().flatten() {
+                doc.green.remove(id);
+            }
         }
     }
     let _ = cache::store_versioned(&path, &doc);
