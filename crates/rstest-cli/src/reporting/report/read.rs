@@ -10,7 +10,7 @@ use anyhow::{bail, Context, Result};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
-use super::{FailureGroup, REPORT_SCHEMA};
+use super::{FailureGroup, ShardFiles, REPORT_SCHEMA};
 
 /// A parsed report-json document. `T` is the per-test entry: [`TestDoc`] to
 /// read it, `serde_json::Value` to pass entries through untouched (merge).
@@ -40,6 +40,7 @@ pub struct DocMeta {
     pub duration_seconds: Option<f64>,
     pub workers: Option<u64>,
     pub shard: Option<ShardDoc>,
+    pub shard_files: Option<ShardFiles>,
     /// The entry-point plugins the workers loaded (`<name> <version>`).
     #[serde(default)]
     pub plugins: Vec<String>,

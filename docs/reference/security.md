@@ -35,12 +35,13 @@ Every release is built and published by the
 [release workflow](https://github.com/KovantAI/rstest/blob/main/.github/workflows/release.yml),
 not from a maintainer's laptop. Two properties follow:
 
-- **Signed build provenance (SLSA).** Each wheel is signed with
+- **Signed build provenance (SLSA).** Each wheel and the source
+  distribution (sdist) is signed with
   [GitHub artifact attestations][gh-attest] (Sigstore-backed, keyless via
   OIDC) at build time and the attestation is stored in GitHub's attestation
-  store. You can verify any downloaded wheel was built by this repository's
+  store. You can verify any downloaded file was built by this repository's
   workflow: see [Verifying your install](#verifying-your-install) below.
-- **Trusted Publishing to PyPI.** Wheels are published via PyPI Trusted
+- **Trusted Publishing to PyPI.** Wheels and the sdist are published via PyPI Trusted
   Publishing (OIDC): **no long-lived API tokens are stored** in the
   repository or CI. The publisher is scoped to this repo and workflow.
 
@@ -51,6 +52,11 @@ they are **not** pure-Python and are not bit-for-bit reproducible; provenance is
 established by attestation, not by reproducible builds. GitHub releases from
 `v0.14.0` on also carry a `SHA256SUMS` file; several older versions are on PyPI
 without a published GitHub release.
+
+On a platform without a wheel, pip compiles the sdist with your own Rust
+toolchain, and cargo downloads the crates pinned in the sdist's `Cargo.lock`.
+The attestation then covers the source, not the binary you built. Pass
+`--only-binary rstest` to pip to refuse such a build.
 
 [gh-attest]: https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations
 
@@ -341,10 +347,10 @@ decides which events may write the cache: see
 
 ## Verifying your install
 
-Verify a downloaded wheel was built by this repository's release workflow:
+Verify a downloaded wheel or sdist was built by this repository's release workflow:
 
 ```console
-$ gh attestation verify rstest-*.whl --repo KovantAI/rstest
+$ gh attestation verify rstest-*.whl --repo KovantAI/rstest      # or rstest-*.tar.gz
 ```
 
 For fully pinned, reproducible installs, install with hashes from your

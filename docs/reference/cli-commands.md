@@ -806,8 +806,12 @@ ok shard-verify: 4 shards cover all 4200 collected tests (no drops, no overlap);
 
 It exits `1` on any drop, overlap, missing or duplicate shard, or a divergent
 collection, printing a line that names the problem. It reads only the JSON
-files, needs no interpreter, and runs no tests. Full-collection runs only: a
-`--collect lazy` shard run stamps no collection hash and cannot be verified.
+files, needs no interpreter, and runs no tests.
+
+`--collect lazy` shards are checked by test file, from `meta.shard_files`: same
+file list on every shard, each file on exactly one, all of them collected
+without an error, and every collected test reported. A mix of lazy and full
+shards fails. See [Lazy shards](../guides/sharding.md#lazy-shards).
 See [Verify no test was dropped](../guides/sharding.md#verify-no-test-was-dropped).
 
 ### `cache-compact`
