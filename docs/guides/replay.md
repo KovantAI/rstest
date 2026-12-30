@@ -10,21 +10,13 @@ re-runs the same schedule on your machine.
 The workflow has three steps: upload the journal from the failing CI job,
 download it next to a checkout of the failing commit, and replay it.
 
-!!! warning "Sharded jobs record no journal"
-    A run with `--shard` (or the action's `shard`/`shard-total` inputs) writes
-    no journal, and neither do `-n 0`/`-n 1` and `--dist each`. To replay a
-    failure from a sharded matrix, re-run the failing shard's tests unsharded
-    with `-n` set to the CI worker count; that run records a journal you can
-    replay. The exception is a failing
-    [`--stress-new`](../reference/cli.md#-stress-new-n) round, which has a
-    journal under `--shard` too.
-
 ## 1. Upload the journal when the tests fail
 
-The bundled action does this for you: when tests fail in a parallel,
-unsharded run, it uploads `latest.json` as the artifact
+The bundled action does this for you: when tests fail in a parallel
+run, it uploads `latest.json` as the artifact
 `rstest-replay-<artifact-suffix>` (for example
-`rstest-replay-Linux-py3.13`). Turn it off with `upload-replay: false`.
+`rstest-replay-Linux-py3.13`), with `-shard-K` appended under the `shard`
+input. Turn it off with `upload-replay: false`.
 When a [`--stress-new`](flaky-tests.md#keep-new-flakes-out-stress-new) round
 failed, the artifact also holds that round's journal, `stress.json`.
 Two jobs in one run with the same OS, Python version and working directory
@@ -63,7 +55,10 @@ named in full, and without it the artifact would be empty.
 The job name and matrix index in the artifact name keep the uploads apart
 when a matrix (Python versions, OSes) fails in several jobs at once:
 `upload-artifact` (v4 and later) refuses a second artifact with the same name
-in a run. Outside a matrix, `strategy.job-index` is `0`.
+in a run. Outside a matrix, `strategy.job-index` is `0`. When the matrix is
+your shards, end the name with the shard instead
+(`rstest-replay-${{ github.job }}-shard-${{ matrix.shard }}`), so `--leg
+shard-2` finds it.
 
 With raw YAML, put the same `upload-artifact` step after your `rstest -n auto`
 step, with `if: failure()`. On other CI systems, save
@@ -111,6 +106,12 @@ rstest: replay: fetched .rstest_cache/replay/ci/123/latest.json
 When several matrix legs failed, the run has one journal per leg, and rstest
 lists them. Pick one with `--leg` and any part of its name:
 `rstest replay --ci 123 --leg py3.12`.
+
+A sharded job has one journal per failing shard, holding that shard's tests
+only. Pick it the same way: `rstest replay --ci 123 --leg shard-2`. If several
+names contain the text, those that end with it win, so `shard-1` doesn't match
+`shard-10`. Pass no `--shard` to replay: the journal already says which tests
+to run.
 
 If a `--stress-new` round failed, `--ci` replays the first failing round
 instead of the main run, and prints the command for the main run's journal.
@@ -173,9 +174,10 @@ ran next to the failing test on the other workers
 - **Match the code and dependencies.** If the suite changed since the
   recording, replay says so, runs the tests that still match, and reports how
   many recorded tests no longer collect. The reproduction may then be lost.
-- **Only parallel runs record.** `-n 0`/`-n 1`, `--dist each` and
-  `--shard` write no journal. A `--collect lazy` run records too, and replay
-  re-runs its schedule with full collection.
+- **Only parallel runs record.** `-n 0`/`-n 1` and `--dist each` write no
+  journal. A `--collect lazy` run records too, and replay re-runs its schedule
+  with full collection. That imports every test file, so a failure that depends
+  on which files a worker imported may not reproduce.
 - **Keep journals out of the CI cache.** If you cache `.rstest_cache`
   yourself, exclude `.rstest_cache/replay`; see
   [Keep replay journals out of the cache](ci-shared-cache.md#keep-replay-journals-out-of-the-cache).

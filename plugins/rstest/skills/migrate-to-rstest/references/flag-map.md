@@ -171,7 +171,8 @@ $ rstest shard-verify shard.*.json      # final job: no drops, no overlap
 - Buckets balance by the duration cache, so every shard job must restore the
   **same** cache; otherwise partitions can disagree. `shard-verify` catches
   that after the fact.
-- Sharded runs write no replay journal.
+- Each shard writes its own replay journal: `rstest replay --ci <run> --leg
+  shard-K` re-runs a failing shard's schedule.
 
 ### Shared cache without cache-key plumbing
 

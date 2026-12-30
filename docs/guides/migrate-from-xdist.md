@@ -103,8 +103,8 @@ retries on the replacement. Where each side's reruns apply:
 - **Only at `-n 0` without rstest's `--reruns`** (for example with
   `--reruns` in `addopts`, or after `--`) does the plugin keep its native
   behavior.
-- **A `--reruns` in `addopts` does nothing in the pool**, silently; pass it
-  on the rstest command line instead
+- **A `--reruns` in `addopts` does nothing in the pool**, and rstest warns;
+  pass it on the rstest command line instead
   ([why](migrate-from-pytest.md#addopts-and-pytest_addopts)).
 - **`--dist each` rejects rstest's `--reruns`**: rstest reruns a failure on
   another worker, which has no meaning when every worker runs the full suite
@@ -248,8 +248,9 @@ rstest reads neither `-n` nor `--dist` from `addopts` (or `PYTEST_ADDOPTS`):
 its worker count comes from the command line or `[tool.rstest] numprocesses`
 (default `auto`), and its mode from `--dist` or `[tool.rstest] dist` (default
 `load`). So `addopts = -n 4 --dist loadgroup` gives an `auto`-sized `load`
-run, and `@pytest.mark.xdist_group` tests are no longer kept together, with no
-warning. Copy the mode when you switch:
+run, and `@pytest.mark.xdist_group` tests are no longer kept together. rstest
+warns about both flags at the start of the run, until it has its own values.
+Copy the mode when you switch:
 
 ```toml
 [tool.rstest]
@@ -262,7 +263,7 @@ rstest reads its own flags from the command line or `[tool.rstest]`, never
 from `addopts` or `PYTEST_ADDOPTS`. Besides `-n` and `--dist` above, check
 these before you switch:
 
-- **`--reruns N`**: does nothing in the pool, silently. Pass it on the rstest
+- **`--reruns N`**: does nothing in the pool; rstest warns. Pass it on the rstest
   command line or set `[tool.rstest] reruns = N`
   ([why](migrate-from-pytest.md#addopts-and-pytest_addopts)).
 - **`--cov=...` / `--cov-report=...`**: a parallel run measures coverage in

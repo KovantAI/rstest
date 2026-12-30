@@ -366,6 +366,21 @@ jobs:
           name: wheel-${{ matrix.os }}
           path: target/wheels/*.whl
 
+  # What pip does on a platform without a wheel: compile the sdist outside the
+  # checkout with the minimum supported Rust, then run it.
+  sdist:
+    name: sdist builds and installs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/dev-setup
+      - name: build sdist
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          command: sdist
+      - name: install and smoke test sdist
+        run: .github/scripts/check_sdist.sh target/wheels/rstest-*.tar.gz
+
   # Unit and e2e coverage run as separate jobs, the e2e one per gate shard.
   # Codecov merges every upload under the same flag for a commit, so the
   # rust-e2e shards add up to the same coverage as one full gate run.
@@ -455,6 +470,7 @@ jobs:
       - python-compat
       - plugin-services
       - wheel
+      - sdist
       - coverage
       - docs
     runs-on: ubuntu-latest

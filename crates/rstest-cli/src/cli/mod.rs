@@ -112,9 +112,10 @@ pub(crate) enum Command {
     /// Verify a sharded run covered the whole suite. Reads the per-shard
     /// report-json files (each written with `--report-json` while `--shard`
     /// was active) and checks the shards agree on one collection and that
-    /// every collected test ran on exactly one shard. Exits non-zero if any
-    /// test was dropped or ran on two shards, or if the shards disagree. Reads
-    /// only the files, so it needs no interpreter.
+    /// every collected test ran on exactly one shard. `--collect lazy` shards
+    /// are checked by test file: each on one shard and fully collected. Exits
+    /// non-zero if any test was dropped or ran on two shards, or if the shards
+    /// disagree. Reads only the files, so it needs no interpreter.
     ShardVerify {
         /// The per-shard report-json files (one per shard, in any order).
         #[arg(value_name = "REPORT_JSON", required = true, num_args = 1..)]
@@ -142,8 +143,8 @@ pub(crate) enum Command {
         /// artifact the rstest action uploads on failure.
         #[arg(long, value_name = "RUN", conflicts_with_all = ["run_id", "journal"])]
         ci: Option<String>,
-        /// With `--ci`, which journal when a matrix uploaded several: any part
-        /// of the artifact name, e.g. `py3.12`.
+        /// With `--ci`, which journal when a matrix or shards uploaded several:
+        /// any part of the artifact name, e.g. `py3.12` or `shard-1`.
         #[arg(long, value_name = "NAME", requires = "ci")]
         leg: Option<String>,
     },

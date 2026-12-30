@@ -150,11 +150,13 @@ only do anything at `-n 0`; see [Plugins](plugins.md).
 
 rstest does not read `addopts` or `PYTEST_ADDOPTS` for its own flags. Those
 options still reach the vendored pytest session, so a shared-name flag set
-there behaves as the *plugin's* flag, with the plugin's limits:
+there behaves as the *plugin's* flag, with the plugin's limits. When a parallel
+run ignores `--reruns`, `--junitxml`, `-n` or `--dist` from there, rstest warns
+at the start of the run, unless it has its own value for the flag:
 
 - `addopts = --reruns 2`: at `-n 0` pytest-rerunfailures reruns as usual.
   In the pool, rstest unregisters that plugin (it would crash there), so
-  **nothing reruns and nothing warns**.
+  **nothing reruns**.
 - `addopts = --junitxml=report.xml`: at `-n 0` pytest writes the file. In
   the pool, pytest's JUnit writer skips worker processes, so **no file is
   written**.
@@ -167,7 +169,7 @@ there behaves as the *plugin's* flag, with the plugin's limits:
   rstest warns `--cov is set only in addopts`. See
   [Coverage](coverage.md).
 - `addopts = -n 4 --dist loadgroup` (pytest-xdist): rstest reads neither,
-  so `xdist_group` co-location is lost without a warning; see
+  so `xdist_group` co-location is lost; see
   [If xdist is still in your ini](migrate-from-xdist.md#if-xdist-is-still-in-your-ini).
 
 **Copy these now, delete them from `addopts` later.** Your old pytest job still

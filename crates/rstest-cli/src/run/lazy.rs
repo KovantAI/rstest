@@ -226,8 +226,7 @@ pub(super) fn collect_lazy(
         // --collect lazy still conflicts with these loudly downstream.
         //
         // --shard is vetoed too: auto-lazy would switch it to file-granular
-        // partitioning with no collection hash (so `shard-verify` finds no shard
-        // metadata), and shard jobs whose caches differ (one cold) would pick
+        // partitioning, and shard jobs whose caches differ (one cold) would pick
         // different modes and partition the suite inconsistently. A fail-fast
         // order (explicit or the --watch auto-pick) is ignored under lazy, so it
         // keeps full collection rather than silently losing its ordering.

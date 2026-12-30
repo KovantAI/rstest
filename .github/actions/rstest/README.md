@@ -369,7 +369,7 @@ covers GCS / Azure / HTTP.
 | `fail-under-ratio` | `""` | max tolerated assertion-failure fraction (0–1); non-test exit codes still fail (see [Security and matrix behavior](#security-and-matrix-behavior)) |
 | `hard-fail-on` | `""` | regex; matching failures fail immediately, bypassing the ratio |
 | `upload-junit` | `false` | upload JUnit as an artifact |
-| `upload-replay` | `true` | when tests fail, upload the replay journal as `rstest-replay-<artifact-suffix>` for `rstest replay --ci <run>` (under `shard`, only a failing `--stress-new` round has one) |
+| `upload-replay` | `true` | when tests fail, upload the replay journal as `rstest-replay-<artifact-suffix>` for `rstest replay --ci <run>` (under `shard`, one per failing shard: `--leg shard-K` picks it) |
 | `upload-history` | `true` | on a push to the default branch with the `actions-cache` backend, upload the run's history segment for `rstest report --fleet gh:<org>`: see [Org-wide report](#org-wide-report) |
 
 ## Outputs

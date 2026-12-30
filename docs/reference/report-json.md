@@ -110,6 +110,13 @@ tests in this shard's bucket the budget left out (absent when none).
 [`rstest shard-verify`](cli-commands.md#shard-verify) consumes it to prove a shard matrix
 covered the whole suite.
 
+A `--shard K/N` run with `--collect lazy` carries `meta.shard_files` instead,
+because lazy shards split files and never build the full test list. It holds
+`k`, `n`, `files_hash` and `files_total` (sha256 and count of all test files
+before the split, identical across shards), `files` (the ones this shard took,
+relative to the rootdir), `uncollected` (those it ended without collecting) and
+`collected` (how many tests it collected).
+
 `meta.warm_template` is another conditional, no-bump addition: present only
 when a [`--fork-pool=app`](cli.md#-fork-pool) template imported the app for
 this run's workers (the default under `--watch`). `modules` is how

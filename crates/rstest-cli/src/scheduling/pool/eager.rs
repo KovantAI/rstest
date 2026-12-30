@@ -79,7 +79,7 @@ pub(super) struct EagerLoop<'a> {
     /// Replay journaling: record each worker's ordered item_starts so the
     /// schedule can be re-pinned later. Off during a replay (don't
     /// re-journal), for --dist each (every worker runs everything — nothing
-    /// to replay), for a shard (partial suite), or when opted out. Nodeid, not
+    /// to replay), or when opted out. Nodeid, not
     /// index, so the journal survives a machine hop (CI -> local).
     /// Also off for a one-worker pool (`-n 1 --reruns N` runs through here):
     /// it has no parallel schedule to reproduce, replay rejects it, and
@@ -136,11 +136,8 @@ impl<'a> EagerLoop<'a> {
                 }));
             }
         }
-        let journaling = pinned.is_none()
-            && n >= 2
-            && dist != Dist::Each
-            && shard.is_none()
-            && crate::replay::journaling_enabled();
+        let journaling =
+            pinned.is_none() && n >= 2 && dist != Dist::Each && crate::replay::journaling_enabled();
         let recorder =
             crate::timeline::Recorder::new(if journaling { n } else { 0 }, pr.spawn_start);
         Ok(Self {
@@ -922,6 +919,7 @@ impl<'a> EagerLoop<'a> {
                 assignment,
             );
             journal.timeline = Some(timeline);
+            journal.shard = self.shard.map(|(k, n)| format!("{k}/{n}"));
             crate::replay::write(&journal);
         }
         let workers = self.states.into_iter().map(|s| s.worker).collect();

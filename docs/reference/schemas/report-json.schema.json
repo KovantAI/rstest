@@ -108,6 +108,63 @@
         "nodeids"
       ]
     },
+    "ShardFiles": {
+      "description": "What a `--collect lazy --shard K/N` run covered. Lazy shards split files and\nnever build the full test list, so `shard-verify` checks them by file.",
+      "type": "object",
+      "properties": {
+        "collected": {
+          "description": "Number of tests this shard collected.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "description": "The files this shard took, relative to the rootdir.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "files_hash": {
+          "description": "sha256 of every test file's path before the split, sorted (identical\nacross shards).",
+          "type": "string"
+        },
+        "files_total": {
+          "description": "Number of test files before the split.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "k": {
+          "description": "This shard's index (1-based).",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "n": {
+          "description": "Total shard count.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "uncollected": {
+          "description": "Those of `files` the run ended without collecting.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "k",
+        "n",
+        "files_hash",
+        "files_total",
+        "files",
+        "uncollected",
+        "collected"
+      ]
+    },
     "ShardJson": {
       "description": "Sharding identity block (only under `--shard`).",
       "type": "object",
@@ -198,10 +255,18 @@
           "minimum": 0
         },
         "shard": {
-          "description": "Sharding identity; present only under `--shard K/N`.",
+          "description": "Sharding identity; present only under `--shard K/N` with full collection.",
           "allOf": [
             {
               "$ref": "#/definitions/ShardJson"
+            }
+          ]
+        },
+        "shard_files": {
+          "description": "The shard's files; present only under `--shard K/N` with `--collect lazy`.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ShardFiles"
             }
           ]
         },

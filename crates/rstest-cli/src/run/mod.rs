@@ -54,7 +54,7 @@ use incremental::resolve_incremental;
 use lazy::DurationCache;
 use preflight::preflight;
 use resolve::resolve_run_config;
-use warnings::{interpreter_hint, passthrough_n_warning, warn_run_modes};
+use warnings::{ignored_addopts_warnings, interpreter_hint, passthrough_n_warning, warn_run_modes};
 pub(crate) use workers::parse_numprocesses;
 
 /// Run-time context threaded into [`run_post_gates`]: the timing/cache/selection
@@ -471,6 +471,12 @@ fn run_pipeline(
         &cfg.numprocesses,
         sink,
     );
+    // A replay runs the recorded shape, not the config's: nothing to fix there.
+    if pinned.is_none() {
+        for line in ignored_addopts_warnings(cli, cfg.n, cfg.path.is_pool(), &scope, &args) {
+            sink.warn(&line);
+        }
+    }
     // An explicit -n that passthrough silently collapses to one process: say
     // so, or `rstest -n 4 -s` looks like a parallel run that isn't.
     let n_explicit = cli.numprocesses.is_some();

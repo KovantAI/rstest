@@ -45,10 +45,10 @@ delete `.rstest_cache/`.
 - Python **3.10 or newer** in the environment whose tests you run. This
   matches the supported CPython line: 3.9 reached end-of-life in October
   2025 and no longer receives security fixes, so rstest tracks 3.10+.
-- macOS on Apple silicon (arm64), Linux, or Windows. There is no Intel
-  (x86_64) macOS wheel and no source distribution, so `pip install rstest`
-  fails on an Intel Mac; build a wheel [from source](#from-source) there
-  instead. Windows (x86_64 and arm64) is gated in CI on every commit;
+- macOS on Apple silicon (arm64), Linux, or Windows. On a platform without a
+  wheel, Intel (x86_64) Macs included, `pip install rstest` compiles the
+  source distribution, which needs [Rust 1.91 or newer](#from-source). Intel
+  Macs are not tested in CI. Windows (x86_64 and arm64) is gated in CI on every commit;
   install notes, platform differences and validation level are in
   [Running on Windows](../guides/windows.md#install).
 
@@ -145,12 +145,12 @@ $ uv add --dev "rstest @ git+https://github.com/KovantAI/rstest"
 
 ## Verifying a downloaded wheel
 
-Release wheels are signed with [GitHub artifact attestations] (Sigstore-backed
-build provenance). Verify that a wheel was built by this
+Release wheels and the source distribution are signed with [GitHub artifact attestations] (Sigstore-backed
+build provenance). Verify that a file was built by this
 repository's release workflow:
 
 ```console
-$ gh attestation verify rstest-*.whl --repo KovantAI/rstest
+$ gh attestation verify rstest-*.whl --repo KovantAI/rstest      # or rstest-*.tar.gz
 ```
 
 GitHub releases from `v0.14.0` on also carry a `SHA256SUMS` file. Several older
@@ -160,7 +160,18 @@ versions are on PyPI without a published GitHub release.
 
 ## From source
 
-Requires a Rust toolchain (stable) and [maturin]:
+Building needs [Rust](https://rustup.rs) 1.91 or newer. pip compiles the
+source distribution by itself where no wheel fits your platform. To compile
+it anywhere:
+
+```console
+$ pip install --no-binary rstest rstest
+```
+
+To fail instead of compiling when there is no wheel, pass
+`--only-binary rstest`.
+
+For unreleased code, build a wheel from git with [maturin]:
 
 ```console
 $ git clone https://github.com/KovantAI/rstest

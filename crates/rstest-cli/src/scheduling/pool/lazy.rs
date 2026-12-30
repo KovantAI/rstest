@@ -235,9 +235,9 @@ pub fn run_lazy_pool(
     track_durations: bool,
     // Which files an idle worker may split off another worker's queue.
     steal: Steal,
-    // `--dist` name to record in the replay journal, or `None` to write none
-    // (a shard: partial suite, same rule as the full pool).
-    journal_dist: Option<&str>,
+    // `--dist` name and `--shard` to record in the replay journal (`files` is
+    // already the shard's).
+    recorded_as: (&str, Option<(usize, usize)>),
     sink: &mut Sink,
 ) -> Result<PoolOutcome> {
     LazyLoop::start(
@@ -246,7 +246,7 @@ pub fn run_lazy_pool(
         duration_cache,
         track_durations,
         steal,
-        journal_dist,
+        recorded_as,
         sink,
     )?
     .run(sink)
@@ -267,7 +267,7 @@ enum Step {
 struct LazyLoop<'a> {
     cfg: &'a crate::scheduling::pool::PoolConfig<'a>,
     steal: Steal,
-    journal_dist: Option<&'a str>,
+    recorded_as: (&'a str, Option<(usize, usize)>),
     session: proto::Command,
     pr: PoolRun,
     states: Vec<WorkerState>,
@@ -294,6 +294,11 @@ struct LazyLoop<'a> {
     /// with reruns off, so a duplicate entry would run the test twice.
     journaled: HashSet<String>,
     collect_skipped: HashSet<String>,
+    /// Files no worker has reported collected yet. `file_queue` and the
+    /// workers' own lists can't say: a stopping run drops what they held.
+    uncollected: HashSet<String>,
+    /// Distinct tests collected, for `shard-verify`.
+    collected: u64,
 }
 
 impl<'a> LazyLoop<'a> {
@@ -303,7 +308,7 @@ impl<'a> LazyLoop<'a> {
         duration_cache: &'a HashMap<String, f64>,
         track_durations: bool,
         steal: Steal,
-        journal_dist: Option<&'a str>,
+        recorded_as: (&'a str, Option<(usize, usize)>),
         sink: &mut Sink,
     ) -> Result<Self> {
         let n = cfg.n;
@@ -319,13 +324,15 @@ impl<'a> LazyLoop<'a> {
         let cwd = std::env::current_dir()?;
         let (file_order, file_weights, over_share) =
             order_files(files, duration_cache, &cwd, &crate::cache::base_dir(), n);
-        let journaling = journal_dist.is_some() && n >= 2 && crate::replay::journaling_enabled();
+        let journaling = n >= 2 && crate::replay::journaling_enabled();
         let recorder =
             crate::timeline::Recorder::new(if journaling { n } else { 0 }, pr.spawn_start);
         Ok(Self {
+            uncollected: file_order.iter().cloned().collect(),
+            collected: 0,
             cfg,
             steal,
-            journal_dist,
+            recorded_as,
             session,
             pr,
             states,
@@ -552,6 +559,8 @@ impl<'a> LazyLoop<'a> {
         let (pr, ctl) = (&mut self.pr, &mut self.ctl);
         pr.run.deselected += deselected;
         ctl.total_items += ids.len();
+        self.uncollected.remove(&path);
+        self.collected += ids.iter().collect::<HashSet<_>>().len() as u64;
         pr.prog.set_total(ctl.total_items);
         pr.sources.record(&ids);
         if let Some(id) = ids.first() {
@@ -845,9 +854,9 @@ impl<'a> LazyLoop<'a> {
         }
         // Files left uncollected (-x/--maxfail or a collection error stopped the
         // run) make `total_items` a partial count; record 0 then, which skips
-        // replay's size-drift check instead of flagging a suite change.
-        let fully_collected = self.file_queue.is_empty()
-            && states.iter().all(|s| s.extra.uncollected_files.is_empty());
+        // replay's size-drift check instead of flagging a suite change. Same for
+        // a shard: it collects only its own files, replay the whole suite.
+        let fully_collected = self.uncollected.is_empty();
         // -x can stop the run before every file is collected, leaving the count
         // unsettled: the collected files still bound it better than what reported.
         pr.run.cap_total = Some(ctl.fail_count.total.unwrap_or(ctl.total_items));
@@ -855,7 +864,8 @@ impl<'a> LazyLoop<'a> {
         // pool. No collection hash: lazy never agrees on one ordered nodeid
         // list, so replay's drift check falls back to the collected count (when
         // it is complete).
-        if let (true, Some(dist)) = (self.journaling, self.journal_dist) {
+        if self.journaling {
+            let (dist, shard) = self.recorded_as;
             let (recorder, timeline) = self.recorder.finish();
             let mut journal = crate::replay::Journal::record(
                 self.cfg.worker_env.run_uid.clone(),
@@ -864,7 +874,7 @@ impl<'a> LazyLoop<'a> {
                 None,
                 self.cfg.args.to_vec(),
                 None,
-                if fully_collected {
+                if fully_collected && shard.is_none() {
                     ctl.total_items as u64
                 } else {
                     0
@@ -872,15 +882,23 @@ impl<'a> LazyLoop<'a> {
                 recorder,
             );
             journal.timeline = Some(timeline);
+            journal.shard = shard.map(|(k, n)| format!("{k}/{n}"));
             crate::replay::write(&journal);
         }
         let workers = self.states.into_iter().map(|s| s.worker).collect();
         let mut out = self
             .pr
             .finish(workers, self.cfg.reruns, self.collect_aborted);
-        // Lazy collection shards at file granularity with no global nodeid hash,
-        // so shard-verify does not cover lazy runs (no collection hash), and it
-        // records no `collect_seconds`: per-file collection timed under every
+        // What `shard-verify` needs from the pool; the dispatch adds the shard's
+        // files, or drops it all when the run is no shard.
+        let mut uncollected: Vec<String> = self.uncollected.into_iter().collect();
+        uncollected.sort_unstable();
+        out.run.shard_files = Some(crate::reporting::report::ShardFiles {
+            collected: self.collected,
+            uncollected,
+            ..Default::default()
+        });
+        // Lazy records no `collect_seconds`: per-file collection timed under every
         // worker's contention sums to far more than one eager worker's collection
         // (2x on pandas at -n 14), and lazy runs refreshing it would ratchet the
         // auto-lazy budget up. Only eager runs measure what lazy saves.

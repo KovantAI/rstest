@@ -23,6 +23,31 @@ between 0.x releases and are listed here.
   See [`plugin-check`](docs/reference/cli-commands.md#plugin-check).
 - **`--report-json` lists the loaded plugins** in `meta.plugins`, with their
   versions.
+- **A flag that does nothing from `addopts` now warns.** In a parallel run,
+  `--junitxml`, `--reruns`, `-n` and `--dist` set only in `addopts` or
+  `PYTEST_ADDOPTS` were ignored without a word. rstest now prints one line per
+  flag at the start of the run, with the fix; the exit code is unchanged. It
+  stays quiet once the flag is on the rstest command line or in
+  `[tool.rstest]`, so the `addopts` copy can stay for a pytest job. The
+  existing `--cov` warning moved from the end of the run to the start. See
+  [`addopts` and `PYTEST_ADDOPTS`](docs/guides/migrate-from-pytest.md#addopts-and-pytest_addopts).
+- **Sharded runs can be replayed.** A `--shard K/N` run now writes a replay
+  journal of its own tests, with full or lazy collection, so `rstest replay` and
+  `rstest report --timeline` work on a failing shard. The GitHub Action uploads
+  one per failing shard. `rstest replay --ci <run> --leg shard-1` picks shard 1
+  even when there is a shard 10: a name that ends with the text wins. See
+  [Replaying a CI failure](docs/guides/replay.md#3-replay-it).
+- **`rstest shard-verify` covers `--collect lazy` shards.** It exited 1 with
+  `no shard metadata` on their reports, so a CI gated on it could not use lazy
+  collection. Their `--report-json` now has a `meta.shard_files` block, and the
+  check goes by test file: each on exactly one shard, all collected without an
+  error, every collected test reported. A mix of lazy and full shards fails.
+  The job that runs `shard-verify` needs this version too. See
+  [Lazy shards](docs/guides/sharding.md#lazy-shards).
+- **Releases include a source distribution.** `pip install rstest` on a
+  platform without a wheel, such as an Intel Mac, now compiles rstest instead
+  of failing with "no matching distribution". It needs Rust 1.91 or newer. See
+  [From source](docs/getting-started/installation.md#from-source).
 
 ### Behavior changes
 

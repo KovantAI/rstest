@@ -135,8 +135,24 @@ FAILED shard-verify: coverage is INCOMPLETE
 ```
 
 `shard-verify` needs no interpreter and reads only the JSON files, so it runs in
-a lightweight final job. It covers full-collection runs; a `--collect lazy`
-shard run stamps no collection hash and is not verifiable this way.
+a lightweight final job.
+
+### Lazy shards
+
+A `--collect lazy` shard splits test files and never sees the full test list,
+so its report carries `meta.shard_files` instead and `shard-verify` checks by
+file. It passes only when every shard saw the same test files, each file was on
+exactly one shard, every shard collected all its files without an error and
+reported every test it collected, and no test ran on two shards:
+
+```text
+ok shard-verify: 2 shards cover all 310 test files, 4200 tests (no drops, no overlap)
+```
+
+Run every shard with the same `--collect`: a mix of lazy and full reports
+fails. Lazy collection only looks for `python_files` matches, so tests
+elsewhere (doctests in other modules, files a plugin collects) are missed by
+every shard alike, and this check cannot see that.
 
 ??? note "Manual equivalent with jq (no shard-verify)"
     If you cannot run `shard-verify` (a policy against extra tooling),
