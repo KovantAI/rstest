@@ -1,0 +1,1936 @@
+{
+  "date": "2026-12-30",
+  "machine": {
+    "platform": "macOS-26.6.1-arm64-arm-64bit-Mach-O",
+    "cpu": "arm",
+    "rstest": "rstest 0.17.0",
+    "commit": "c753542e1a23d335ca0a422448566bd701b3fc7e"
+  },
+  "logical_cpus": 14,
+  "load_1m_at_end": 6.91650390625,
+  "arms": [
+    "plain",
+    "app",
+    "plain2"
+  ],
+  "repeat": 10,
+  "memory": false,
+  "rows": [
+    {
+      "suite": "typer",
+      "workers": "auto",
+      "walls": {
+        "plain": [
+          2.4180154581554234,
+          2.438032082747668,
+          2.4434617501683533,
+          2.4303829171694815,
+          2.447782624978572,
+          2.4275857503525913,
+          2.453768417239189,
+          2.4351477921009064,
+          2.4488937500864267,
+          2.4408664158545434
+        ],
+        "app": [
+          2.304132082965225,
+          2.30373387504369,
+          2.3077362501062453,
+          2.3162934170104563,
+          2.3281689998693764,
+          2.321932999882847,
+          2.3115159580484033,
+          2.332854166161269,
+          2.328607417177409,
+          2.3357692500576377
+        ],
+        "plain2": [
+          2.4549465840682387,
+          2.4338155831210315,
+          2.4285484170541167,
+          2.425192458089441,
+          2.446935166604817,
+          2.4558546249754727,
+          2.4474525842815638,
+          2.5189036247320473,
+          2.4547609169967473,
+          2.4508717083372176
+        ]
+      },
+      "medians": {
+        "plain": 2.439,
+        "app": 2.319,
+        "plain2": 2.449
+      },
+      "saved_pct": {
+        "app": 4.9,
+        "plain2": -0.4
+      },
+      "worst_parity": {
+        "app": {
+          "score": 99.93,
+          "tests": 1374,
+          "differ": 1,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": [
+            "tests/test_types_file.py::test_binary_dash"
+          ]
+        },
+        "plain2": {
+          "score": 99.93,
+          "tests": 1374,
+          "differ": 1,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": [
+            "tests/test_types_file.py::test_binary_dash"
+          ]
+        }
+      },
+      "parity": {
+        "app": [
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 99.93,
+            "tests": 1374,
+            "differ": 1,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/test_types_file.py::test_binary_dash"
+            ]
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ],
+        "plain2": [
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 99.93,
+            "tests": 1374,
+            "differ": 1,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/test_types_file.py::test_binary_dash"
+            ]
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1374,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ]
+      },
+      "template_notes_during_timing": {
+        "plain": 0,
+        "app": 0,
+        "plain2": 0
+      },
+      "app_converged": {
+        "runs": 2,
+        "unsettled_notes": []
+      },
+      "ratios": {
+        "app": {
+          "median": 0.952,
+          "ci95": [
+            0.9445,
+            0.9569
+          ],
+          "verdict": "faster"
+        },
+        "plain2": {
+          "median": 1.001,
+          "ci95": [
+            0.9974,
+            1.0153
+          ],
+          "verdict": "tie"
+        }
+      }
+    },
+    {
+      "suite": "trio",
+      "workers": "auto",
+      "walls": {
+        "plain": [
+          1.4947672919370234,
+          1.4448293750174344,
+          1.4592954157851636,
+          1.4721570420078933,
+          1.4499781248159707,
+          1.4447258752770722,
+          1.6647324999794364,
+          1.4447860838845372,
+          1.45321987522766,
+          1.4636797909624875
+        ],
+        "app": [
+          1.572132042143494,
+          1.56676737498492,
+          1.5860394169576466,
+          1.58829424995929,
+          1.6170577500015497,
+          1.593765125144273,
+          1.5714391246438026,
+          1.5974692502059042,
+          1.6003977498039603,
+          1.5858863750472665
+        ],
+        "plain2": [
+          1.4351206249557436,
+          1.4501760001294315,
+          1.458369541913271,
+          1.4371358752250671,
+          1.4589995830319822,
+          1.465755583718419,
+          1.4518865416757762,
+          1.479843667242676,
+          1.4598447079770267,
+          1.4327140832319856
+        ]
+      },
+      "medians": {
+        "plain": 1.456,
+        "app": 1.587,
+        "plain2": 1.455
+      },
+      "saved_pct": {
+        "app": -9.0,
+        "plain2": 0.1
+      },
+      "worst_parity": {
+        "app": {
+          "score": 100.0,
+          "tests": 896,
+          "differ": 0,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": []
+        },
+        "plain2": {
+          "score": 100.0,
+          "tests": 896,
+          "differ": 0,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": []
+        }
+      },
+      "parity": {
+        "app": [
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ],
+        "plain2": [
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 896,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ]
+      },
+      "template_notes_during_timing": {
+        "plain": 0,
+        "app": 0,
+        "plain2": 0
+      },
+      "app_converged": {
+        "runs": 2,
+        "unsettled_notes": []
+      },
+      "ratios": {
+        "app": {
+          "median": 1.0856,
+          "ci95": [
+            1.0518,
+            1.1057
+          ],
+          "verdict": "slower"
+        },
+        "plain2": {
+          "median": 1.0015,
+          "ci95": [
+            0.9601,
+            1.0146
+          ],
+          "verdict": "tie"
+        }
+      }
+    },
+    {
+      "suite": "attrs",
+      "workers": "auto",
+      "walls": {
+        "plain": [
+          1.0952828750014305,
+          1.0934361671097577,
+          1.0375992502085865,
+          1.0908915419131517,
+          1.1217559170909226,
+          1.1349331671372056,
+          1.0784160001203418,
+          1.107637457549572,
+          1.1370561667717993,
+          1.1222899998538196
+        ],
+        "app": [
+          0.9642094578593969,
+          0.9334742077626288,
+          0.9438375001773238,
+          0.9473918750882149,
+          0.9958381662145257,
+          1.0287425830028951,
+          0.9581166659481823,
+          0.9949341248720884,
+          0.9601364159025252,
+          0.9573914166539907
+        ],
+        "plain2": [
+          1.1570557500235736,
+          1.1543999160639942,
+          1.347258707974106,
+          1.1332758329808712,
+          1.1841646246612072,
+          1.0670449999161065,
+          1.0926343752071261,
+          1.0979876248165965,
+          1.4001074591651559,
+          1.0917425421066582
+        ]
+      },
+      "medians": {
+        "plain": 1.101,
+        "app": 0.959,
+        "plain2": 1.144
+      },
+      "saved_pct": {
+        "app": 12.9,
+        "plain2": -3.8
+      },
+      "worst_parity": {
+        "app": {
+          "score": 100.0,
+          "tests": 1391,
+          "differ": 0,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": []
+        },
+        "plain2": {
+          "score": 100.0,
+          "tests": 1391,
+          "differ": 0,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": []
+        }
+      },
+      "parity": {
+        "app": [
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ],
+        "plain2": [
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 1391,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ]
+      },
+      "template_notes_during_timing": {
+        "plain": 0,
+        "app": 0,
+        "plain2": 0
+      },
+      "app_converged": {
+        "runs": 2,
+        "unsettled_notes": []
+      },
+      "ratios": {
+        "app": {
+          "median": 0.884,
+          "ci95": [
+            0.8531,
+            0.9064
+          ],
+          "verdict": "faster"
+        },
+        "plain2": {
+          "median": 1.0472,
+          "ci95": [
+            0.9728,
+            1.2313
+          ],
+          "verdict": "tie"
+        }
+      }
+    },
+    {
+      "suite": "django-allauth",
+      "workers": "auto",
+      "walls": {
+        "plain": [
+          5.27641533408314,
+          5.129394332878292,
+          5.1689281249418855,
+          5.0944677498191595,
+          5.379282166715711,
+          5.670918584335595,
+          6.30853508412838,
+          5.599316416773945,
+          5.708856749814004,
+          5.505541208200157
+        ],
+        "app": [
+          4.982310374733061,
+          5.245971583761275,
+          4.99316933285445,
+          5.089290667325258,
+          4.840067292097956,
+          5.413149334024638,
+          5.4464551247656345,
+          5.593140874989331,
+          5.499673041980714,
+          5.474104416090995
+        ],
+        "plain2": [
+          5.308630040846765,
+          5.267751124687493,
+          5.3605468748137355,
+          5.064934874884784,
+          5.079338333103806,
+          5.149308749940246,
+          5.599221000447869,
+          5.382862292230129,
+          5.505425916984677,
+          5.570933958049864
+        ]
+      },
+      "medians": {
+        "plain": 5.442,
+        "app": 5.33,
+        "plain2": 5.335
+      },
+      "saved_pct": {
+        "app": 2.1,
+        "plain2": 2.0
+      },
+      "worst_parity": {
+        "app": {
+          "score": 99.71,
+          "tests": 2050,
+          "differ": 6,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": [
+            "tests/apps/headless/account/test_signup.py::test_signup[app]",
+            "tests/apps/headless/account/test_signup.py::test_signup[browser]",
+            "tests/apps/headless/account/test_signup.py::test_signup_with_email_verification[app]",
+            "tests/apps/headless/account/test_signup.py::test_signup_with_email_verification[browser]",
+            "tests/apps/socialaccount/providers/google/tests.py::GoogleTests::test_social_email_verification_optional",
+            "tests/apps/socialaccount/test_login.py::test_email_authentication[on-global-False-False]"
+          ]
+        },
+        "plain2": {
+          "score": 99.56,
+          "tests": 2050,
+          "differ": 9,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": [
+            "tests/apps/headless/account/test_signup.py::test_signup[app]",
+            "tests/apps/headless/account/test_signup.py::test_signup[browser]",
+            "tests/apps/headless/account/test_signup.py::test_signup_with_email_verification[app]",
+            "tests/apps/headless/account/test_signup.py::test_signup_with_email_verification[browser]",
+            "tests/apps/socialaccount/providers/fivehundredpx/tests.py::FiveHundredPxTests::test_auto_signup",
+            "tests/apps/socialaccount/providers/fivehundredpx/tests.py::FiveHundredPxTests::test_login",
+            "tests/apps/socialaccount/providers/google/tests.py::GoogleTests::test_email_unverified",
+            "tests/apps/socialaccount/providers/openid/tests.py::test_login_with_extra_attributes",
+            "tests/apps/socialaccount/providers/openid_connect/tests.py::OpenIDConnectFetchUserInfoTests::test_login_auto_signup"
+          ]
+        }
+      },
+      "parity": {
+        "app": [
+          {
+            "score": 99.71,
+            "tests": 2050,
+            "differ": 6,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/apps/headless/account/test_signup.py::test_signup[app]",
+              "tests/apps/headless/account/test_signup.py::test_signup[browser]",
+              "tests/apps/headless/account/test_signup.py::test_signup_with_email_verification[app]",
+              "tests/apps/headless/account/test_signup.py::test_signup_with_email_verification[browser]",
+              "tests/apps/socialaccount/providers/google/tests.py::GoogleTests::test_social_email_verification_optional",
+              "tests/apps/socialaccount/test_login.py::test_email_authentication[on-global-False-False]"
+            ]
+          },
+          {
+            "score": 99.8,
+            "tests": 2050,
+            "differ": 4,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/apps/socialaccount/providers/bitbucket_oauth2/tests.py::BitbucketOAuth2Tests::test_provider_account",
+              "tests/apps/socialaccount/providers/google/tests.py::GoogleTests::test_email_unverified",
+              "tests/apps/socialaccount/providers/openid/tests.py::test_login_with_extra_attributes",
+              "tests/apps/socialaccount/providers/openid_connect/tests.py::OpenIDConnectFetchUserInfoTests::test_login_auto_signup"
+            ]
+          },
+          {
+            "score": 99.71,
+            "tests": 2050,
+            "differ": 6,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/apps/headless/account/test_signup.py::test_signup[app]",
+              "tests/apps/headless/account/test_signup.py::test_signup[browser]",
+              "tests/apps/headless/account/test_signup.py::test_signup_with_email_verification[app]",
+              "tests/apps/headless/account/test_signup.py::test_signup_with_email_verification[browser]",
+              "tests/apps/socialaccount/providers/openid_connect/tests.py::OpenIDConnectUseIDTokenTests::test_login_auto_signup",
+              "tests/apps/socialaccount/providers/trello/tests.py::TrelloTests::test_login"
+            ]
+          },
+          {
+            "score": 99.9,
+            "tests": 2050,
+            "differ": 2,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/apps/headless/account/test_signup.py::test_signup_rate_limit[app]",
+              "tests/apps/headless/account/test_signup.py::test_signup_rate_limit[browser]"
+            ]
+          },
+          {
+            "score": 99.9,
+            "tests": 2050,
+            "differ": 2,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/apps/headless/account/test_email_verification.py::test_verify_email_bad_key[app]",
+              "tests/apps/headless/account/test_email_verification.py::test_verify_email_bad_key[browser]"
+            ]
+          },
+          {
+            "score": 99.9,
+            "tests": 2050,
+            "differ": 2,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/apps/socialaccount/test_signup.py::test_email_address_conflict_removes_conflicting_email",
+              "tests/apps/socialaccount/test_signup.py::test_email_address_required_missing_from_sociallogin"
+            ]
+          },
+          {
+            "score": 99.9,
+            "tests": 2050,
+            "differ": 2,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/apps/account/test_login.py::LoginTests::test_login_unverified_account_mandatory",
+              "tests/apps/account/test_login.py::LoginTests::test_login_using_unverified_email_address_is_prohibited"
+            ]
+          },
+          {
+            "score": 100.0,
+            "tests": 2050,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 2050,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 2050,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ],
+        "plain2": [
+          {
+            "score": 99.71,
+            "tests": 2050,
+            "differ": 6,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/apps/headless/account/test_signup.py::test_signup[app]",
+              "tests/apps/headless/account/test_signup.py::test_signup[browser]",
+              "tests/apps/headless/account/test_signup.py::test_signup_with_email_verification[app]",
+              "tests/apps/headless/account/test_signup.py::test_signup_with_email_verification[browser]",
+              "tests/apps/socialaccount/providers/google/tests.py::GoogleTests::test_social_email_verification_optional",
+              "tests/apps/socialaccount/test_login.py::test_email_authentication[on-global-False-False]"
+            ]
+          },
+          {
+            "score": 100.0,
+            "tests": 2050,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 2050,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 99.56,
+            "tests": 2050,
+            "differ": 9,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/apps/headless/account/test_signup.py::test_signup[app]",
+              "tests/apps/headless/account/test_signup.py::test_signup[browser]",
+              "tests/apps/headless/account/test_signup.py::test_signup_with_email_verification[app]",
+              "tests/apps/headless/account/test_signup.py::test_signup_with_email_verification[browser]",
+              "tests/apps/socialaccount/providers/fivehundredpx/tests.py::FiveHundredPxTests::test_auto_signup",
+              "tests/apps/socialaccount/providers/fivehundredpx/tests.py::FiveHundredPxTests::test_login",
+              "tests/apps/socialaccount/providers/google/tests.py::GoogleTests::test_email_unverified",
+              "tests/apps/socialaccount/providers/openid/tests.py::test_login_with_extra_attributes",
+              "tests/apps/socialaccount/providers/openid_connect/tests.py::OpenIDConnectFetchUserInfoTests::test_login_auto_signup"
+            ]
+          },
+          {
+            "score": 99.9,
+            "tests": 2050,
+            "differ": 2,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/apps/headless/account/test_email_verification.py::test_verify_email_bad_key[app]",
+              "tests/apps/headless/account/test_email_verification.py::test_verify_email_bad_key[browser]"
+            ]
+          },
+          {
+            "score": 99.9,
+            "tests": 2050,
+            "differ": 2,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/apps/socialaccount/test_signup.py::test_email_address_conflict_removes_conflicting_email",
+              "tests/apps/socialaccount/test_signup.py::test_email_address_required_missing_from_sociallogin"
+            ]
+          },
+          {
+            "score": 99.9,
+            "tests": 2050,
+            "differ": 2,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": [
+              "tests/apps/account/test_login.py::LoginTests::test_login_unverified_account_mandatory",
+              "tests/apps/account/test_login.py::LoginTests::test_login_using_unverified_email_address_is_prohibited"
+            ]
+          },
+          {
+            "score": 100.0,
+            "tests": 2050,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 2050,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 2050,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ]
+      },
+      "template_notes_during_timing": {
+        "plain": 0,
+        "app": 0,
+        "plain2": 0
+      },
+      "app_converged": {
+        "runs": 3,
+        "unsettled_notes": []
+      },
+      "ratios": {
+        "app": {
+          "median": 0.9647,
+          "ci95": [
+            0.8998,
+            0.999
+          ],
+          "verdict": "faster"
+        },
+        "plain2": {
+          "median": 0.9793,
+          "ci95": [
+            0.908,
+            1.027
+          ],
+          "verdict": "tie"
+        }
+      }
+    },
+    {
+      "suite": "langchain",
+      "workers": "auto",
+      "walls": {
+        "plain": [
+          6.653051999863237,
+          6.6360247079283,
+          6.5000458331778646,
+          6.525992542039603,
+          6.658940250054002,
+          6.534196374937892,
+          6.496232667006552,
+          6.519282666966319,
+          6.783429166302085,
+          6.5498553747311234
+        ],
+        "app": [
+          6.464441333897412,
+          6.500905291642994,
+          6.506899209227413,
+          6.38956933375448,
+          6.263204583898187,
+          6.256712958216667,
+          6.1129902908578515,
+          6.2804203745909035,
+          6.611612957902253,
+          6.381421166006476
+        ],
+        "plain2": [
+          7.002897958271205,
+          7.074192374944687,
+          6.447464250028133,
+          6.793633707799017,
+          6.383370125200599,
+          6.405757040716708,
+          6.619303666986525,
+          6.725487542338669,
+          6.706809749826789,
+          6.590521791949868
+        ]
+      },
+      "medians": {
+        "plain": 6.542,
+        "app": 6.385,
+        "plain2": 6.663
+      },
+      "saved_pct": {
+        "app": 2.4,
+        "plain2": -1.9
+      },
+      "worst_parity": {
+        "app": {
+          "score": 100.0,
+          "tests": 3612,
+          "differ": 0,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": []
+        },
+        "plain2": {
+          "score": 100.0,
+          "tests": 3612,
+          "differ": 0,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": []
+        }
+      },
+      "parity": {
+        "app": [
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ],
+        "plain2": [
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3612,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ]
+      },
+      "template_notes_during_timing": {
+        "plain": 0,
+        "app": 0,
+        "plain2": 0
+      },
+      "app_converged": {
+        "runs": 2,
+        "unsettled_notes": []
+      },
+      "ratios": {
+        "app": {
+          "median": 0.973,
+          "ci95": [
+            0.941,
+            0.9796
+          ],
+          "verdict": "faster"
+        },
+        "plain2": {
+          "median": 1.0126,
+          "ci95": [
+            0.9803,
+            1.0526
+          ],
+          "verdict": "tie"
+        }
+      }
+    },
+    {
+      "suite": "jsonschema",
+      "workers": "auto",
+      "walls": {
+        "plain": [
+          1.5777188749052584,
+          1.5773010421544313,
+          1.634730958379805,
+          1.618869874626398,
+          1.5565062924288213,
+          1.5295950416475534,
+          1.5829625828191638,
+          1.5827407920733094,
+          1.5058362921699882,
+          1.524734458886087
+        ],
+        "app": [
+          1.5720774168148637,
+          1.459983583074063,
+          1.6557195000350475,
+          1.49669229099527,
+          1.5009968746453524,
+          1.4933068328537047,
+          1.4628932499326766,
+          1.453070166055113,
+          1.4835132919251919,
+          1.5018094168044627
+        ],
+        "plain2": [
+          1.5306656253524125,
+          1.5805094167590141,
+          1.5323542500846088,
+          1.5775941251777112,
+          1.5666524581611156,
+          1.5820166254416108,
+          1.5645192922092974,
+          1.5550215831026435,
+          1.6000697081908584,
+          1.5419303341768682
+        ]
+      },
+      "medians": {
+        "plain": 1.578,
+        "app": 1.495,
+        "plain2": 1.566
+      },
+      "saved_pct": {
+        "app": 5.2,
+        "plain2": 0.8
+      },
+      "worst_parity": {
+        "app": {
+          "score": 100.0,
+          "tests": 8337,
+          "differ": 0,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": []
+        },
+        "plain2": {
+          "score": 100.0,
+          "tests": 8337,
+          "differ": 0,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": []
+        }
+      },
+      "parity": {
+        "app": [
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ],
+        "plain2": [
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 8337,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ]
+      },
+      "template_notes_during_timing": {
+        "plain": 0,
+        "app": 0,
+        "plain2": 0
+      },
+      "app_converged": {
+        "runs": 4,
+        "unsettled_notes": []
+      },
+      "ratios": {
+        "app": {
+          "median": 0.9703,
+          "ci95": [
+            0.9241,
+            0.9964
+          ],
+          "verdict": "faster"
+        },
+        "plain2": {
+          "median": 0.9952,
+          "ci95": [
+            0.9702,
+            1.0343
+          ],
+          "verdict": "tie"
+        }
+      }
+    },
+    {
+      "suite": "anyio",
+      "workers": "auto",
+      "walls": {
+        "plain": [
+          5.8347199582494795,
+          5.865744874812663,
+          5.804524207953364,
+          5.81118983309716,
+          5.829580165911466,
+          5.7197394161485136,
+          5.810667459387332,
+          5.987190749961883,
+          5.808733457699418,
+          5.878573375288397
+        ],
+        "app": [
+          5.469259415753186,
+          5.43131683440879,
+          5.411673542112112,
+          5.417341000400484,
+          5.441414250060916,
+          5.453342041932046,
+          5.423739708028734,
+          5.460944707971066,
+          5.615745790768415,
+          5.872466708999127
+        ],
+        "plain2": [
+          5.811412459239364,
+          5.809229999780655,
+          5.750612707808614,
+          5.805226875003427,
+          5.825286583043635,
+          5.646030290983617,
+          5.81647366611287,
+          5.859807041939348,
+          5.844505584333092,
+          5.818377084098756
+        ]
+      },
+      "medians": {
+        "plain": 5.82,
+        "app": 5.447,
+        "plain2": 5.814
+      },
+      "saved_pct": {
+        "app": 6.4,
+        "plain2": 0.1
+      },
+      "worst_parity": {
+        "app": {
+          "score": 100.0,
+          "tests": 3814,
+          "differ": 0,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": []
+        },
+        "plain2": {
+          "score": 100.0,
+          "tests": 3814,
+          "differ": 0,
+          "missing": 0,
+          "extra": 0,
+          "mismatch": []
+        }
+      },
+      "parity": {
+        "app": [
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ],
+        "plain2": [
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          },
+          {
+            "score": 100.0,
+            "tests": 3814,
+            "differ": 0,
+            "missing": 0,
+            "extra": 0,
+            "mismatch": []
+          }
+        ]
+      },
+      "template_notes_during_timing": {
+        "plain": 0,
+        "app": 0,
+        "plain2": 0
+      },
+      "app_converged": {
+        "runs": 2,
+        "unsettled_notes": []
+      },
+      "ratios": {
+        "app": {
+          "median": 0.9334,
+          "ci95": [
+            0.9259,
+            0.9668
+          ],
+          "verdict": "faster"
+        },
+        "plain2": {
+          "median": 0.9934,
+          "ci95": [
+            0.9871,
+            1.001
+          ],
+          "verdict": "tie"
+        }
+      }
+    }
+  ]
+}

@@ -246,7 +246,7 @@ rstest records per-test durations in `.rstest_cache/`. From the second run
 on, the scheduler starts your slowest tests first, which is what keeps
 workers busy at the end of the run instead of waiting on one long test.
 How much that saves depends on how well the first run happened to spread the
-slow tests: aiohttp's suite takes 70s cold and 67s warm at `-n 8`
+slow tests: aiohttp's suite takes 70s cold and 55s warm at `-n 8`
 (see [Benchmarks](../reference/benchmarks.md)).
 
 ## What rstest writes to disk

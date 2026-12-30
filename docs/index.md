@@ -73,7 +73,7 @@ points you at the next step
 - **Scales to very large suites.** pytest-xdist sends every result through one
   Python controller, which becomes the bottleneck on a suite like pandas
   (193,843 tests). rstest's orchestrator is Rust and finishes that suite about
-  3x sooner at the same worker count ([Benchmarks](reference/benchmarks.md)).
+  2.5x sooner at the same worker count ([Benchmarks](reference/benchmarks.md)).
   Duration-aware scheduling starts your slowest tests first (per test, or per
   file when a large suite gets [lazy collection](concepts/lazy-collection.md)).
 - **`rstest --watch`.** Reruns on save; changed test files rerun

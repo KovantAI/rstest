@@ -334,8 +334,8 @@ pytest-xdist and drop it from your dependency lists. See
   collection it dispatches files instead: the heaviest first, the rest in path
   order, splitting a file well over an even per-worker share). On wait-heavy
   suites this can more than halve the wall time vs xdist's default
-  `--dist load`. If you already run `--dist worksteal`, expect a small win at
-  most (see [Benchmarks](../reference/benchmarks.md#reading-the-numbers)).
+  `--dist load`. If you already run `--dist worksteal`, expect a smaller
+  win (see [Benchmarks](../reference/benchmarks.md#reading-the-numbers)).
 - **Flaky tests**: retries are built in, and the run history quarantines
   tests that keep flipping between pass and fail, with no list to maintain
   ([Flaky tests](flaky-tests.md)). Quarantined failures don't fail the run;
@@ -359,10 +359,10 @@ BLAS/`OMP_NUM_THREADS` oversubscription concerns apply here as under xdist; see
 If your suite is **CPU-bound** (real compute per test, no sleeps or socket
 waits) and it already splits cleanly under xdist (`-n 8` ≈ 8× serial, workers
 stay busy, no single long test gating the run), **rstest
-is no faster on raw speed, and xdist can be slightly ahead.** sympy (3,061
-pure-Python compute tests) runs 15.4s under rstest `-n 8` and 14.6s under
-xdist `-n 8`, within noise, as at every worker count from 1 to 14. On
-scikit-learn's `linear_model` tests xdist leads by up to 9% (see the
+is mostly at parity on raw speed, and xdist can be slightly ahead.** sympy (3,061
+pure-Python compute tests) runs 15.2s under rstest `-n 8` and 15.4s under
+xdist `-n 8`, within noise; at `-n 4` xdist is 8% ahead. On scikit-learn's
+`linear_model` tests rstest leads by up to 14% (see the
 [CPU-bound benchmarks](../reference/benchmarks.md#cpu-bound-suites)). Don't
 switch for wall-clock alone.
 

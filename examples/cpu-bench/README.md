@@ -46,26 +46,22 @@ macOS 26.6.1, AC power, CPython 3.13.13, pytest 9.2.0, pytest-xdist 3.8.0.
 Median of 5 runs after 1 untimed warm-up, min-max in parentheses; rstest
 warm. Every run: 100% per-test outcome parity with the serial pytest baseline.
 
-- **Worker sweep:** rstest 0.14.0 (commit `4730283`, the 0.14.0 release),
-  2026-12-12, 1-minute load 2.89 at the start (above the tool's 2.0 guard, so
-  treat gaps inside a few percent as noise).
-- **Memory and BLAS grid:** rstest 0.11.0 (commit `6a8c9e4`, the `v0.11.0`
-  tag), 2026-11-10, load 10.05 (memory) and 4.12 (grid) at the start, each
-  block starting right after the previous one's 14-worker points. Not
-  re-measured since.
+All three blocks: rstest 0.18.0, 2026-12-30,
+1-minute load 2.83 (sweep), 2.62 (memory) and 2.75 (grid) at the start. That is
+above the tool's 2.0 guard, so treat gaps inside a few percent as noise.
 
 ### Worker sweep
 
-pytest serial: 15.12 s (15.05-15.14).
+pytest serial: 15.01 s (14.95-15.12).
 
 | -n | rstest (s) | speedup | efficiency | xdist (s) | speedup | efficiency |
 |---|---|---|---|---|---|---|
-| 1 | 15.16 (15.12-15.20) | 1.00x | 100% | 15.25 (15.19-15.46) | 0.99x | 99% |
-| 2 | **7.89** (7.86-7.91) | 1.92x | 96% | 8.05 (8.01-8.08) | 1.88x | 94% |
-| 4 | **4.10** (4.09-4.12) | 3.69x | 92% | 4.31 (4.29-4.34) | 3.51x | 88% |
-| 8 | **2.22** (2.20-2.23) | 6.81x | 85% | 2.52 (2.52-2.53) | 6.00x | 75% |
-| 10 | **2.02** (2.01-2.03) | 7.49x | 75% | 2.32 (2.31-2.32) | 6.52x | 65% |
-| 14 | **1.78** (1.75-1.80) | 8.49x | 61% | 2.18 (2.16-2.22) | 6.94x | 50% |
+| 1 | 15.16 (15.13-15.24) | 0.99x | 99% | 15.14 (15.13-15.30) | 0.99x | 99% |
+| 2 | **7.83** (7.80-7.84) | 1.92x | 96% | 7.95 (7.94-8.04) | 1.89x | 94% |
+| 4 | **4.05** (4.02-4.07) | 3.71x | 93% | 4.18 (4.17-4.20) | 3.59x | 90% |
+| 8 | **2.19** (2.15-2.20) | 6.85x | 86% | 2.39 (2.37-2.40) | 6.28x | 79% |
+| 10 | **1.96** (1.96-1.97) | 7.66x | 77% | 2.17 (2.17-2.18) | 6.92x | 69% |
+| 14 | **1.71** (1.69-1.73) | 8.78x | 63% | 1.99 (1.99-2.00) | 7.54x | 54% |
 
 Commands: `python -m pytest -q tests` (serial), `python -m pytest -q -n N tests`
 (xdist), `rstest -n N -q tests`.
@@ -81,13 +77,10 @@ Reading it:
   runs 5 tests, a 1.25 s floor before any start-up cost). A longer suite of the
   same shape flattens later.
 - rstest is ahead of xdist at every `-n` from 2 with no overlap in the
-  spreads: 2% at `-n 2`, rising to 18% at `-n 14`. At `-n 1` the spreads
+  spreads: 2% at `-n 2`, rising to 14% at `-n 14`. At `-n 1` the spreads
   overlap. On a suite this short that gap is mostly per-run overhead (worker
   start-up and dispatch), so expect it to shrink as a share of wall time on
-  longer suites. Against the 0.11.0 run, rstest's walls are within 3% at
-  every `-n`, while xdist's are 1-9% slower from `-n 2` on with the same
-  pytest-xdist (2.00 s to 2.18 s at `-n 14`), so part of the wider gap is day-to-day
-  variation on xdist's side.
+  longer suites.
 
 ### Memory
 
@@ -106,18 +99,17 @@ No-op suite (the cost of a worker before any test code):
 
 | -n | rstest largest process | rstest whole tree | xdist whole tree |
 |---|---|---|---|
-| 1 | 417 | 428 | 452 |
-| 2 | 417 | 842 | 866 |
-| 4 | 415 | 1,668 | 1,697 |
-| 8 | 417 | 3,335 | 3,358 |
-| 14 | 416 | 5,688 | 4,345 |
+| 1 | 416 | 430 | 452 |
+| 2 | 417 | 844 | 866 |
+| 4 | 416 | 1,671 | 1,695 |
+| 8 | 417 | 3,337 | 3,359 |
+| 14 | 417 | 5,685 | 4,344 |
 
-The tree peak is driver + N x per-worker peak (8 x 417 = 3,336; 14 x 406 =
-5,684). With 32 short tests over 14 workers the workers' peaks can stop
-coinciding: in this run they did under xdist (4,345) but not under rstest, and
-the 2026-09-30 run had both at 4,300-4,600. So N x per-worker peak is the upper
-bound, reached whenever all workers are busy at once, which is the normal case
-for a long suite. Size `-n` against it.
+The tree peak is driver + N x per-worker peak (8 x 417 = 3,336). With 32 short
+tests over 14 workers the workers' peaks can stop coinciding: in this run they
+did under xdist (4,344) but not under rstest (5,685). So N x per-worker peak is
+the upper bound, reached whenever all workers are busy at once, which is the
+normal case for a long suite. Size `-n` against it.
 
 ### Worker x BLAS-thread grid
 
@@ -127,11 +119,11 @@ on macOS arm64 uses Accelerate, which reads only the last one). Wall seconds:
 
 | -n | 1 thread | 2 | 4 | unset |
 |---|---|---|---|---|
-| 1 | 13.32 (13.27-13.43) | 7.58 (7.44-7.66) | 7.48 (7.45-7.68) | 7.50 (7.47-7.67) |
-| 2 | 7.26 (7.22-7.27) | 6.46 (6.40-6.63) | 6.48 (6.28-6.53) | 6.52 (6.42-6.64) |
-| 4 | 5.85 (5.80-5.88) | 5.33 (5.29-5.35) | 5.31 (5.27-5.38) | 5.33 (5.21-5.35) |
-| 10 | 5.33 (5.30-5.39) | 5.41 (5.37-5.50) | 5.33 (5.27-5.38) | 5.34 (5.28-5.38) |
-| 14 | 5.80 (5.64-5.85) | 5.42 (5.38-5.49) | 5.44 (5.31-5.45) | 5.38 (5.23-5.43) |
+| 1 | 13.10 (13.04-13.23) | 7.49 (7.36-7.54) | 7.56 (7.42-7.64) | 7.45 (7.38-7.79) |
+| 2 | 7.25 (7.22-7.30) | 6.38 (6.14-6.49) | 6.44 (6.32-6.50) | 6.44 (6.42-6.67) |
+| 4 | 5.75 (5.73-5.82) | 5.20 (5.19-5.23) | 5.21 (5.17-5.30) | 5.23 (5.14-5.29) |
+| 10 | 5.26 (4.99-5.27) | 5.20 (5.16-5.24) | 4.98 (4.95-5.10) | 5.09 (5.05-5.14) |
+| 14 | 5.69 (5.43-5.74) | 5.32 (5.26-5.37) | 5.29 (5.27-5.32) | 5.32 (5.18-5.38) |
 
 No test changed outcome in any cell (these tests compare with a tolerance, so
 this does not rule out a tight `==` flipping; see
@@ -140,10 +132,10 @@ this does not rule out a tight `==` flipping; see
 Reading it (Accelerate, this machine):
 
 - **Below the core count, library threads help.** At `-n 1` a one-thread cap
-  takes 13.3 s against 7.5 s unset; at `-n 4`, 5.9 s against 5.3 s.
+  takes 13.1 s against 7.5 s unset; at `-n 4`, 5.8 s against 5.2 s.
 - **At or past the core count, the cap barely matters, or one thread is
-  slower.** At `-n 10` the columns sit within about 2% of each other. At
-  `-n 14` one thread was the slowest cell (5.8 s against 5.4 s unset). No
+  slower.** At `-n 10` the columns sit within about 6% of each other. At
+  `-n 14` one thread was the slowest cell (5.7 s against 5.3 s unset). No
   oversubscription penalty showed up for leaving it unset.
 - **So one thread per worker is not a free default.** It costs time at low
   `-n` and bought nothing at high `-n` here.
@@ -151,6 +143,6 @@ Reading it (Accelerate, this machine):
   OpenBLAS (numpy's Linux wheels) and MKL run their own spinning thread pools
   and can behave differently: the CI workflow runs the same grid on Linux for
   that data point. Measure your own stack with `--grid` before pinning.
-- Past about 4 workers this suite barely scales (13.3 s serial, 5.3 s best): the
+- Past about 4 workers this suite barely scales (13.1 s at `-n 1`, 5.0 s best): the
   matrix units and memory bandwidth are shared, so more processes don't add
   throughput. BLAS-heavy suites gain less from `-n` than pure-Python ones.

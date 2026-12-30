@@ -153,7 +153,7 @@ mark in the report. Every raw wall is kept in `bench.json` (`walls`,
 ## Results (2026-06-13, M-series macOS, wheel 0.0.5)
 
 A historical snapshot, kept as the per-suite parity record. The current
-published numbers (re-measured 2026-12-12 with rstest 0.14.0; aiohttp cold and langgraph later) are in
+published numbers (re-measured 2026-12-30 with rstest 0.18.0) are in
 [docs/reference/benchmarks.md](../docs/reference/benchmarks.md); test counts
 and walls there differ from this table.
 
@@ -201,10 +201,10 @@ anyio 3.9×, allauth 3.0×, requests 5.5×, typer 3.1×.
 
 ### Monorepo (mono mode)
 
-Measured separately from the table above (2026-12-28, rstest 0.17.0, pytest
+Measured separately from the table above (2026-12-30, rstest 0.18.0, pytest
 9.2.0 pin, `bench.py --only langgraph --sweep ''`: median of 5 after one
 warm-up, min-max in parentheses; result in
-`bench-results/2026-12-28-langgraph.json`). langgraph is a monorepo: N
+`bench-results/2026-12-30-langgraph.json`). langgraph is a monorepo: N
 per-lib pytest configs the baseline runs serially vs one root rstest
 pass. The measured subset is the five DB-free, service-free libs
 (`libs/langgraph` itself is excluded: its live-app/service tests hang
@@ -212,7 +212,7 @@ the plain-pytest baseline in a service-less env; see `suites.toml`).
 
 | suite | tests | parity | pytest | rstest | speedup |
 |---|---|---|---|---|---|
-| langgraph (5 libs) | 838 | 100% | 189.2s (181.2-194.3) | 19.8s (17.7-25.7) | 9.6× |
+| langgraph (5 libs) | 838 | 100% | 180.7s (172.9-190.6) | 18.8s (17.1-19.1) | 9.6× |
 
 `libs/sdk-py` collects no tests under either runner (its test modules import
 `starlette`, which the prepared venv lacks; both runners report the same 10
@@ -247,7 +247,8 @@ injected value is **self-derivable** (a `uuid4`, or a `workerid` suffix):
   `follower_ident=uuid4()` and provisions its own follower DB. The 9-test
   gap is serial-baseline-vs-parallel (those IMV/RETURNING tests skip in the
   serial baseline but pass under real xdist *and* rstest), not a follower
-  bug.
+  bug. Later runs differ on 5 to 31 tests of the same kind
+  (`bench-results/2026-12-30-parity.json`).
 
 A value that needs **single-allocator cross-worker coordination** (one
 counter or registry shared by all workers) can't be emulated this way.

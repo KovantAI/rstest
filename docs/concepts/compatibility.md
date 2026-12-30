@@ -95,9 +95,10 @@ pytest-cov. The recorded runs in
 (django-allauth's recommended count is `-n 4`, because its
 rate-limit-window tests can flake at high worker counts).
 
-django-allauth, rich and aiohttp measured 100% parity on the recorded runs.
-pandas differs on 3 of its 193,843 tests, which rely on imports that
-[lazy collection](lazy-collection.md) skips. Other aiohttp runs measured
+All four measured 100% parity on the recorded runs. Under
+[lazy collection](lazy-collection.md) pandas differs on 3 of its 193,843 tests,
+which rely on imports lazy skips; the automatic choice avoids lazy there once
+it has seen tests go missing. Other aiohttp runs measured
 99.91-99.98%, from a socket-leak warning flake that moves
 under any parallel runner, xdist included. rich and django-allauth also
 contain tests that flake *under plain pytest itself*, so an individual run
@@ -192,13 +193,14 @@ Beyond the four-suite battery, the public-suite corpus runs rstest
 against 34 well-known projects (the parity suites in
 `corpus/suites.toml`; its other two entries, sympy and scikit-learn, are
 benchmark-only). The one that matters for advanced
-xdist users: **SQLAlchemy** (about 25,300 tests) runs at `-n auto` with its
+xdist users: **SQLAlchemy** (28,642 tests) runs at `-n auto` with its
 controller-side hooks exercised end-to-end: `pytest_configure_node`
 filling `follower_ident`, follower databases provisioned per worker,
 `pytest_testnodedown` dropping them. Parity against its serial pytest run
-is about 99.96%: 9 IMV/RETURNING tests skip in the serial baseline (they
-depend on full-suite order) but pass under any parallel runner, real
-pytest-xdist included; see
+was 99.89% in the 2026-12-30 parity run, where 31 tests differ, and 99.98% in
+that day's timed runs. The listed differences are IMV/RETURNING tests that skip
+in the serial baseline (they depend on full-suite order) but pass in parallel;
+see
 [Parity divergences §9](../reference/parity-divergences.md#9-order-dependent-serial-baseline).
 Scope: the default **SQLite** backend, crash-free; Postgres/MySQL backends and
 crash-during-provisioning behavior are not yet in the battery (tests
