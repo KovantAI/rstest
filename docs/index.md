@@ -111,6 +111,11 @@ depends on suite *shape* and a warm duration cache:
   high concurrency, exactly as under pytest-xdist. The
   [parallel safety](guides/parallel-safety.md) guide covers finding and
   containing them.
+- Large suites can switch to
+  [lazy collection](concepts/lazy-collection.md) automatically. A test that
+  relies on another test file having been imported can then differ, or not run
+  at all; `collect = "full"` under `[tool.rstest]` avoids it
+  ([details](concepts/compatibility.md#gap-lazy-imports)).
 
 ## Go deeper
 

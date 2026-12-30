@@ -227,15 +227,11 @@ class XdistNodeMixin:
         # plugins sniff this attribute.
         import socket
 
-        # The most-grepped xdist env vars: plugins (and conftests we
-        # cannot edit) read these directly. Assigned, not setdefault: a value
-        # inherited from the caller's environment would give every worker the
-        # same id and collide on per-worker resources.
-        os.environ["PYTEST_XDIST_WORKER"] = worker_id
         env = workerenv.get()
-        os.environ["PYTEST_XDIST_WORKER_COUNT"] = env.worker_count or "1"
         run_uid = env.run_uid
-        os.environ["PYTEST_XDIST_TESTRUNUID"] = run_uid
+        # Already set when the worker started serving; again here in case a
+        # conftest or an early plugin (a dotenv loader) replaced them.
+        workerenv.export_xdist_identity(worker_id, env)
         config.workerinput = {
             "workerid": worker_id,
             "workercount": int(env.worker_count or "1"),
