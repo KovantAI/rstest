@@ -5,6 +5,7 @@ import sys
 
 import pytest
 from steps.migration import reversed_dispatch_ok
+from steps.onboarding import parity_problems, recorded_parity
 
 
 def _rows(*pairs):
@@ -83,3 +84,23 @@ def test_run_pty_tolerates_eperm_from_killpg_on_an_exited_group(monkeypatch):
         ["sh", "-c", "exec <&- >&- 2>&-; sleep 30"], ".", dict(os.environ), timeout=5
     )
     assert rc == -signal.SIGKILL
+
+
+def test_parity_figures_accept_recorded_runs_and_reject_stale_ones():
+    # CI: a benchmark table names many suites, and one suite has several
+    # recorded runs, so "every % in the paragraph is one score" broke the docs.
+    timed = {
+        "spectrum": [{"suite": "foo", "parity": 99.98, "parity_mismatch": 5}],
+        "sweeps": [{"suite": "foo", "points": [{"parity": 99.98, "parity_mismatch": 6}]}],
+    }
+    parity = [{"suite": "foo", "score": 99.89, "mismatch_count": 31}]
+    runs = recorded_parity("foo", parity, timed)
+    assert runs == {(99.89, 31), (99.98, 5), (99.98, 6)}
+
+    table = "| Suite | Parity |\n|---|---|\n| foo | {}% |\n| bar | 99.64% |"
+    assert parity_problems("foo", table.format("99.98"), runs) == []
+    assert parity_problems("foo", table.format("99.96"), runs) == ["99.96%"]
+    assert parity_problems("foo", "| bar | 99.64% |", runs) is None
+    assert parity_problems("foo", "Foo: 31 (99.89%), then 5 and 6 (99.98%).", runs) == []
+    assert parity_problems("foo", "Foo: 31 (99.98%).", runs) == ["31 (99.98%)"]
+    assert parity_problems("foo", "Foo is 99.98%: 9 IMV tests skip.", runs) == ["9 IMV"]

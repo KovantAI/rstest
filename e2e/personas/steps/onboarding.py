@@ -365,26 +365,57 @@ def _diff_cov_examples(world):
     assert seen, "no diff-coverage report in the docs"
 
 
+def recorded_parity(suite, parity, timed):
+    """The (score, mismatch count) of every rstest run of `suite` in a parity
+    result (corpus/run.py) and a timed one (corpus/bench.py)."""
+    row = next(r for r in parity if r["suite"] == suite)
+    points = [r for r in timed["spectrum"] if r["suite"] == suite]
+    points += [p for s in timed["sweeps"] if s["suite"] == suite for p in s["points"]]
+    return {(row["score"], row["mismatch_count"])} | {
+        (p["parity"], p["parity_mismatch"]) for p in points
+    }
+
+
+def parity_problems(suite, para, runs):
+    """What `para` says about `suite` parity that no run in `runs` recorded.
+    None when it states no figure. In a table only the suite's own rows count."""
+    lines = para.strip().splitlines()
+    if lines[0].lstrip().startswith("|"):
+        lines = [ln for ln in lines if re.search(suite, ln, re.I)]
+    text = " ".join(" ".join(lines).split())
+    pcts = [float(p) for p in re.findall(r"(\d+\.\d+)%", text)]
+    if not (re.search(suite, text, re.I) and pcts):
+        return None
+    scores = {s for s, _ in runs}
+    counts = {n for _, n in runs}
+    bad = [f"{p}%" for p in pcts if p not in scores]
+    bad += [
+        m for m in re.findall(r"\d+ (?:IMV|tests differ)", text) if int(m.split()[0]) not in counts
+    ]
+    # "31 (99.89%)", "5 and 6 (99.98%)": the count belongs to that score.
+    for ns, pct in re.findall(r"(\d+(?: and \d+)*) \((\d+\.\d+)%\)", text):
+        bad += [f"{n} ({pct}%)" for n in ns.split(" and ") if (float(pct), int(n)) not in runs]
+    return bad
+
+
 @then(
     parsers.re(
-        rf"every docs paragraph on {q('suite')} parity states the score and mismatch count "
-        rf"in {q('results')}"
+        rf"every docs paragraph on {q('suite')} parity states a score and mismatch count "
+        rf"recorded in {q('parity')} or {q('timed')}"
     )
 )
-def _parity_figures(world, suite, results):
-    row = next(r for r in json.loads((REPO / results).read_text()) if r["suite"] == suite)
+def _parity_figures(world, suite, parity, timed):
+    runs = recorded_parity(
+        suite, *(json.loads((REPO / f).read_text(encoding="utf-8")) for f in (parity, timed))
+    )
     seen = 0
     for page in sorted((REPO / "docs").rglob("*.md")):
         for para in re.split(r"\n\s*\n", page.read_text(encoding="utf-8")):
-            para = " ".join(para.split())
-            pcts = re.findall(r"(\d+\.\d+)%", para)
-            if not (re.search(suite, para, re.I) and pcts):
+            bad = parity_problems(suite, para, runs) if para.strip() else None
+            if bad is None:
                 continue
             seen += 1
-            where = f"{page.relative_to(REPO)}: {para[:120]}"
-            assert all(float(p) == row["score"] for p in pcts), f"{pcts} vs {row['score']}: {where}"
-            for n in re.findall(r"(\d+) IMV", para):
-                assert int(n) == row["mismatch_count"], f"{n} vs {row['mismatch_count']}: {where}"
+            assert not bad, f"{page.relative_to(REPO)}: {bad} not in {sorted(runs)}: {para[:120]}"
     assert seen, f"no docs paragraph states {suite} parity"
 
 

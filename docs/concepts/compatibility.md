@@ -193,13 +193,14 @@ Beyond the four-suite battery, the public-suite corpus runs rstest
 against 34 well-known projects (the parity suites in
 `corpus/suites.toml`; its other two entries, sympy and scikit-learn, are
 benchmark-only). The one that matters for advanced
-xdist users: **SQLAlchemy** (about 25,300 tests) runs at `-n auto` with its
+xdist users: **SQLAlchemy** (28,642 tests) runs at `-n auto` with its
 controller-side hooks exercised end-to-end: `pytest_configure_node`
 filling `follower_ident`, follower databases provisioned per worker,
 `pytest_testnodedown` dropping them. Parity against its serial pytest run
-is about 99.96%: 9 IMV/RETURNING tests skip in the serial baseline (they
-depend on full-suite order) but pass under any parallel runner, real
-pytest-xdist included; see
+was 99.89% in the 2026-12-30 parity run, where 31 tests differ, and 99.98% in
+that day's timed runs. The listed differences are IMV/RETURNING tests that skip
+in the serial baseline (they depend on full-suite order) but pass in parallel;
+see
 [Parity divergences §9](../reference/parity-divergences.md#9-order-dependent-serial-baseline).
 Scope: the default **SQLite** backend, crash-free; Postgres/MySQL backends and
 crash-during-provisioning behavior are not yet in the battery (tests
