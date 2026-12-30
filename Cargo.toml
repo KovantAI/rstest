@@ -6,7 +6,7 @@ members = ["crates/rstest-cli"]
 exclude = ["corpus/work", "crates/rstest-cli/fuzz"]
 
 [workspace.package]
-version = "0.17.0"
+version = "0.18.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 # MSRV, set by the `notify` dependency. The `msrv` CI job builds with it.

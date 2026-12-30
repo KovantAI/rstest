@@ -249,7 +249,7 @@ recorded call duration, so skipped tests drop out: 4442 here against the
 - [Suite diagnostics (`--doctor`)](https://python-rstest.readthedocs.io/en/stable/guides/doctor/)
 - [Watch mode](https://python-rstest.readthedocs.io/en/stable/guides/watch-mode/)
 - [CI quickstart](https://python-rstest.readthedocs.io/en/stable/guides/ci-quickstart/)
-- [GitHub Action](https://github.com/KovantAI/rstest-action): `uses: KovantAI/rstest-action@v0.17.0`
+- [GitHub Action](https://github.com/KovantAI/rstest-action): `uses: KovantAI/rstest-action@v0.18.0`
 - [CLI reference](https://python-rstest.readthedocs.io/en/stable/reference/cli/)
 - [Troubleshooting](https://python-rstest.readthedocs.io/en/stable/reference/troubleshooting/)
 - [Agent skills](https://python-rstest.readthedocs.io/en/stable/guides/agent-skills/): `rstest install-skills` or the Claude Code plugin

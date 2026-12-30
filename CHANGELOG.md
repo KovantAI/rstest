@@ -3,7 +3,7 @@
 All notable changes to rstest. Pre-1.0: minor behavior changes may occur
 between 0.x releases and are listed here.
 
-## Unreleased
+## 0.18.0 (2026-12-30)
 
 ### Features
 
@@ -14,6 +14,15 @@ between 0.x releases and are listed here.
   nothing in the run history. The GitHub Action uploads the failing round's
   schedule, and `rstest replay --ci` re-runs it. See
   [the guide](docs/guides/flaky-tests.md#keep-new-flakes-out-stress-new).
+- **`rstest plugin-check` catches more of what the pool changes.** A plugin
+  that paints the terminal (a `TerminalReporter` subclass or a
+  `pytest_report_teststatus` hook) is now ⚠️ Caveat instead of ✅ Works, so
+  the exit code is `1`. The row names the plugin's flags that rstest owns, and
+  a note says when the workers never loaded the plugin. `--plugin-check-json`
+  has them as `plugin.terminal`, `plugin.shadowed_flags` and `plugin.loaded`.
+  See [`plugin-check`](docs/reference/cli-commands.md#plugin-check).
+- **`--report-json` lists the loaded plugins** in `meta.plugins`, with their
+  versions.
 
 ### Behavior changes
 
@@ -25,18 +34,6 @@ between 0.x releases and are listed here.
   from 81s (full collection: 67s). `--dist loadfile` keeps every file whole
   and in order. See
   [when lazy doesn't win](docs/concepts/lazy-collection.md#when-it-doesnt).
-
-### Features
-
-- **`rstest plugin-check` catches more of what the pool changes.** A plugin
-  that paints the terminal (a `TerminalReporter` subclass or a
-  `pytest_report_teststatus` hook) is now ⚠️ Caveat instead of ✅ Works, so
-  the exit code is `1`. The row names the plugin's flags that rstest owns, and
-  a note says when the workers never loaded the plugin. `--plugin-check-json`
-  has them as `plugin.terminal`, `plugin.shadowed_flags` and `plugin.loaded`.
-  See [`plugin-check`](docs/reference/cli-commands.md#plugin-check).
-- **`--report-json` lists the loaded plugins** in `meta.plugins`, with their
-  versions.
 
 ### Performance
 
