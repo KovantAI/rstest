@@ -28,7 +28,7 @@ Without the action, or with an older one, add the upload step yourself,
 after the action:
 
 ```yaml
-      - uses: KovantAI/rstest-action@v0.17.0
+      - uses: KovantAI/rstest-action@v0.18.0
         id: rstest
         with:
           python-version: "3.13"
@@ -122,7 +122,7 @@ the file:
 ```console
 $ gh run download <run-id> -n rstest-replay-tests-0 -D ci-replay
 $ rstest replay --journal ci-replay/latest.json
-rstest: replay: run 18d93d9429580fb015f7d (0.17.0 recorded), 4 worker(s), 22 test(s) across 4 slot(s)
+rstest: replay: run 18d93d9429580fb015f7d (0.18.0 recorded), 4 worker(s), 22 test(s) across 4 slot(s)
 rstest: replay: args: tests -k 'not slow'
 ...
 --- FAILED [gw0] tests/test_m2.py::test_victim ---

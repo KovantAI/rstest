@@ -93,8 +93,8 @@ so judge speed on the second run (in ephemeral CI, persist `.rstest_cache`).
 
 - **Status:** alpha (0.x). CLI flags and the report-json schema aim for
   stability but may change between minor versions until 1.0.
-- **Releases:** 18 on [PyPI](https://pypi.org/project/rstest/#history), from
-  0.2.1 (2026-07-15) through 0.17.0 (2026-12-28), every change listed in the
+- **Releases:** 19 on [PyPI](https://pypi.org/project/rstest/#history), from
+  0.2.1 (2026-07-15) through 0.18.0 (2026-12-30), every change listed in the
   [CHANGELOG](https://github.com/KovantAI/rstest/blob/main/CHANGELOG.md).
 - **Maintainer:** Kovant AB ([Security](../reference/security.md)).
 - **Security support:** fixes land on the latest release only; there are no

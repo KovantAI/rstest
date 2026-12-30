@@ -26,7 +26,7 @@ From your project root, with one test file (`test_ok.py`) present:
 
 ```console
 $ rstest --version
-rstest 0.17.0
+rstest 0.18.0
 $ rstest --co -q   # list tests without running them
 test_ok.py::test_ok
 
@@ -123,7 +123,7 @@ For an air-gapped install, download rstest together with its
 architecture and Python version, then install from that folder:
 
 ```console
-$ pip download rstest==0.17.0 -d wheels/        # connected machine
+$ pip download rstest==0.18.0 -d wheels/        # connected machine
 $ pip install --no-index --find-links wheels/ rstest
 $ uv pip install --no-index --find-links wheels/ rstest   # or with uv
 ```
