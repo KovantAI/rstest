@@ -15,8 +15,8 @@ pub use read::{ReportDoc, ShardDoc};
 pub(crate) use render::{trim_message, wcswidth};
 pub use types::{
     DurationRegression, FailureGroup, FailureWrap, FixtureTotals, Interruption, Leak, RunMeta,
-    SeenInputs, SessionExit, ShardJson, ShardMeta, Snapshot, SnapshotMeta, TestEntry, TestLeak,
-    WarmStats, WarmTemplateJson, REPORT_SCHEMA,
+    SeenInputs, SessionExit, ShardFiles, ShardJson, ShardMeta, Snapshot, SnapshotMeta, TestEntry,
+    TestLeak, WarmStats, WarmTemplateJson, REPORT_SCHEMA,
 };
 
 /// A message with what varies between occurrences of one cause masked:
@@ -150,6 +150,8 @@ pub struct Run {
     /// Collected tests `--budget` left out, in collection order. Counted as
     /// deselected in the summary line.
     pub budget_skipped: Vec<String>,
+    /// What a lazy `--shard` run covered, for `shard-verify`.
+    pub shard_files: Option<ShardFiles>,
     /// Passed/skipped/xfailed subtests pytest shows (`verbosity_subtests`,
     /// -v), by pytest's category: `subtests passed`, `skipped`, `xfailed`.
     /// Summary line only, as the categories exist only at that verbosity.
@@ -695,6 +697,7 @@ impl Run {
                     n: s.n,
                     budget_skipped: &self.budget_skipped,
                 }),
+                shard_files: self.shard_files.as_ref(),
                 started_at_epoch: run_meta.started_at_epoch,
                 warm_template: run_meta.warm.as_ref().map(|w| WarmTemplateJson {
                     denied: w.denied,

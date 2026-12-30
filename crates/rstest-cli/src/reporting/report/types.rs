@@ -294,10 +294,14 @@ pub struct SnapshotMeta<'a> {
     pub runner: &'static str,
     /// Document schema version.
     pub schema: u32,
-    /// Sharding identity; present only under `--shard K/N`.
+    /// Sharding identity; present only under `--shard K/N` with full collection.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, schemars(with = "ShardJson<'a>"))]
     pub shard: Option<ShardJson<'a>>,
+    /// The shard's files; present only under `--shard K/N` with `--collect lazy`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(with = "ShardFiles"))]
+    pub shard_files: Option<&'a ShardFiles>,
     /// Unix epoch (seconds) the run started.
     pub started_at_epoch: u64,
     /// The `--fork-pool=app` warm template this run's workers were forked
@@ -354,6 +358,28 @@ pub struct ShardJson<'a> {
     /// `shard-verify` counts them as covered rather than dropped.
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     pub budget_skipped: &'a [String],
+}
+
+/// What a `--collect lazy --shard K/N` run covered. Lazy shards split files and
+/// never build the full test list, so `shard-verify` checks them by file.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct ShardFiles {
+    /// This shard's index (1-based).
+    pub k: usize,
+    /// Total shard count.
+    pub n: usize,
+    /// sha256 of every test file's path before the split, sorted (identical
+    /// across shards).
+    pub files_hash: String,
+    /// Number of test files before the split.
+    pub files_total: u64,
+    /// The files this shard took, relative to the rootdir.
+    pub files: Vec<String>,
+    /// Those of `files` the run ended without collecting.
+    pub uncollected: Vec<String>,
+    /// Number of tests this shard collected.
+    pub collected: u64,
 }
 
 /// How the failures block wraps each failure - CI log UIs fold on

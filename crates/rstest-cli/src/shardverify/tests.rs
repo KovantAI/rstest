@@ -11,6 +11,118 @@ fn shard(k: usize, n: usize, hash: &str, size: u64, ran: &[&str]) -> Shard {
             budget_skipped: Vec::new(),
         },
         ran: ran.iter().map(|s| s.to_string()).collect(),
+        lazy: None,
+    }
+}
+
+/// A lazy shard report over a suite of files `a.py` to `d.py`, two tests each:
+/// `edit` changes the document before it is parsed.
+fn lazy(k: usize, files: &[&str], edit: impl FnOnce(&mut serde_json::Value)) -> Shard {
+    let tests: serde_json::Map<String, serde_json::Value> = files
+        .iter()
+        .flat_map(|f| [format!("{f}::x"), format!("{f}::y")])
+        .map(|id| (id, serde_json::json!({"call": "passed"})))
+        .collect();
+    let mut doc = serde_json::json!({
+        "meta": {"shard_files": {
+            "k": k, "n": 2, "files_hash": "h", "files_total": 4,
+            "files": files, "uncollected": [], "collected": tests.len(),
+        }},
+        "tests": tests,
+        "collect_errors": [],
+    });
+    edit(&mut doc);
+    parse_report(format!("lazy.{k}.json"), doc.to_string().as_bytes()).unwrap()
+}
+
+#[test]
+fn lazy_shards_verify_by_file() {
+    let ok = |k, files: &[&str]| lazy(k, files, |_| {});
+    let whole = || ok(1, &["a.py", "b.py"]);
+    let rest = &["c.py", "d.py"];
+    assert_eq!(verify(&[whole(), ok(2, rest)]), [""; 0]);
+    // A worker's shutdown error is no file's.
+    let session = lazy(2, rest, |d| {
+        d["collect_errors"] = serde_json::json!(["<session: OSError>"]);
+    });
+    assert_eq!(verify(&[whole(), session]), [""; 0]);
+
+    // Each way to lose or repeat a test, with the exact problem list.
+    let cases: [(Shard, &[&str]); 7] = [
+        (
+            ok(2, &["c.py"]),
+            &["shards took 3 of 4 test files; 1 were dropped (on no shard)"],
+        ),
+        (
+            ok(2, &["b.py", "c.py", "d.py"]),
+            &[
+                "2 test(s) ran on more than one shard, e.g. b.py::x, b.py::y",
+                "1 test file(s) were on more than one shard, e.g. b.py",
+            ],
+        ),
+        (
+            lazy(2, rest, |d| {
+                d["collect_errors"] = serde_json::json!(["d.py"]);
+            }),
+            &["lazy.2.json: 1 collection error(s), so some tests are unknown, e.g. d.py"],
+        ),
+        (
+            lazy(2, rest, |d| {
+                d["meta"]["shard_files"]["uncollected"] = serde_json::json!(["d.py"]);
+            }),
+            &["lazy.2.json: the run ended before collecting 1 of its test files, e.g. d.py"],
+        ),
+        (
+            lazy(2, rest, |d| {
+                d["tests"].as_object_mut().unwrap().remove("c.py::x");
+            }),
+            &["lazy.2.json: reports 3 tests but collected 4"],
+        ),
+        (
+            // The same test under two shards' files.
+            lazy(2, rest, |d| {
+                let tests = d["tests"].as_object_mut().unwrap();
+                tests.remove("c.py::x");
+                tests.insert("a.py::x".into(), serde_json::json!({}));
+            }),
+            &["1 test(s) ran on more than one shard, e.g. a.py::x"],
+        ),
+        (
+            ok(1, &["a.py", "b.py"]),
+            &[
+                "shard 1/2 supplied 2 times",
+                "missing shard 2/2",
+                "4 test(s) ran on more than one shard, e.g. a.py::x, a.py::y, b.py::x",
+                "2 test file(s) were on more than one shard, e.g. a.py, b.py",
+                "shards took 2 of 4 test files; 2 were dropped (on no shard)",
+            ],
+        ),
+    ];
+    for (second, want) in cases {
+        assert_eq!(verify(&[whole(), second]), want);
+    }
+    // Shards that walked different files.
+    let other = lazy(2, rest, |d| {
+        d["meta"]["shard_files"]["files_hash"] = "x".into();
+    });
+    let errs = verify(&[whole(), other]);
+    assert!(
+        errs.len() == 1 && errs[0].contains("disagrees on the collection"),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn a_mix_of_lazy_and_full_shards_is_refused() {
+    let l = || lazy(1, &["a.py"], |_| {});
+    let f = || shard(2, 2, "h", 4, &["c.py::x"]);
+    for pair in [[l(), f()], [f(), l()]] {
+        let errs = verify(&pair);
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        assert!(
+            errs[0].starts_with("lazy.1.json used --collect lazy and shard.2.json full collection"),
+            "{errs:?}"
+        );
     }
 }
 
@@ -80,7 +192,7 @@ fn run_reports_what_the_budget_left_out() {
 
 #[test]
 fn parse_report_rejects_a_report_without_shard_meta() {
-    // A plain (non-shard) run, or a lazy shard run: no meta.shard stamp.
+    // A plain (non-shard) run: no stamp.
     let body = br#"{"meta":{"runner":"rstest","schema":5},"tests":{}}"#;
     let err = parse_report("plain.json".into(), body)
         .unwrap_err()

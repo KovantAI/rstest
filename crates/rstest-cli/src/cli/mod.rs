@@ -112,9 +112,10 @@ pub(crate) enum Command {
     /// Verify a sharded run covered the whole suite. Reads the per-shard
     /// report-json files (each written with `--report-json` while `--shard`
     /// was active) and checks the shards agree on one collection and that
-    /// every collected test ran on exactly one shard. Exits non-zero if any
-    /// test was dropped or ran on two shards, or if the shards disagree. Reads
-    /// only the files, so it needs no interpreter.
+    /// every collected test ran on exactly one shard. `--collect lazy` shards
+    /// are checked by test file: each on one shard and fully collected. Exits
+    /// non-zero if any test was dropped or ran on two shards, or if the shards
+    /// disagree. Reads only the files, so it needs no interpreter.
     ShardVerify {
         /// The per-shard report-json files (one per shard, in any order).
         #[arg(value_name = "REPORT_JSON", required = true, num_args = 1..)]
