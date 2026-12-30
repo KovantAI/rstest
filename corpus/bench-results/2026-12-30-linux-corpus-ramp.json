@@ -1,0 +1,632 @@
+{
+ "environment": {
+  "date": "2026-12-30",
+  "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "logical_cpus": 4,
+  "load_1m_at_start": 2.65,
+  "rstest": "rstest 0.17.0",
+  "rstest_commit": "c753542",
+  "suite_commits": {
+   "anyio": "4078afb6268031c0268f32108a97a99c3265ff73",
+   "fastapi": "a9b888c8782b3b55113fabda9f56534857a81a05",
+   "httpx": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+   "langgraph": "5069018864d5f07dd862dce5deceed63de5523da",
+   "python-dateutil": "b06a4e661a5439e7214497413363c81686d8e1e0",
+   "sympy": "54c0e95393a885266369e9dbfc65fe625e86b840"
+  },
+  "repeat": 3,
+  "warmup": 1,
+  "rstest_cache": "warm",
+  "xdist_dist": "load (xdist default)",
+  "bench_python": "3.13.18",
+  "suite_runtimes": {
+   "python-dateutil": {
+    "python": "3.13.18",
+    "python_implementation": "CPython",
+    "pytest": "9.2.0",
+    "pytest_xdist": null,
+    "rstest_worker": "0.17.0"
+   },
+   "httpx": {
+    "python": "3.13.18",
+    "python_implementation": "CPython",
+    "pytest": "9.2.0",
+    "pytest_xdist": null,
+    "rstest_worker": "0.17.0"
+   },
+   "fastapi": {
+    "python": "3.13.18",
+    "python_implementation": "CPython",
+    "pytest": "9.2.0",
+    "pytest_xdist": "3.9.0",
+    "rstest_worker": "0.17.0"
+   },
+   "anyio": {
+    "python": "3.13.18",
+    "python_implementation": "CPython",
+    "pytest": "9.2.0",
+    "pytest_xdist": null,
+    "rstest_worker": "0.17.0"
+   },
+   "langgraph": {
+    "python": "3.13.18",
+    "python_implementation": "CPython",
+    "pytest": "9.2.0",
+    "pytest_xdist": null,
+    "rstest_worker": "0.17.0"
+   },
+   "sympy": {
+    "python": "3.13.18",
+    "python_implementation": "CPython",
+    "pytest": "9.2.0",
+    "pytest_xdist": "3.9.0",
+    "rstest_worker": "0.17.0"
+   },
+   "scikit-learn": {
+    "python": "3.13.18",
+    "python_implementation": "CPython",
+    "pytest": "9.2.0",
+    "pytest_xdist": "3.9.0",
+    "rstest_worker": "0.17.0"
+   }
+  }
+ },
+ "spectrum": [
+  {
+   "suite": "python-dateutil",
+   "pytest_wall": 9.8,
+   "pytest_band": "9.8 (9.7-9.9)",
+   "pytest_walls": [
+    9.93,
+    9.75,
+    9.76
+   ],
+   "rstest_wall": 5.4,
+   "rstest_band": "5.4 (5.0-6.5)",
+   "speedup": 1.82,
+   "walls": [
+    5.0,
+    6.55,
+    5.35
+   ],
+   "outliers": 0,
+   "unsettled": false,
+   "parity": 100.0,
+   "parity_missing": 0,
+   "parity_mismatch": 0,
+   "parity_unexplained": 0,
+   "baseline_collect_errors": 0,
+   "baseline_tests": 5349,
+   "candidate_collect_errors": 0
+  },
+  {
+   "suite": "httpx",
+   "pytest_wall": 4.2,
+   "pytest_band": "4.2 (4.1-4.2)",
+   "pytest_walls": [
+    4.19,
+    4.14,
+    4.16
+   ],
+   "rstest_wall": 4.1,
+   "rstest_band": "4.1 (4.1-4.2)",
+   "speedup": 1.01,
+   "walls": [
+    4.12,
+    4.11,
+    4.17
+   ],
+   "outliers": 0,
+   "unsettled": false,
+   "parity": 100.0,
+   "parity_missing": 0,
+   "parity_mismatch": 0,
+   "parity_unexplained": 0,
+   "baseline_collect_errors": 0,
+   "baseline_tests": 1418,
+   "candidate_collect_errors": 0
+  },
+  {
+   "suite": "fastapi",
+   "pytest_wall": 63.2,
+   "pytest_band": "63.2 (63.0-63.6)",
+   "pytest_walls": [
+    63.62,
+    63.0,
+    63.21
+   ],
+   "rstest_wall": 29.2,
+   "rstest_band": "29.2 (29.1-29.5)",
+   "speedup": 2.16,
+   "walls": [
+    29.22,
+    29.14,
+    29.55
+   ],
+   "outliers": 0,
+   "unsettled": false,
+   "parity": 100.0,
+   "parity_missing": 0,
+   "parity_mismatch": 0,
+   "parity_unexplained": 0,
+   "baseline_collect_errors": 0,
+   "baseline_tests": 5378,
+   "candidate_collect_errors": 0
+  },
+  {
+   "suite": "anyio",
+   "pytest_wall": 100.0,
+   "pytest_band": "100.0 (91.9-100.4)",
+   "pytest_walls": [
+    91.95,
+    100.36,
+    100.01
+   ],
+   "rstest_wall": 28.2,
+   "rstest_band": "28.2 (28.1-28.6)",
+   "speedup": 3.54,
+   "walls": [
+    28.23,
+    28.64,
+    28.08
+   ],
+   "outliers": 0,
+   "unsettled": false,
+   "parity": 100.0,
+   "parity_missing": 0,
+   "parity_mismatch": 0,
+   "parity_unexplained": 0,
+   "baseline_collect_errors": 0,
+   "baseline_tests": 5000,
+   "candidate_collect_errors": 0
+  },
+  {
+   "suite": "langgraph",
+   "pytest_wall": 196.5,
+   "pytest_band": "196.5 (189.4-206.0)",
+   "pytest_walls": [
+    206.01,
+    189.36,
+    196.53
+   ],
+   "rstest_wall": 128.0,
+   "rstest_band": "128.0 (123.6-139.4)",
+   "speedup": 1.54,
+   "walls": [
+    123.6,
+    128.01,
+    139.35
+   ],
+   "outliers": 0,
+   "unsettled": false,
+   "parity": 100.0,
+   "parity_missing": 0,
+   "parity_mismatch": 0,
+   "parity_unexplained": 0,
+   "baseline_collect_errors": 12,
+   "baseline_tests": 1553,
+   "candidate_collect_errors": 12
+  },
+  {
+   "suite": "sympy",
+   "pytest_wall": 136.2,
+   "pytest_band": "136.2 (135.3-137.6)",
+   "pytest_walls": [
+    136.21,
+    135.33,
+    137.59
+   ],
+   "rstest_wall": 61.8,
+   "rstest_band": "61.8 (60.2-63.2)",
+   "speedup": 2.21,
+   "walls": [
+    61.77,
+    63.18,
+    60.24
+   ],
+   "outliers": 0,
+   "unsettled": false,
+   "parity": 100.0,
+   "parity_missing": 0,
+   "parity_mismatch": 0,
+   "parity_unexplained": 0,
+   "baseline_collect_errors": 0,
+   "baseline_tests": 3118,
+   "candidate_collect_errors": 0
+  },
+  {
+   "suite": "scikit-learn",
+   "pytest_wall": 69.8,
+   "pytest_band": "69.8 (68.7-70.2)",
+   "pytest_walls": [
+    70.16,
+    68.7,
+    69.81
+   ],
+   "rstest_wall": 35.1,
+   "rstest_band": "35.1 (34.2-36.4)",
+   "speedup": 1.99,
+   "walls": [
+    34.21,
+    36.37,
+    35.07
+   ],
+   "outliers": 0,
+   "unsettled": false,
+   "parity": 100.0,
+   "parity_missing": 0,
+   "parity_mismatch": 0,
+   "parity_unexplained": 0,
+   "baseline_collect_errors": 0,
+   "baseline_tests": 6009,
+   "candidate_collect_errors": 0
+  }
+ ],
+ "sweeps": [
+  {
+   "suite": "anyio",
+   "pytest_wall": 100.0,
+   "pytest_band": "100.0 (91.9-100.4)",
+   "pytest_unsettled": false,
+   "points": [
+    {
+     "workers": 1,
+     "rstest_wall": 94.4,
+     "rstest_band": "94.4 (93.9-94.5)",
+     "min": 93.91,
+     "max": 94.53,
+     "speedup": 1.06,
+     "efficiency": 1.06,
+     "walls": [
+      93.91,
+      94.53,
+      94.37
+     ],
+     "outliers": 0,
+     "unsettled": false,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 5000,
+     "candidate_collect_errors": 0
+    },
+    {
+     "workers": 2,
+     "rstest_wall": 47.1,
+     "rstest_band": "47.1 (46.9-47.6)",
+     "min": 46.86,
+     "max": 47.63,
+     "speedup": 2.12,
+     "efficiency": 1.06,
+     "walls": [
+      46.86,
+      47.13,
+      47.63
+     ],
+     "outliers": 0,
+     "unsettled": false,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 5000,
+     "candidate_collect_errors": 0
+    },
+    {
+     "workers": 4,
+     "rstest_wall": 26.4,
+     "rstest_band": "26.4 (26.2-26.4)",
+     "min": 26.2,
+     "max": 26.41,
+     "speedup": 3.79,
+     "efficiency": 0.95,
+     "walls": [
+      26.4,
+      26.41,
+      26.2
+     ],
+     "outliers": 0,
+     "unsettled": false,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 5000,
+     "candidate_collect_errors": 0
+    }
+   ]
+  },
+  {
+   "suite": "sympy",
+   "pytest_wall": 136.2,
+   "pytest_band": "136.2 (135.3-137.6)",
+   "pytest_unsettled": false,
+   "points": [
+    {
+     "workers": 1,
+     "rstest_wall": 141.4,
+     "rstest_band": "141.4 (140.9-143.5)",
+     "min": 140.88,
+     "max": 143.52,
+     "speedup": 0.96,
+     "efficiency": 0.96,
+     "walls": [
+      141.41,
+      143.52,
+      140.88
+     ],
+     "outliers": 0,
+     "unsettled": false,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 3118,
+     "candidate_collect_errors": 0,
+     "xdist": {
+      "wall": 141.3,
+      "band": "141.3 (140.6-142.2)",
+      "min": 140.65,
+      "max": 142.17,
+      "speedup": 0.96,
+      "efficiency": 0.96,
+      "walls": [
+       141.35,
+       140.65,
+       142.17
+      ],
+      "outliers": 0,
+      "unsettled": false,
+      "parity": 100.0,
+      "parity_missing": 0,
+      "parity_mismatch": 0,
+      "parity_unexplained": 0,
+      "baseline_collect_errors": 0,
+      "baseline_tests": 3118,
+      "candidate_collect_errors": 0
+     }
+    },
+    {
+     "workers": 2,
+     "rstest_wall": 74.1,
+     "rstest_band": "74.1 (73.9-75.1)",
+     "min": 73.92,
+     "max": 75.07,
+     "speedup": 1.84,
+     "efficiency": 0.92,
+     "walls": [
+      75.07,
+      74.06,
+      73.92
+     ],
+     "outliers": 0,
+     "unsettled": false,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 3118,
+     "candidate_collect_errors": 0,
+     "xdist": {
+      "wall": 75.1,
+      "band": "75.1 (74.9-75.8)",
+      "min": 74.87,
+      "max": 75.84,
+      "speedup": 1.81,
+      "efficiency": 0.91,
+      "walls": [
+       75.84,
+       74.87,
+       75.06
+      ],
+      "outliers": 0,
+      "unsettled": false,
+      "parity": 100.0,
+      "parity_missing": 0,
+      "parity_mismatch": 0,
+      "parity_unexplained": 0,
+      "baseline_collect_errors": 0,
+      "baseline_tests": 3118,
+      "candidate_collect_errors": 0
+     }
+    },
+    {
+     "workers": 4,
+     "rstest_wall": 61.6,
+     "rstest_band": "61.6 (60.3-62.4)",
+     "min": 60.28,
+     "max": 62.4,
+     "speedup": 2.21,
+     "efficiency": 0.55,
+     "walls": [
+      62.4,
+      61.56,
+      60.28
+     ],
+     "outliers": 0,
+     "unsettled": false,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 3118,
+     "candidate_collect_errors": 0,
+     "xdist": {
+      "wall": 61.4,
+      "band": "61.4 (61.2-61.7)",
+      "min": 61.17,
+      "max": 61.71,
+      "speedup": 2.22,
+      "efficiency": 0.55,
+      "walls": [
+       61.17,
+       61.71,
+       61.42
+      ],
+      "outliers": 0,
+      "unsettled": false,
+      "parity": 100.0,
+      "parity_missing": 0,
+      "parity_mismatch": 0,
+      "parity_unexplained": 0,
+      "baseline_collect_errors": 0,
+      "baseline_tests": 3118,
+      "candidate_collect_errors": 0
+     }
+    }
+   ]
+  },
+  {
+   "suite": "scikit-learn",
+   "pytest_wall": 69.8,
+   "pytest_band": "69.8 (68.7-70.2)",
+   "pytest_unsettled": false,
+   "points": [
+    {
+     "workers": 1,
+     "rstest_wall": 69.5,
+     "rstest_band": "69.5 (69.5-69.7)",
+     "min": 69.5,
+     "max": 69.75,
+     "speedup": 1.0,
+     "efficiency": 1.0,
+     "walls": [
+      69.75,
+      69.5,
+      69.53
+     ],
+     "outliers": 0,
+     "unsettled": false,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 6009,
+     "candidate_collect_errors": 0,
+     "xdist": {
+      "wall": 74.1,
+      "band": "74.1 (74.1-74.7)",
+      "min": 74.07,
+      "max": 74.65,
+      "speedup": 0.94,
+      "efficiency": 0.94,
+      "walls": [
+       74.07,
+       74.65,
+       74.15
+      ],
+      "outliers": 0,
+      "unsettled": false,
+      "parity": 100.0,
+      "parity_missing": 0,
+      "parity_mismatch": 0,
+      "parity_unexplained": 0,
+      "baseline_collect_errors": 0,
+      "baseline_tests": 6009,
+      "candidate_collect_errors": 0
+     }
+    },
+    {
+     "workers": 2,
+     "rstest_wall": 37.8,
+     "rstest_band": "37.8 (37.7-39.0)",
+     "min": 37.71,
+     "max": 38.97,
+     "speedup": 1.84,
+     "efficiency": 0.92,
+     "walls": [
+      38.97,
+      37.71,
+      37.84
+     ],
+     "outliers": 0,
+     "unsettled": false,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 6009,
+     "candidate_collect_errors": 0,
+     "xdist": {
+      "wall": 39.2,
+      "band": "39.2 (39.1-39.3)",
+      "min": 39.13,
+      "max": 39.27,
+      "speedup": 1.78,
+      "efficiency": 0.89,
+      "walls": [
+       39.13,
+       39.17,
+       39.27
+      ],
+      "outliers": 0,
+      "unsettled": false,
+      "parity": 100.0,
+      "parity_missing": 0,
+      "parity_mismatch": 0,
+      "parity_unexplained": 0,
+      "baseline_collect_errors": 0,
+      "baseline_tests": 6009,
+      "candidate_collect_errors": 0
+     }
+    },
+    {
+     "workers": 4,
+     "rstest_wall": 33.9,
+     "rstest_band": "33.9 (33.6-33.9)",
+     "min": 33.6,
+     "max": 33.94,
+     "speedup": 2.06,
+     "efficiency": 0.52,
+     "walls": [
+      33.94,
+      33.85,
+      33.6
+     ],
+     "outliers": 0,
+     "unsettled": false,
+     "parity": 100.0,
+     "parity_missing": 0,
+     "parity_mismatch": 0,
+     "parity_unexplained": 0,
+     "baseline_collect_errors": 0,
+     "baseline_tests": 6009,
+     "candidate_collect_errors": 0,
+     "xdist": {
+      "wall": 36.5,
+      "band": "36.5 (35.9-37.0)",
+      "min": 35.91,
+      "max": 37.02,
+      "speedup": 1.91,
+      "efficiency": 0.48,
+      "walls": [
+       37.02,
+       35.91,
+       36.5
+      ],
+      "outliers": 0,
+      "unsettled": false,
+      "parity": 100.0,
+      "parity_missing": 0,
+      "parity_mismatch": 0,
+      "parity_unexplained": 0,
+      "baseline_collect_errors": 0,
+      "baseline_tests": 6009,
+      "candidate_collect_errors": 0
+     }
+    }
+   ]
+  }
+ ],
+ "memory": [],
+ "grid": null
+}

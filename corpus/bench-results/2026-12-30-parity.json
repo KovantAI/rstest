@@ -1,0 +1,1857 @@
+[
+ {
+  "suite": "rich",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 3.7,
+  "rstest_wall": 2.9,
+  "baseline_tests": 981,
+  "candidate_tests": 981,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 1,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "django-allauth",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-asyncio",
+    "version": "1.4.0",
+    "requires_pytest": ">=8.4,<10",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-django",
+    "version": "4.14.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 26.0,
+  "rstest_wall": 8.7,
+  "baseline_tests": 2050,
+  "candidate_tests": 2050,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "aiohttp",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "coverage",
+    "version": "7.16.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "freezegun",
+    "version": "1.5.5",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-aiohttp",
+    "version": "1.1.1",
+    "requires_pytest": ">=6.1.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-asyncio",
+    "version": "1.4.0",
+    "requires_pytest": ">=8.4,<10",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-codspeed",
+    "version": "5.0.3",
+    "requires_pytest": ">=3.8",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-cov",
+    "version": "7.1.0",
+    "requires_pytest": ">=7",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-mock",
+    "version": "3.15.1",
+    "requires_pytest": ">=6.2.5",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-timeout",
+    "version": "2.4.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 193.3,
+  "rstest_wall": 58.8,
+  "baseline_tests": 4469,
+  "candidate_tests": 4469,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 3,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "pandas",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "hypothesis",
+    "version": "6.167.1",
+    "requires_pytest": ">=4.6",
+    "requires_pytest_extra": "pytest"
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 191.4,
+  "rstest_wall": 41.2,
+  "baseline_tests": 193843,
+  "candidate_tests": 193843,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 1,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "flask",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 0.7,
+  "rstest_wall": 0.7,
+  "baseline_tests": 491,
+  "candidate_tests": 491,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "click",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 2.2,
+  "rstest_wall": 1.7,
+  "baseline_tests": 1697,
+  "candidate_tests": 1697,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "jinja2",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-timeout",
+    "version": "2.4.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 0.9,
+  "rstest_wall": 0.7,
+  "baseline_tests": 911,
+  "candidate_tests": 911,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "werkzeug",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-timeout",
+    "version": "2.4.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 5.5,
+  "rstest_wall": 1.9,
+  "baseline_tests": 992,
+  "candidate_tests": 992,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "itsdangerous",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "freezegun",
+    "version": "1.5.5",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 0.4,
+  "rstest_wall": 0.5,
+  "baseline_tests": 297,
+  "candidate_tests": 297,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "markupsafe",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-run-parallel",
+    "version": "0.10.0",
+    "requires_pytest": ">=6.2.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 0.2,
+  "rstest_wall": 0.2,
+  "baseline_tests": 80,
+  "candidate_tests": 80,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "fastapi",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "anyio",
+    "version": "4.14.2",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "coverage",
+    "version": "7.16.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "inline-snapshot",
+    "version": "0.35.4",
+    "requires_pytest": ">=8.3.4",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-codspeed",
+    "version": "5.0.3",
+    "requires_pytest": ">=3.8",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-cov",
+    "version": "7.1.0",
+    "requires_pytest": ">=7",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-sugar",
+    "version": "1.1.1",
+    "requires_pytest": ">=6.2.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-timeout",
+    "version": "2.4.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 24.9,
+  "rstest_wall": 6.8,
+  "baseline_tests": 3179,
+  "candidate_tests": 3179,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "starlette",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "anyio",
+    "version": "4.14.2",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 2.9,
+  "rstest_wall": 1.0,
+  "baseline_tests": 959,
+  "candidate_tests": 959,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 1,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "httpx",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "anyio",
+    "version": "4.15.1",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "coverage",
+    "version": "7.10.6",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 3.5,
+  "rstest_wall": 3.5,
+  "baseline_tests": 1418,
+  "candidate_tests": 1418,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 1,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "urllib3",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "anyio",
+    "version": "4.15.1",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "coverage",
+    "version": "7.16.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-memray",
+    "version": "1.8.0",
+    "requires_pytest": ">=7.2",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-socket",
+    "version": "0.8.1",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-timeout",
+    "version": "2.4.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 125.5,
+  "rstest_wall": 28.0,
+  "baseline_tests": 2299,
+  "candidate_tests": 2299,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [
+   "test/contrib/test_pyopenssl.py::TestClientCerts::test_load_invalid_cert_file"
+  ],
+  "mismatch_count": 1,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 332,
+  "noisy_failure_excluded": 1,
+  "noisy_session_errors": 1,
+  "session_errors": [],
+  "pytest_exit": 1,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 99.95,
+  "status": "diff",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "requests",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "coverage",
+    "version": "7.16.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-cov",
+    "version": "7.1.0",
+    "requires_pytest": ">=7",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-httpbin",
+    "version": "2.1.0",
+    "requires_pytest": "any",
+    "requires_pytest_extra": "test"
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 72.9,
+  "rstest_wall": 12.6,
+  "baseline_tests": 635,
+  "candidate_tests": 635,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "attrs",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "hypothesis",
+    "version": "6.165.10",
+    "requires_pytest": ">=4.6",
+    "requires_pytest_extra": "pytest"
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 3.8,
+  "rstest_wall": 1.8,
+  "baseline_tests": 1391,
+  "candidate_tests": 1391,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 1,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "pluggy",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 0.2,
+  "rstest_wall": 0.2,
+  "baseline_tests": 139,
+  "candidate_tests": 139,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "packaging",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "coverage",
+    "version": "7.16.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "hypothesis",
+    "version": "6.167.1",
+    "requires_pytest": ">=4.6",
+    "requires_pytest_extra": "pytest"
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 18.2,
+  "rstest_wall": 5.2,
+  "baseline_tests": 61570,
+  "candidate_tests": 61570,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "more-itertools",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 6.5,
+  "rstest_wall": 4.9,
+  "baseline_tests": 725,
+  "candidate_tests": 725,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "python-dateutil",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "coverage",
+    "version": "7.16.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "freezegun",
+    "version": "1.5.5",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "hypothesis",
+    "version": "6.167.1",
+    "requires_pytest": ">=4.6",
+    "requires_pytest_extra": "pytest"
+   },
+   {
+    "name": "pytest-cov",
+    "version": "7.1.0",
+    "requires_pytest": ">=7",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 1.5,
+  "rstest_wall": 0.9,
+  "baseline_tests": 2096,
+  "candidate_tests": 2096,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "jsonschema",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 3.9,
+  "rstest_wall": 1.5,
+  "baseline_tests": 8337,
+  "candidate_tests": 8337,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "marshmallow",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 0.5,
+  "rstest_wall": 0.6,
+  "baseline_tests": 1178,
+  "candidate_tests": 1178,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "structlog",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-asyncio",
+    "version": "1.4.0",
+    "requires_pytest": ">=8.4,<10",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-randomly",
+    "version": "5.0.0",
+    "requires_pytest": ">=8",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "time-machine",
+    "version": "3.5.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 0.7,
+  "rstest_wall": 0.8,
+  "baseline_tests": 920,
+  "candidate_tests": 920,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "tenacity",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "typeguard",
+    "version": "4.6.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 2.1,
+  "rstest_wall": 1.0,
+  "baseline_tests": 161,
+  "candidate_tests": 161,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "freezegun",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "freezegun",
+    "version": "1.5.5",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 0.7,
+  "rstest_wall": 0.6,
+  "baseline_tests": 149,
+  "candidate_tests": 149,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "typer",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 6.5,
+  "rstest_wall": 2.8,
+  "baseline_tests": 1374,
+  "candidate_tests": 1374,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [
+   "tests/test_tutorial/test_app_dir/test_tutorial001.py::test_cli_config_doesnt_exist"
+  ],
+  "mismatch_count": 1,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 1,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 1,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 99.93,
+  "status": "diff",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "sqlalchemy",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 476.4,
+  "rstest_wall": 66.1,
+  "baseline_tests": 28642,
+  "candidate_tests": 28642,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [
+   "test/dialect/test_suite.py::ReturningTest_sqlite+pysqlite_3_50_4::test_imv_returning_datatypes[multiple_rows-not_sort_by_parameter_order-non_native_uuid_str]",
+   "test/dialect/test_suite.py::ReturningTest_sqlite+pysqlite_3_50_4::test_imv_returning_datatypes[multiple_rows-sort_by_parameter_order-LargeBinary1]",
+   "test/dialect/test_suite.py::ReturningTest_sqlite+pysqlite_3_50_4::test_imv_returning_datatypes[multiple_rows-sort_by_parameter_order-LargeBinary2]",
+   "test/dialect/test_suite.py::ReturningTest_sqlite+pysqlite_3_50_4::test_imv_returning_datatypes[multiple_rows-sort_by_parameter_order-non_native_uuid_str]",
+   "test/dialect/test_suite.py::ReturningTest_sqlite+pysqlite_3_50_4::test_imv_returning_datatypes[not_multiple_rows-not_sort_by_parameter_order-LargeBinary1]",
+   "test/dialect/test_suite.py::ReturningTest_sqlite+pysqlite_3_50_4::test_imv_returning_datatypes[not_multiple_rows-not_sort_by_parameter_order-LargeBinary2]",
+   "test/dialect/test_suite.py::ReturningTest_sqlite+pysqlite_3_50_4::test_imv_returning_datatypes[not_multiple_rows-not_sort_by_parameter_order-non_native_uuid_str]",
+   "test/dialect/test_suite.py::ReturningTest_sqlite+pysqlite_3_50_4::test_imv_returning_datatypes[not_multiple_rows-sort_by_parameter_order-LargeBinary1]",
+   "test/dialect/test_suite.py::ReturningTest_sqlite+pysqlite_3_50_4::test_imv_returning_datatypes[not_multiple_rows-sort_by_parameter_order-LargeBinary2]",
+   "test/dialect/test_suite.py::ReturningTest_sqlite+pysqlite_3_50_4::test_imv_returning_datatypes[not_multiple_rows-sort_by_parameter_order-non_native_uuid_str]",
+   "test/sql/test_insert_exec.py::IMVSentinelTest_sqlite+pysqlite_3_50_4::test_upsert_downgrades[not_sort_by_parameter_order-not_randomize_returning-warn_for_downgrades-use_pk-serverside]",
+   "test/sql/test_insert_exec.py::IMVSentinelTest_sqlite+pysqlite_3_50_4::test_upsert_downgrades[not_sort_by_parameter_order-randomize_returning-not_warn_for_downgrades-use_pk-clientside]",
+   "test/sql/test_insert_exec.py::IMVSentinelTest_sqlite+pysqlite_3_50_4::test_upsert_downgrades[not_sort_by_parameter_order-randomize_returning-not_warn_for_downgrades-use_pk-serverside]",
+   "test/sql/test_insert_exec.py::IMVSentinelTest_sqlite+pysqlite_3_50_4::test_upsert_downgrades[not_sort_by_parameter_order-randomize_returning-warn_for_downgrades-separate_uuid-serverside]",
+   "test/sql/test_insert_exec.py::IMVSentinelTest_sqlite+pysqlite_3_50_4::test_upsert_downgrades[not_sort_by_parameter_order-randomize_returning-warn_for_downgrades-use_pk-clientside]",
+   "test/sql/test_insert_exec.py::IMVSentinelTest_sqlite+pysqlite_3_50_4::test_upsert_downgrades[not_sort_by_parameter_order-randomize_returning-warn_for_downgrades-use_pk-serverside]",
+   "test/sql/test_insert_exec.py::IMVSentinelTest_sqlite+pysqlite_3_50_4::test_upsert_downgrades[sort_by_parameter_order-not_randomize_returning-not_warn_for_downgrades-separate_uuid-clientside]",
+   "test/sql/test_insert_exec.py::IMVSentinelTest_sqlite+pysqlite_3_50_4::test_upsert_downgrades[sort_by_parameter_order-not_randomize_returning-not_warn_for_downgrades-separate_uuid-serverside]",
+   "test/sql/test_insert_exec.py::IMVSentinelTest_sqlite+pysqlite_3_50_4::test_upsert_downgrades[sort_by_parameter_order-not_randomize_returning-not_warn_for_downgrades-use_pk-clientside]",
+   "test/sql/test_insert_exec.py::IMVSentinelTest_sqlite+pysqlite_3_50_4::test_upsert_downgrades[sort_by_parameter_order-not_randomize_returning-not_warn_for_downgrades-use_pk-serverside]"
+  ],
+  "mismatch_count": 31,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 1,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 99.89,
+  "status": "diff",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "pydantic",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "coverage",
+    "version": "7.16.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "faker",
+    "version": "40.38.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "hypothesis",
+    "version": "6.167.1",
+    "requires_pytest": ">=4.6",
+    "requires_pytest_extra": "pytest"
+   },
+   {
+    "name": "inline-snapshot",
+    "version": "0.35.4",
+    "requires_pytest": ">=8.3.4",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-benchmark",
+    "version": "5.3.0",
+    "requires_pytest": ">=8.1",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-codspeed",
+    "version": "5.0.3",
+    "requires_pytest": ">=3.8",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-cov",
+    "version": "7.1.0",
+    "requires_pytest": ">=7",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-examples",
+    "version": "0.0.18",
+    "requires_pytest": ">=7",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-mock",
+    "version": "3.15.1",
+    "requires_pytest": ">=6.2.5",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-pretty",
+    "version": "1.3.0",
+    "requires_pytest": ">=7",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-run-parallel",
+    "version": "0.10.0",
+    "requires_pytest": ">=6.2.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 14.6,
+  "rstest_wall": 14.9,
+  "baseline_tests": 12733,
+  "candidate_tests": 12733,
+  "missing": [
+   "tests/pydantic_core/validators/test_model_fields.py::test_from_attributes_function[Cls(a=['/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src/tests/plugin', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/code/rstest/corpus', '/Users/drorasaf/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python313.zip', '/Users/drorasaf/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python3.13', '/Users/drorasaf/.local/share/uv/python/cpython-3.13-macos-aarch64-none/lib/python3.13/lib-dynload', '/Users/drorasaf/code/rstest/corpus/work/pydantic/venv/lib/python3.13/site-packages', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src/pydantic-core/python'])-{'a': ['/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src/tests/plugin', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/code/rstest/corpus', '/Users/drorasaf/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python313.zip', '/Users/drorasaf/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python3.13', '/Users/drorasaf/.local/share/uv/python/cpython-3.13-macos-aarch64-none/lib/python3.13/lib-dynload', '/Users/drorasaf/code/rstest/corpus/work/pydantic/venv/lib/python3.13/site-packages', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src/pydantic-core/python']}]"
+  ],
+  "missing_count": 1,
+  "extra": [
+   "tests/pydantic_core/validators/test_model_fields.py::test_from_attributes_function[Cls(a=['/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src/tests/plugin', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/code/rstest/corpus/work/pydantic/venv/lib/python3.13/site-packages/rstest_worker/_vendor', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python313.zip', '/Users/drorasaf/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python3.13', '/Users/drorasaf/.local/share/uv/python/cpython-3.13-macos-aarch64-none/lib/python3.13/lib-dynload', '/Users/drorasaf/code/rstest/corpus/work/pydantic/venv/lib/python3.13/site-packages', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src/pydantic-core/python'])-{'a': ['/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src/tests/plugin', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/code/rstest/corpus/work/pydantic/venv/lib/python3.13/site-packages/rstest_worker/_vendor', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python313.zip', '/Users/drorasaf/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python3.13', '/Users/drorasaf/.local/share/uv/python/cpython-3.13-macos-aarch64-none/lib/python3.13/lib-dynload', '/Users/drorasaf/code/rstest/corpus/work/pydantic/venv/lib/python3.13/site-packages', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src', '/Users/drorasaf/code/rstest/corpus/work/pydantic/src/pydantic-core/python']}]"
+  ],
+  "extra_count": 1,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 32,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 1,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 1,
+  "score": 99.98,
+  "status": "diff",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "arrow",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "coverage",
+    "version": "7.16.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-cov",
+    "version": "7.1.0",
+    "requires_pytest": ">=7",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-mock",
+    "version": "3.15.1",
+    "requires_pytest": ">=6.2.5",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 3.1,
+  "rstest_wall": 1.7,
+  "baseline_tests": 1902,
+  "candidate_tests": 1902,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "trio",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "coverage",
+    "version": "7.14.1",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 5.4,
+  "rstest_wall": 1.5,
+  "baseline_tests": 896,
+  "candidate_tests": 896,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "anyio",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "anyio",
+    "version": "0.0.post1",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "coverage",
+    "version": "7.16.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "hypothesis",
+    "version": "6.167.1",
+    "requires_pytest": ">=4.6",
+    "requires_pytest_extra": "pytest"
+   },
+   {
+    "name": "pytest-mock",
+    "version": "3.15.1",
+    "requires_pytest": ">=6.2.5",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-timeout",
+    "version": "2.4.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 58.1,
+  "rstest_wall": 21.6,
+  "baseline_tests": 3814,
+  "candidate_tests": 3814,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 1,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "langgraph",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "anyio",
+    "version": "4.15.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "langsmith",
+    "version": "0.12.1",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": "pytest"
+   },
+   {
+    "name": "pytest-asyncio",
+    "version": "1.4.0",
+    "requires_pytest": ">=8.4,<10",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-mock",
+    "version": "3.15.1",
+    "requires_pytest": ">=6.2.5",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-retry",
+    "version": "1.7.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "syrupy",
+    "version": "6.0.0",
+    "requires_pytest": ">=8.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 179.9,
+  "rstest_wall": 47.1,
+  "baseline_tests": 838,
+  "candidate_tests": 838,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 2,
+  "rstest_exit": 2,
+  "baseline_collect_errors": 10,
+  "candidate_collect_errors": 10,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "langchain",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "anyio",
+    "version": "4.15.1",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "coverage",
+    "version": "7.16.0",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "freezegun",
+    "version": "1.5.5",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "langchain-tests",
+    "version": "1.1.9",
+    "requires_pytest": ">=9.0.3,<10.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "langsmith",
+    "version": "0.12.1",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": "pytest"
+   },
+   {
+    "name": "pytest-asyncio",
+    "version": "1.4.0",
+    "requires_pytest": ">=8.4,<10",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-benchmark",
+    "version": "5.3.0",
+    "requires_pytest": ">=8.1",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-codspeed",
+    "version": "5.0.3",
+    "requires_pytest": ">=3.8",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-cov",
+    "version": "7.1.0",
+    "requires_pytest": ">=7",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-mock",
+    "version": "3.15.1",
+    "requires_pytest": ">=6.2.5",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-recording",
+    "version": "0.13.4",
+    "requires_pytest": ">=3.5.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-socket",
+    "version": "0.7.0",
+    "requires_pytest": ">=6.2.5",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "syrupy",
+    "version": "5.5.3",
+    "requires_pytest": ">=8.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 42.4,
+  "rstest_wall": 8.7,
+  "baseline_tests": 3612,
+  "candidate_tests": 3612,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [
+   "libs/core/tests/unit_tests/language_models/chat_models/test_base.py::test_astream_events_v3_invocation_params_passed_to_tracer_metadata"
+  ],
+  "mismatch_count": 1,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 1,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 99.97,
+  "status": "diff",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "sympy",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "hypothesis",
+    "version": "6.168.1",
+    "requires_pytest": ">=4.6",
+    "requires_pytest_extra": "pytest"
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 81.2,
+  "rstest_wall": 12.4,
+  "baseline_tests": 3061,
+  "candidate_tests": 3061,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "scikit-learn",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 33.0,
+  "rstest_wall": 5.7,
+  "baseline_tests": 3941,
+  "candidate_tests": 3941,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 0,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 0,
+  "rstest_exit": 0,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ },
+ {
+  "suite": "pretix",
+  "prepared": true,
+  "plugins": [
+   {
+    "name": "coverage",
+    "version": "7.17.2",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "freezegun",
+    "version": "1.5.5",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "platformdirs",
+    "version": "4.14.5",
+    "requires_pytest": null,
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-asyncio",
+    "version": "1.4.1.post1",
+    "requires_pytest": ">=8.4",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-cache",
+    "version": "1.0",
+    "requires_pytest": ">=2.2",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-cov",
+    "version": "7.1.0",
+    "requires_pytest": ">=7",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-django",
+    "version": "4.14.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-mock",
+    "version": "3.17.0",
+    "requires_pytest": ">=6.2.5",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-playwright",
+    "version": "0.10.0",
+    "requires_pytest": ">=7.0.0,<10.0.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-sugar",
+    "version": "1.1.1",
+    "requires_pytest": ">=6.2.0",
+    "requires_pytest_extra": null
+   },
+   {
+    "name": "pytest-xdist",
+    "version": "3.8.0",
+    "requires_pytest": ">=7.0.0",
+    "requires_pytest_extra": null
+   }
+  ],
+  "pytest_wall": 307.6,
+  "rstest_wall": 40.4,
+  "baseline_tests": 6129,
+  "candidate_tests": 6129,
+  "missing": [],
+  "missing_count": 0,
+  "extra": [],
+  "extra_count": 0,
+  "mismatch": [],
+  "mismatch_count": 0,
+  "unstable_id_pairs": 0,
+  "noisy_excluded": 3,
+  "noisy_failure_excluded": 0,
+  "noisy_session_errors": 0,
+  "session_errors": [],
+  "pytest_exit": 1,
+  "rstest_exit": 1,
+  "baseline_collect_errors": 0,
+  "candidate_collect_errors": 0,
+  "extra_unexplained_count": 0,
+  "score": 100.0,
+  "status": "ok",
+  "run": "20261230T012047Z"
+ }
+]
