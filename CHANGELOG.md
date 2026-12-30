@@ -77,6 +77,13 @@ between 0.x releases and are listed here.
 - **`worker_id` and `testrun_uid` raise no pytest deprecation.** Every test
   using them failed in setup under `-W error::pytest.PytestDeprecationWarning`,
   the check the [pytest 9 guide](docs/guides/upgrade-to-pytest9.md) recommends.
+- **The automatic lazy choice notices tests lazy collection loses.** A test
+  whose parameters come from what another test file registers on import doesn't
+  exist when that file was not imported first, so a run auto switched to lazy
+  could stay green without it (pandas: 2 tests). rstest now warns when a lazy
+  run it chose reports fewer tests from an unchanged file, and uses full
+  collection for those args until the file is edited. See
+  [Lazy collection](docs/concepts/lazy-collection.md#the-compatibility-trade).
 - **The automatic lazy choice counts on lazy splitting a long file.** Lazy
   collection splits a file well over the fair share across workers, but the
   choice still judged it as pinned to one, and kept full collection for any

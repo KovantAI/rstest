@@ -9,7 +9,7 @@ streams back the nodeids.
 
 ## Auto-default
 
-![Nine checks in order (workers, size, dist, selection, features, doctests, file walk, balance, outcome); any failure keeps full collection, and passing all of them picks lazy.](../assets/lazy-auto.svg)
+![Ten checks in order (workers, size, dist, selection, features, doctests, file walk, balance, outcome, lost tests); any failure keeps full collection, and passing all of them picks lazy.](../assets/lazy-auto.svg)
 
 Setting neither `--collect` nor `[tool.rstest] collect` selects the
 strategy automatically. rstest picks `lazy` when all of these hold, and
@@ -64,6 +64,15 @@ strategy automatically. rstest picks `lazy` when all of these hold, and
   recorded for these args and workers, aged out, or from another test count),
   the next run with the same args uses full collection once to measure it, and says so. A run
   with a cold cache is not recorded: it was scheduled without timings.
+
+- **Lost tests:** lazy isn't known to lose tests here. When a lazy run reports
+  fewer tests from an unchanged test file than the run before it with the same
+  args, auto uses full collection for those args from then on, and the run it
+  picked lazy for warns with the file and, when it can tell, the missing tests.
+  Editing the file gives lazy another try, and so does a full run that doesn't
+  find the tests either (a `conftest.py` change removed them, say). `--lf` and
+  `--sw` runs are not compared. A test that runs but fails only under lazy is
+  not detected.
 
 The file walk and balance checks weigh only the tests the last parallel run
 with the same args reported (`.rstest_cache/selected_files.json`), and so does
@@ -169,6 +178,12 @@ anything runs. Some suites depend on that, usually without knowing:
   registered something (attrs' forward-reference and version-metadata
   tests fail under plain `pytest tests/test_forward_references.py`
   too; isolation exposes them, and lazy is just systematic isolation).
+- Tests that only **exist** because a sibling module was imported first.
+  pandas parametrizes `test_setitem_with_ea_name` over a dtype registry that
+  two other test files add to, so it has 17 tests under full collection and 15
+  under lazy (or under plain pytest, run alone). Nothing fails: the two tests
+  are just gone. When lazy was the automatic choice, rstest warns about this
+  and goes back to full collection (see the **Lost tests** check above).
 - Cross-file run-order pollution: rich's `test_table.py` mutates the
   `box.ASCII` singleton and never restores it; any scheduler that runs
   it before `test_box.py` (including plain pytest with the files

@@ -294,7 +294,7 @@ pub(super) fn collect_lazy(
                 lazy_steal(cli.dist.as_deref()),
             );
             let recorded = walls::load_mode_walls(&key, n);
-            if !fits || lazy_measured_slower(&recorded) {
+            if !fits || selection::lazy_loses_tests(&key) || lazy_measured_slower(&recorded) {
                 return Ok(false);
             }
             let remeasure = full_needs_measuring(&recorded);

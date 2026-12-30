@@ -59,8 +59,9 @@ is ignored and rebuilt by the next run, as if it were missing.
   Safe to delete; the choice then goes by the other checks alone.
 - `selected_files.json`: per set of run args (hashed, with
   `PYTEST_ADDOPTS`), the files the last whole parallel run reported tests from,
-  each with those tests' total time, longest test and count, for the last 16
-  such sets. The automatic collection choice, and lazy collection when it picks
+  each with those tests' total time, longest test and count, a hash of the
+  file, and whether lazy collection lost some of them, for the last 16 such
+  sets. The automatic collection choice, and lazy collection when it picks
   the files to split, weigh only these tests, so a tier one `-m` run cached
   doesn't decide for runs that deselect it
   ([Lazy collection](lazy-collection.md)). Safe to delete; every cached test

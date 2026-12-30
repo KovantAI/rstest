@@ -133,3 +133,68 @@ fn auto_lazy_measures_full_collection_once_to_compare() {
     assert!(!auto_picks_lazy(), "lazy measured slower: full");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// Under lazy collection a worker may never import the file that registers a
+/// parameter, so its test is not collected and the run is green without it.
+#[test]
+fn auto_lazy_reports_tests_it_loses_and_goes_back_to_full() {
+    let Some(venv) = common::pytest_env("pytest, rstest_worker") else {
+        return;
+    };
+    let d = std::env::temp_dir().join(format!("rstest-auto-lazy-loss-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("pytest.ini"), "[pytest]\n").unwrap();
+    std::fs::write(d.join("registry.py"), "NAMES = ['base']\n").unwrap();
+    // Lazy hands out the 2s file first, before any other file is imported.
+    let uses = "import time\n\nimport pytest\nimport registry\n\n\n\
+                @pytest.mark.parametrize(\"name\", registry.NAMES)\n\
+                def test_name(name):\n    time.sleep(2 if name == 'base' else 0.01)\n";
+    std::fs::write(d.join("test_z_uses.py"), uses).unwrap();
+    for i in 0..8 {
+        std::fs::write(
+            d.join(format!("test_cheap_{i}.py")),
+            "import pytest\nimport registry\n\n\
+             if 'extra' not in registry.NAMES:\n    registry.NAMES.append('extra')\n\n\n\
+             @pytest.mark.parametrize(\"i\", range(500))\n\
+             def test_cheap(i):\n    pass\n",
+        )
+        .unwrap();
+    }
+    let run = |extra: &[&str]| {
+        let (code, out) = run(&venv, &d, &[&["-n", "4"], extra].concat());
+        assert_eq!(code, 0, "{out}");
+        out
+    };
+    // Without wall times, which mode was faster has no say: only the loss does.
+    let forget_walls = || std::fs::remove_file(d.join(".rstest_cache/mode_wall.json")).unwrap();
+    const LOST: &str = "1 test(s) did not run";
+    let out = run(&[]);
+    assert!(out.contains("4002 passed"), "{out}");
+    let out = run(&[]);
+    assert!(
+        out.contains(AUTO_LAZY) && out.contains("4001 passed"),
+        "{out}"
+    );
+    assert!(out.contains(LOST), "{out}");
+    assert!(
+        out.contains("test_z_uses.py: 1 of 2, missing test_name[extra]"),
+        "{out}"
+    );
+    // Full from here on, not just for the one run that measures it.
+    for _ in 0..3 {
+        forget_walls();
+        let out = run(&[]);
+        assert!(!out.contains(AUTO_LAZY) && !out.contains(LOST), "{out}");
+        assert!(out.contains("4002 passed"), "{out}");
+    }
+    // The user's own choice is honored without the warning.
+    let out = run(&["--collect", "lazy"]);
+    assert!(out.contains("4001 passed") && !out.contains(LOST), "{out}");
+    // The file is edited: auto may try lazy again.
+    std::fs::write(d.join("test_z_uses.py"), format!("{uses}\n# edited\n")).unwrap();
+    forget_walls();
+    let out = run(&[]);
+    assert!(out.contains(AUTO_LAZY), "{out}");
+    let _ = std::fs::remove_dir_all(&d);
+}

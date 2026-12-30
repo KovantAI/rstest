@@ -128,7 +128,7 @@ fn store_to(path: &Path, tests: HashMap<String, Timing>) {
 /// files again, so an unchanged file is read once and afterwards only
 /// `stat`ed, while an edit (new len or mtime) is re-hashed, which keeps a
 /// long-lived watch/serve process current.
-fn content_hash(path: &Path) -> Option<String> {
+pub(crate) fn content_hash(path: &Path) -> Option<String> {
     type Memo = HashMap<PathBuf, (u64, Option<SystemTime>, String)>;
     static MEMO: OnceLock<Mutex<Memo>> = OnceLock::new();
     let md = std::fs::metadata(path).ok()?;
