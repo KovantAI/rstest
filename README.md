@@ -200,7 +200,9 @@ exception: [auto-quarantine](https://python-rstest.readthedocs.io/en/stable/guid
 is on by default at every worker count, so a run whose only failures are tests
 that keep flipping exits 0 (`auto-quarantine = 0` turns it off). In parallel, outcomes are
 preserved for parallel-safe tests, with the same caveats as pytest-xdist and
-a few report plugins that go quiet. Details:
+a few report plugins that go quiet. One more applies to large suites, which can
+switch to lazy collection automatically: a test that relies on another test file
+having been imported can differ or not run (`collect = "full"` avoids it). Details:
 [Compatibility](https://python-rstest.readthedocs.io/en/stable/concepts/compatibility/)
 and [Known gaps](https://python-rstest.readthedocs.io/en/stable/concepts/compatibility/#known-gaps).
 

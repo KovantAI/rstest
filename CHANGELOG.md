@@ -85,6 +85,11 @@ between 0.x releases and are listed here.
 
 ### Fixes
 
+- **`PYTEST_XDIST_WORKER` is set while conftests are imported.** Workers set it,
+  `PYTEST_XDIST_WORKER_COUNT` and `PYTEST_XDIST_TESTRUNUID` only once pytest was
+  configured, after the initial conftests were imported. A conftest that picks
+  its database from the worker id at import, which works under pytest-xdist,
+  saw no id, so every worker used the same database.
 - **`--since-green` keeps running a test that failed under quarantine.** A run
   whose only failures are quarantined exits 0 and moves the baseline, so the
   next run no longer selected the broken test: it said "no tests affected"

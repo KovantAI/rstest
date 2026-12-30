@@ -322,30 +322,60 @@ attribute is provided for compatibility.
 
 ### A worked non-Django example
 
-pytest-django gets per-worker databases for free. The same pattern works for
-any backend: derive the resource name or port from the worker id in a
-session-scoped fixture, which runs once per worker. Raw SQLAlchemy / psycopg
-against a per-worker database:
+pytest-django gets per-worker databases for free. Elsewhere, create one per
+worker and point the app at it. The order matters: most apps build their engine
+from `DATABASE_URL` when they are imported, so the top-level `conftest.py` has
+to set it **before** it imports the app. With SQLAlchemy and Postgres:
 
 ```python
+# conftest.py
+import os
+
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, make_url, text
+
+# "gw0", "gw1", ... in a parallel run (rstest or pytest-xdist); unset otherwise.
+worker = os.environ.get("PYTEST_XDIST_WORKER", "master")
+base = make_url(os.environ.get("DATABASE_URL", "postgresql+psycopg://ci:ci@localhost:5432/app"))
+name = f"{base.database}_{worker}"  # app_gw0, app_gw1, ...
+
+# CREATE DATABASE can't run in a transaction, hence AUTOCOMMIT.
+admin = create_engine(base.set(database="postgres"), isolation_level="AUTOCOMMIT")
+with admin.connect() as conn:
+    exists = conn.scalar(text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": name})
+    if not exists:
+        conn.execute(text(f'CREATE DATABASE "{name}"'))
+admin.dispose()
+
+os.environ["DATABASE_URL"] = base.set(database=name).render_as_string(hide_password=False)
+
+# Only now import the app: its engine picks up the worker's database.
+from myapp.db import Base, engine  # noqa: E402
 
 
-@pytest.fixture(scope="session")
-def db_engine(worker_id):
-    # gw0, gw1, ...; "master" below -n 2, where there is a single session
-    url = f"postgresql+psycopg://ci:ci@localhost:5432/app_{worker_id}"
-    # create the database `app_{worker}` if it does not exist, then:
-    engine = create_engine(url)
-    yield engine
-    engine.dispose()
+@pytest.fixture(scope="session", autouse=True)
+def schema():
+    Base.metadata.create_all(engine)
+    yield
+    Base.metadata.drop_all(engine)
 ```
 
-Each worker gets its own `app_gw0`, `app_gw1`, ... database, so nothing
-collides (`app_master` below `-n 2`). rstest exercises exactly this shape in its own battery with
-pytest-postgresql, where each worker spins up its own server on an
-OS-assigned free port.
+Replace `myapp.db` with the module that holds your engine, and `create_all`
+with your migrations if you use them. If your app reads its URL from another
+setting, set that one instead. Each worker gets its own `app_gw0`, `app_gw1`,
+... database (`app_master` below `-n 2`), so nothing collides. The databases are
+kept and reused by the next run. Under pytest-xdist, whose controller imports
+the conftest first, the names come out as `app_master_gw0` instead.
+
+Two server limits to check, for Django too:
+
+- **The role needs `CREATEDB`**: each worker creates its own database
+  (`ALTER ROLE ci CREATEDB;`).
+- **`max_connections`** (100 by default) is shared by all workers. Keep
+  workers × the app's connection pool size below it.
+
+If you prefer a plugin, rstest's own battery runs pytest-postgresql in this
+shape, where each worker spins up its own server on an OS-assigned free port.
 
 Testcontainers follows the same rule, one container per worker (for one
 container per run, see [`@testcontainers`](#share-one-session-fixture-across-workers)):

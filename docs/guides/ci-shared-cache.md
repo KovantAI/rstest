@@ -57,7 +57,9 @@ recipe therefore:
    `--changed` selection or `--reruns-only-known-flaky`
    ([trust boundary](../concepts/caching.md#trust-boundary));
 4. gates on `rstest shard-verify shard.*.json` in a job after the matrix,
-   which catches any divergence the steps above miss.
+   which catches any divergence the steps above miss. It passes when tests
+   failed but all of them ran, so a job used as the only required check must
+   also check the shards' result.
 
 To keep the live segment set small, run
 `rstest cache-compact --cache-remote <remote> --keep-last 50` on a schedule
@@ -197,6 +199,9 @@ jobs:
       - uses: actions/setup-python@v7
         with: { python-version: "3.13" }
       - run: pip install rstest && rstest shard-verify shard.*.json
+      # shard-verify checks coverage, not results: fail here if a shard did.
+      - if: needs.test.result != 'success'
+        run: exit 1
 ```
 
 No refresh job, no `run_id`/`restore-keys` dance, no single writer: each shard
@@ -329,6 +334,9 @@ jobs:
       - uses: actions/setup-python@v7
         with: { python-version: "3.13" }
       - run: pip install rstest && rstest shard-verify shard.*.json
+      # shard-verify checks coverage, not results: fail here if a shard did.
+      - if: needs.test.result != 'success'
+        run: exit 1
 
   # The only writer: pushes to main. PR runs never get the write role.
   publish:
@@ -357,9 +365,11 @@ for the snapshot job and any PR job, and `ci-cache-write` (adds
 `s3:PutObject`, plus `s3:DeleteObject` if it compacts) that only the `main`
 branch can assume. On AWS, restrict the write role's trust policy to the
 `main` ref (the OIDC `sub` claim `repo:<owner>/<repo>:ref:refs/heads/main`), so
-the `if:` above is not the only guard. Make the `verify` job a required check:
-[`rstest shard-verify`](sharding.md#verify-no-test-was-dropped) fails when the
-shards dropped or duplicated a test.
+the `if:` above is not the only guard. Make the `verify` job a required check.
+[`rstest shard-verify`](sharding.md#verify-no-test-was-dropped) fails only when
+the shards dropped or duplicated a test, not when a test failed, so the job's
+last step also fails it when a shard did. Without that step, require every
+shard job too.
 
 To keep the segment set small, compact from the `publish` job or a schedule:
 `rstest cache-compact --cache-remote s3://ci-cache/rstest --keep-last 50`

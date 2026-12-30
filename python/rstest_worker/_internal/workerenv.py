@@ -103,3 +103,13 @@ def load() -> WorkerEnv:
 
 def get() -> WorkerEnv:
     return _current if _current is not None else WorkerEnv.from_environ()
+
+
+def export_xdist_identity(worker_id: str, env: WorkerEnv) -> None:
+    """Set the env vars an xdist worker has; plugins and conftests we cannot
+    edit read them directly. Assigned, not setdefault: a value inherited from
+    the caller's environment would give every worker the same id and collide on
+    per-worker resources."""
+    os.environ["PYTEST_XDIST_WORKER"] = worker_id
+    os.environ["PYTEST_XDIST_WORKER_COUNT"] = env.worker_count or "1"
+    os.environ["PYTEST_XDIST_TESTRUNUID"] = env.run_uid

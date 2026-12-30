@@ -32,12 +32,19 @@ already does natively, it just wires it into GitHub Actions:
 - uses: KovantAI/rstest-action@v0.17.0
   with:
     python-version: "3.13"
+    # pip project: install your dependencies too. For a uv project,
+    # delete this line and the action runs `uv sync --dev`.
+    install: pip install -r requirements.txt rstest
     args: "-n auto"
 ```
 
+Without `install:`, the action installs only rstest on a pip project, and tests
+that import your dependencies fail at collection.
+
 Pin the action to a release tag (as above) or, for supply-chain hardening,
-to a full commit SHA. Set `version:` to pin the rstest wheel too; without
-it the action installs the latest rstest from PyPI. With `runner: uv` (the
+to a full commit SHA. Pin the rstest wheel too: in the `install:` command
+(`rstest==X.Y.Z`), or with `version:` when `install:` is not set. Otherwise the
+action installs the latest rstest from PyPI. With `runner: uv` (the
 default when the project has a `uv.lock` or `[tool.uv]`) the action runs
 `uv sync --dev` and ignores `version:`: pin rstest in your lockfile instead.
 
@@ -155,6 +162,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: KovantAI/rstest-action@v0.17.0
         with:
+          # pip project: install your dependencies too. For a uv project,
+          # delete this line and the action runs `uv sync --dev`.
+          install: pip install -r requirements.txt rstest
           args: "-n 4"            # explicit: -n auto can resolve to 1 worker, which --shard rejects
           cache-backend: artifact
           warm-run-id: ${{ needs.warm.outputs.run-id }}

@@ -288,6 +288,7 @@ test:
       prefix: rstest-py3.13-$CI_COMMIT_REF_SLUG
     paths:
       - .rstest_cache/
+    when: always   # the default skips the save when a test failed
   before_script:
     - pip install -r requirements.txt
     - pip install rstest
@@ -533,6 +534,12 @@ steps:
     condition: always()
 ```
 
+`Cache@2` saves only when every earlier step succeeded, and has no setting to
+change that. A run with a failing test therefore adds nothing to the timings or
+to the flaky-test history that
+[auto-quarantine](flaky-tests.md#let-the-history-decide-auto-quarantine) reads.
+To keep those runs, use the shared cache below, whose upload step you control.
+
 ??? example "Shared cache (sharding)"
 
     rstest has no native Azure Blob transport, so an
@@ -673,11 +680,15 @@ jobs:
       - run: rstest -n auto --junitxml test-results/junit.xml
       - store_test_results:
           path: test-results
-      - run: python -c "import shutil; shutil.rmtree('.rstest_cache/replay', True)"   # keep replay journals out of the cache
+      - run:
+          name: keep replay journals out of the cache
+          command: python -c "import shutil; shutil.rmtree('.rstest_cache/replay', True)"
+          when: always
       - save_cache:
           key: rstest-{{ arch }}-py3.13-{{ checksum "requirements.txt" }}-{{ .Branch }}-{{ .Revision }}
           paths:
             - .rstest_cache
+          when: always   # save even when a test failed
 workflows:
   ci:
     jobs:

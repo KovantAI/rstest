@@ -290,6 +290,41 @@ def gate_collect_only_discovery_json(g, args, binary):
     )
     r = g.run("xdistenv", "-n", "2")
     check("PYTEST_XDIST_WORKER + testrun_uid", "3 passed" in r.stdout, r.stdout[-300:])
+    # A conftest that picks a per-worker resource at import (a database name)
+    # must see the identity there too, as under xdist, however workers start.
+    g.write(
+        "xdistimport/conftest.py",
+        "import os\n"
+        "KEYS = ('WORKER', 'WORKER_COUNT', 'TESTRUNUID')\n"
+        "AT_IMPORT = [os.environ.get(f'PYTEST_XDIST_{k}') for k in KEYS]\n"
+        "def pytest_configure(config):\n"
+        "    config.at_import = AT_IMPORT\n",
+    )
+    g.write(
+        "xdistimport/test_import.py",
+        "import os, pytest\n"
+        "@pytest.mark.parametrize('i', range(4))\n"
+        "def test_import(request, i):\n"
+        "    wid = os.environ.get('RSTEST_WORKER_ID')\n"
+        "    uid = os.environ['RSTEST_RUN_UID'] if wid else None\n"
+        "    count = os.environ.get('RSTEST_WORKER_COUNT')\n"
+        "    assert request.config.at_import == [wid, count, uid]\n",
+    )
+    modes = [
+        ("spawn", ("-n", "2")),
+        ("lazy", ("-n", "2", "--collect", "lazy")),
+        ("-n 0", ("-n", "0")),
+    ]
+    if not WINDOWS:
+        modes.append(("fork-pool", ("-n", "2", "--fork-pool")))
+        modes.append(("fork-pool=app", ("-n", "2", "--fork-pool=app")))
+    for label, extra in modes:
+        r = g.run("xdistimport", *extra)
+        check(
+            f"PYTEST_XDIST_WORKER while conftest imports ({label})",
+            "4 passed" in r.stdout,
+            r.stdout[-300:],
+        )
 
 
 def gate_failure_output(g, args, binary):

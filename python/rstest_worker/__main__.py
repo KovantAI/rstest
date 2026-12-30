@@ -275,7 +275,12 @@ def _done(conn, exitstatus: int) -> None:
 
 def _serve(conn) -> None:
     # The env is final here: a forked child set its identity just before.
-    if workerenv.load().warm_record:
+    env = workerenv.load()
+    if env.worker_id:
+        # Before any session: pytest imports conftests ahead of
+        # pytest_configure, and one may pick its database from these.
+        workerenv.export_xdist_identity(env.worker_id, env)
+    if env.warm_record:
         from rstest_worker._internal import warm
 
         warm.env_at_start = dict(os.environ)

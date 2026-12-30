@@ -292,7 +292,7 @@ haven't yet adopted rstest-only features (see
           - uses: actions/checkout@v7
           - uses: actions/setup-python@v7
             with: { python-version: "3.13" }
-          - uses: actions/cache@v6
+          - uses: actions/cache/restore@v6
             with:
               path: |
                 .rstest_cache
@@ -303,6 +303,13 @@ haven't yet adopted rstest-only features (see
           # -n: the count your xdist job uses. Repeat the flags rstest
           # doesn't read from addopts.
           - run: rstest -n 4 --cov=pkg --cov-report=xml --junitxml report.xml
+          - uses: actions/cache/save@v6
+            if: always()              # keep the history of failed runs too
+            with:
+              path: |
+                .rstest_cache
+                !.rstest_cache/replay
+              key: rstest-shadow-${{ github.run_id }}
     ```
 
 2. **Compare.** Run both for a while. `rstest try` and
