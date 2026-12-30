@@ -60,8 +60,8 @@ def test_uploads_from_dot_dirs_include_hidden_files():
 
 
 def test_replay_upload_covers_a_failing_stress_round():
-    """`rstest replay --ci` replays stress.json when the artifact has one. A
-    sharded run journals nothing else, so shards upload too, each by its name."""
+    """`rstest replay --ci` replays stress.json when the artifact has one.
+    Every shard journals its own schedule, so each uploads under its own name."""
     step = ACTION.read_text(encoding="utf-8").partition("- name: Upload replay journal\n")[2]
     step = step.partition("\n    - name: ")[0]
     for name in ("latest.json", "stress.json"):

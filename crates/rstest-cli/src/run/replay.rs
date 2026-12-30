@@ -73,11 +73,15 @@ pub fn run_replay(
     let journal_path = fetched.as_deref().or(journal_path);
     let (journal, pinned) = load_pinned(run_id, journal_path)?;
     sink.warn(&format!(
-        "rstest: replay: run {} ({} recorded), {} worker(s), {} test(s) across {} slot(s)",
+        "rstest: replay: run {} ({} recorded){}, {} worker(s), {} test(s) across {} slot(s)",
         journal.run_uid,
         journal.rstest_version,
+        journal
+            .shard
+            .as_ref()
+            .map_or(String::new(), |s| format!(", shard {s}")),
         journal.workers,
-        journal.collection_size,
+        journal.assigned(),
         journal.assignment.len(),
     ));
     // Always shown: these are handed to pytest verbatim, and a journal is often
@@ -138,7 +142,7 @@ pub fn run_replay(
 const CI_ARTIFACT_PREFIX: &str = "rstest-replay-";
 
 /// `rstest replay --ci`: find the run's journal artifact (narrowed by `leg`, a
-/// substring of its name, when a matrix uploaded several), download it under
+/// substring of its name, when a matrix or shards uploaded several), download it under
 /// `root/<run-id>/` and return the journal's path: a failing `--stress-new`
 /// round's when there is one, else the main run's.
 pub(crate) fn fetch_ci_journal(
@@ -153,15 +157,21 @@ pub(crate) fn fetch_ci_journal(
         .into_iter()
         .filter(|n| n.starts_with(CI_ARTIFACT_PREFIX))
         .collect();
-    let picked: Vec<&String> = all
+    let mut picked: Vec<&String> = all
         .iter()
         .filter(|n| leg.is_none_or(|l| n.contains(l)))
         .collect();
+    // `shard-1` is also part of `shard-10`: a name that ends with it wins.
+    if let Some(l) = leg {
+        if picked.iter().any(|n| n.ends_with(l)) {
+            picked.retain(|n| n.ends_with(l));
+        }
+    }
     let name = match picked.as_slice() {
         [one] => one.as_str(),
         [] if all.is_empty() => anyhow::bail!(
             "run {} has no {CI_ARTIFACT_PREFIX}* artifact. The journal is uploaded only \
-             when tests fail in a parallel, unsharded run (the rstest action's \
+             when tests fail in a parallel run (the rstest action's \
              upload-replay input, or the upload step in the replay guide), and \
              artifacts expire",
             run.id
@@ -173,7 +183,7 @@ pub(crate) fn fetch_ci_journal(
             all.join(", ")
         ),
         many => anyhow::bail!(
-            "run {} has {} journals, one per failing matrix leg; pick one with --leg \
+            "run {} has {} journals, one per failing matrix leg or shard; pick one with --leg \
              (any part of its name): {}",
             run.id,
             many.len(),

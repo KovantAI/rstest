@@ -50,6 +50,20 @@ fn renders_rows_footer_and_longest_test() {
 }
 
 #[test]
+fn a_shards_timeline_names_the_shard() {
+    let mut j = two_workers();
+    let tl = j.timeline.clone().unwrap();
+    assert!(serde_json::to_value(doc(&j, &tl))
+        .unwrap()
+        .get("shard")
+        .is_none());
+    j.shard = Some("2/3".into());
+    let d = doc(&j, &tl);
+    assert!(render(&d, 26)[0].starts_with("run r1 (shard 2/3): 2 workers"));
+    assert_eq!(serde_json::to_value(&d).unwrap()["shard"], "2/3");
+}
+
+#[test]
 fn partly_busy_and_sub_ms_buckets_show_plus() {
     let j = journal(
         &[&["a", "b"], &["c"]],

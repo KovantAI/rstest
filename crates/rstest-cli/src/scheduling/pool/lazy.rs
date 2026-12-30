@@ -235,9 +235,9 @@ pub fn run_lazy_pool(
     track_durations: bool,
     // Which files an idle worker may split off another worker's queue.
     steal: Steal,
-    // `--dist` name to record in the replay journal, or `None` to write none
-    // (a shard: partial suite, same rule as the full pool).
-    journal_dist: Option<&str>,
+    // `--dist` name and `--shard` to record in the replay journal (`files` is
+    // already the shard's).
+    recorded_as: (&str, Option<(usize, usize)>),
     sink: &mut Sink,
 ) -> Result<PoolOutcome> {
     LazyLoop::start(
@@ -246,7 +246,7 @@ pub fn run_lazy_pool(
         duration_cache,
         track_durations,
         steal,
-        journal_dist,
+        recorded_as,
         sink,
     )?
     .run(sink)
@@ -267,7 +267,7 @@ enum Step {
 struct LazyLoop<'a> {
     cfg: &'a crate::scheduling::pool::PoolConfig<'a>,
     steal: Steal,
-    journal_dist: Option<&'a str>,
+    recorded_as: (&'a str, Option<(usize, usize)>),
     session: proto::Command,
     pr: PoolRun,
     states: Vec<WorkerState>,
@@ -308,7 +308,7 @@ impl<'a> LazyLoop<'a> {
         duration_cache: &'a HashMap<String, f64>,
         track_durations: bool,
         steal: Steal,
-        journal_dist: Option<&'a str>,
+        recorded_as: (&'a str, Option<(usize, usize)>),
         sink: &mut Sink,
     ) -> Result<Self> {
         let n = cfg.n;
@@ -324,7 +324,7 @@ impl<'a> LazyLoop<'a> {
         let cwd = std::env::current_dir()?;
         let (file_order, file_weights, over_share) =
             order_files(files, duration_cache, &cwd, &crate::cache::base_dir(), n);
-        let journaling = journal_dist.is_some() && n >= 2 && crate::replay::journaling_enabled();
+        let journaling = n >= 2 && crate::replay::journaling_enabled();
         let recorder =
             crate::timeline::Recorder::new(if journaling { n } else { 0 }, pr.spawn_start);
         Ok(Self {
@@ -332,7 +332,7 @@ impl<'a> LazyLoop<'a> {
             collected: 0,
             cfg,
             steal,
-            journal_dist,
+            recorded_as,
             session,
             pr,
             states,
@@ -854,7 +854,8 @@ impl<'a> LazyLoop<'a> {
         }
         // Files left uncollected (-x/--maxfail or a collection error stopped the
         // run) make `total_items` a partial count; record 0 then, which skips
-        // replay's size-drift check instead of flagging a suite change.
+        // replay's size-drift check instead of flagging a suite change. Same for
+        // a shard: it collects only its own files, replay the whole suite.
         let fully_collected = self.uncollected.is_empty();
         // -x can stop the run before every file is collected, leaving the count
         // unsettled: the collected files still bound it better than what reported.
@@ -863,7 +864,8 @@ impl<'a> LazyLoop<'a> {
         // pool. No collection hash: lazy never agrees on one ordered nodeid
         // list, so replay's drift check falls back to the collected count (when
         // it is complete).
-        if let (true, Some(dist)) = (self.journaling, self.journal_dist) {
+        if self.journaling {
+            let (dist, shard) = self.recorded_as;
             let (recorder, timeline) = self.recorder.finish();
             let mut journal = crate::replay::Journal::record(
                 self.cfg.worker_env.run_uid.clone(),
@@ -872,7 +874,7 @@ impl<'a> LazyLoop<'a> {
                 None,
                 self.cfg.args.to_vec(),
                 None,
-                if fully_collected {
+                if fully_collected && shard.is_none() {
                     ctl.total_items as u64
                 } else {
                     0
@@ -880,6 +882,7 @@ impl<'a> LazyLoop<'a> {
                 recorder,
             );
             journal.timeline = Some(timeline);
+            journal.shard = shard.map(|(k, n)| format!("{k}/{n}"));
             crate::replay::write(&journal);
         }
         let workers = self.states.into_iter().map(|s| s.worker).collect();
