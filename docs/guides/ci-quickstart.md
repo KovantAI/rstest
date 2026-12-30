@@ -46,9 +46,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: KovantAI/rstest-action@v0.17.0
+      - uses: KovantAI/rstest-action@v0.18.0
         with:
           python-version: "3.13"
+          # pip project: install your dependencies too. For a uv project,
+          # delete this line and the action runs `uv sync --dev`.
+          install: pip install -r requirements.txt rstest
           args: "-n auto"
           upload-junit: true
 ```
@@ -64,11 +67,14 @@ flaky reruns as `::warning`), persists `.rstest_cache` across runs, and writes
 `junit.xml`. See the [action README][action] for all inputs (`changed`,
 `durations-regress`, `reruns`/`rerun-on`, `fail-under-ratio`, `shard`, …).
 
-Pin the action to a release tag or a full commit SHA,
-and set `version:` to pin the rstest wheel; without it the action installs the
-latest rstest from PyPI. Under `runner: uv` (the default when the project has a
-`uv.lock` or `[tool.uv]`) `version:` is ignored and rstest comes from your
-lockfile, so pin it there.
+Without `install:`, the action installs only rstest on a pip project, and tests
+that import your dependencies fail at collection.
+
+Pin the action to a release tag or a full commit SHA. Pin the rstest wheel in
+the `install:` command (`rstest==X.Y.Z`) or in `requirements.txt`; the
+`version:` input applies only when `install:` is not set. Under `runner: uv`
+(the default when the project has a `uv.lock` or `[tool.uv]`) `version:` is
+ignored and rstest comes from your lockfile, so pin it there.
 
 The YAML on these pages references third-party actions by major tag
 (`actions/checkout@v7`) for readability. If your security policy requires it,
@@ -105,6 +111,8 @@ jobs:
       - name: test
         run: rstest -n auto --output github --junitxml junit.xml
 
+      --8<-- "docs/_snippets/actions-cache-save-step.md"
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -118,11 +126,11 @@ when several [share a cause](ci-output.md#failures-by-cause)) and a
 [suite diagnostics](doctor.md) to the job summary.
 
 Run from a monorepo root, the same steps need two changes: each project keeps
-its own `.rstest_cache`, so widen the cache `path` to `**/.rstest_cache` (and
+its own `.rstest_cache`, so in both cache steps widen the `path` to `**/.rstest_cache` (and
 exclude `!**/.rstest_cache/replay`), and JUnit is written per project as
 `junit.<slug>.xml`, so glob `**/junit.*.xml` in the upload step.
 
-This `actions/cache` step is for a single job. If one suite is the long pole
+These cache steps are for a single job. If one suite is the long pole
 and you fan it across a runner matrix with `--shard K/N`, use the action with
 `cache-backend: artifact` and one `warm-run-id` shared by every shard: see
 [Sharding: GitHub Actions](sharding.md#github-actions).
@@ -166,6 +174,8 @@ jobs:
 
       --8<-- "docs/_snippets/actions-cache-step.md"
       - run: rstest -n auto --reuse-db --output github --junitxml junit.xml
+
+      --8<-- "docs/_snippets/actions-cache-save-step.md"
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -262,7 +272,7 @@ jobs:
         project: ${{ fromJSON(needs.discover.outputs.projects) }}
     steps:
       - uses: actions/checkout@v7
-      - uses: KovantAI/rstest-action@v0.17.0
+      - uses: KovantAI/rstest-action@v0.18.0
         with:
           python-version: "3.13"
           # Run inside the package, not `rstest libs/core` from the root:

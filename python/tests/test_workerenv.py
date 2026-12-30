@@ -83,6 +83,9 @@ def test_serve_pins_the_env_a_fork_child_set(monkeypatch):
     monkeypatch.setattr(worker_main.protocol, "Connection", lambda c, e: None)
     monkeypatch.setenv("RSTEST_WORKER_ID", "")
     monkeypatch.setenv("RSTEST_SEND_IDS", "")
+    # _serve exports the xdist identity; setenv restores these after.
+    for var in ("WORKER", "WORKER_COUNT", "TESTRUNUID"):
+        monkeypatch.setenv(f"PYTEST_XDIST_{var}", "inherited")
     monkeypatch.delenv("RSTEST_WARM_MANIFEST", raising=False)
     monkeypatch.delenv("RSTEST_WARM_RECORD", raising=False)
     pinned = []
@@ -103,3 +106,30 @@ def test_serve_pins_the_env_a_fork_child_set(monkeypatch):
     with pytest.raises(SystemExit):
         worker_main._fork_pool(["1", "9", "8", "10", "20", "30"])
     assert [(e.worker_id, e.send_ids) for e in pinned] == [("gw0", True)]
+
+
+@pytest.mark.parametrize("worker_id", ["gw1", None])
+def test_serve_exports_the_xdist_identity_before_any_session(monkeypatch, worker_id):
+    # A conftest that picks its database from PYTEST_XDIST_WORKER at import saw
+    # it unset, so every worker shared one database. pytest imports conftests
+    # before pytest_configure, so it must be set before the first command, and
+    # win over a value inherited from the caller. Outside a pool: left alone.
+    xdist = ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT", "PYTEST_XDIST_TESTRUNUID")
+    for var in xdist:
+        monkeypatch.setenv(var, "inherited")
+    if worker_id is None:
+        monkeypatch.delenv("RSTEST_WORKER_ID", raising=False)
+    else:
+        monkeypatch.setenv("RSTEST_WORKER_ID", worker_id)
+    monkeypatch.setenv("RSTEST_WORKER_COUNT", "4")
+    monkeypatch.setenv("RSTEST_RUN_UID", "uid-1")
+    monkeypatch.delenv("RSTEST_WARM_RECORD", raising=False)
+    seen = []
+
+    class _Conn:
+        def commands(self):
+            seen.append([os.environ[v] for v in xdist])
+            return iter(())
+
+    worker_main._serve(_Conn())
+    assert seen == [["gw1", "4", "uid-1"] if worker_id else ["inherited"] * 3]

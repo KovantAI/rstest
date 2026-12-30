@@ -208,13 +208,16 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
-      - uses: KovantAI/rstest-action@v0.17.0
+      - uses: KovantAI/rstest-action@v0.18.0
         with:
           python-version: "3.13"
           cache-backend: artifact
           warm-run-id: ${{ needs.warm.outputs.run-id }}   # empty = cold start
           shard: ${{ matrix.shard }}
           shard-total: 4
+          # pip project: install your dependencies too. For a uv project,
+          # delete this line and the action runs `uv sync --dev`.
+          install: pip install -r requirements.txt rstest
           # Explicit -n: auto can resolve to one worker, which --shard rejects.
           args: "-n 4 --report-json shard.${{ matrix.shard }}.json"
           upload-junit: true
@@ -238,6 +241,9 @@ jobs:
       - uses: actions/setup-python@v7
         with: { python-version: "3.13" }
       - run: pip install rstest && rstest shard-verify shard.*.json
+      # shard-verify checks coverage, not results: fail here if a shard did.
+      - if: needs.test.result != 'success'
+        run: exit 1
 ```
 
 Run this workflow on full (not `changed: true`) pushes to `main` too: those
@@ -295,8 +301,8 @@ Without the action, there are two layouts:
           - id: lookup
             uses: actions/cache/restore@v6
             with:
-              # The path list is part of the cache version: all three cache
-              # steps must list the same paths, or the restores never match.
+              # The path list is part of the cache version: every cache
+              # step must list the same paths, or the restores never match.
               path: |
                 .rstest_cache
                 !.rstest_cache/replay
@@ -360,6 +366,7 @@ Without the action, there are two layouts:
           - run: pip install -r requirements.txt && pip install rstest
           --8<-- "docs/_snippets/actions-cache-step.md"
           - run: rstest -n auto -q
+          --8<-- "docs/_snippets/actions-cache-save-step.md"
 
       merge:
         needs: test
@@ -373,6 +380,9 @@ Without the action, there are two layouts:
           - uses: actions/setup-python@v7
             with: { python-version: "3.13" }
           - run: pip install rstest && rstest shard-verify shard.*.json
+          # shard-verify checks coverage, not results: fail here if a shard did.
+          - if: needs.test.result != 'success'
+            run: exit 1
           # Feed junit.*.xml to your test-report integration (most accept a
           # glob), or merge: pip install junitparser &&
           # junitparser merge junit.*.xml junit.xml

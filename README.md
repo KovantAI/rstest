@@ -198,7 +198,9 @@ exception: [auto-quarantine](https://python-rstest.readthedocs.io/en/stable/guid
 is on by default at every worker count, so a run whose only failures are tests
 that keep flipping exits 0 (`auto-quarantine = 0` turns it off). In parallel, outcomes are
 preserved for parallel-safe tests, with the same caveats as pytest-xdist and
-a few report plugins that go quiet. Details:
+a few report plugins that go quiet. One more applies to large suites, which can
+switch to lazy collection automatically: a test that relies on another test file
+having been imported can differ or not run (`collect = "full"` avoids it). Details:
 [Compatibility](https://python-rstest.readthedocs.io/en/stable/concepts/compatibility/)
 and [Known gaps](https://python-rstest.readthedocs.io/en/stable/concepts/compatibility/#known-gaps).
 
@@ -247,7 +249,7 @@ recorded call duration, so skipped tests drop out: 4442 here against the
 - [Suite diagnostics (`--doctor`)](https://python-rstest.readthedocs.io/en/stable/guides/doctor/)
 - [Watch mode](https://python-rstest.readthedocs.io/en/stable/guides/watch-mode/)
 - [CI quickstart](https://python-rstest.readthedocs.io/en/stable/guides/ci-quickstart/)
-- [GitHub Action](https://github.com/KovantAI/rstest-action): `uses: KovantAI/rstest-action@v0.17.0`
+- [GitHub Action](https://github.com/KovantAI/rstest-action): `uses: KovantAI/rstest-action@v0.18.0`
 - [CLI reference](https://python-rstest.readthedocs.io/en/stable/reference/cli/)
 - [Troubleshooting](https://python-rstest.readthedocs.io/en/stable/reference/troubleshooting/)
 - [Agent skills](https://python-rstest.readthedocs.io/en/stable/guides/agent-skills/): `rstest install-skills` or the Claude Code plugin

@@ -31,6 +31,16 @@ What rstest promises about matching pytest's behavior, how that promise is measu
    flake pytest-xdist produces) and the
    [parallel safety](../guides/parallel-safety.md) rails exist for them.
 
+    One exception goes beyond pytest-xdist: on a large suite with a warm
+    cache, rstest can switch to
+    [lazy collection](lazy-collection.md#auto-default) by itself, and then a
+    worker imports only the test files it runs. A test that needs another test
+    file to have been imported can pass, fail or skip differently, and one
+    whose parameters another file registers **may not run at all**, with the
+    run still green. Set `collect = "full"` under `[tool.rstest]` (or pass
+    `--collect full`) to rule this out; every worker then collects the whole
+    suite, as under pytest-xdist.
+
 ## Single-worker mode
 
 Single-worker mode is what `-n 0` and `-n 1` run, and what `-n auto` runs
@@ -252,6 +262,7 @@ Maintained as things close:
 | xdist controller-side hooks (`pytest_configure_node` and friends) | emulated per worker | [5](#gap-controller-hooks) |
 | Plugins needing one controller-side service for the whole pool | not emulated; known cases handled per worker | [6](#gap-shared-service) |
 | Time-derived or random parametrize ids | pool refuses to dispatch | [7](#gap-parametrize-ids) |
+| Tests that depend on another test file's import, under lazy collection | can differ or go missing; `collect = "full"` avoids it | [8](#gap-lazy-imports) |
 
 1. **Windows at corpus scale.**{ #gap-windows } The full gate runs on
    `windows-latest` in CI on every commit, but the 34-suite public corpus
@@ -291,5 +302,13 @@ Maintained as things close:
    [xdist hooks](xdist-hooks.md#numprocesses-visibility).
 7. **Parametrize ids.**{ #gap-parametrize-ids } See
    [Unstable parametrize ids](#unstable-parametrize-ids).
+8. **Import dependence under lazy collection.**{ #gap-lazy-imports } Lazy
+   collection, which large suites get automatically, imports each test file
+   only on the worker that runs it. pandas has three tests that differ from
+   pytest for this reason
+   ([Parity divergences §11](../reference/parity-divergences.md#11-lazy-collection-import-side-effects)).
+   To check your suite, compare the test count of a `--collect lazy` run with
+   a `--collect full` run. More patterns:
+   [The compatibility trade](lazy-collection.md#the-compatibility-trade).
 
 Found a difference not listed here? That's a bug report we want.

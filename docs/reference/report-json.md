@@ -351,7 +351,7 @@ It is a **separate document** from the run snapshot above; combine with
 ```json
 {
   "schema": 4,
-  "rstest_version": "0.17.0",
+  "rstest_version": "0.18.0",
   "workers": 8,
   "wall_seconds": 86.0,
   "startup_seconds": 0.6,
