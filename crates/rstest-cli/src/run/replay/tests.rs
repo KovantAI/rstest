@@ -223,6 +223,30 @@ fn ci_fetch_picks_a_matrix_leg_or_lists_them() {
 }
 
 #[test]
+fn ci_fetch_leg_prefers_the_name_that_ends_with_it() {
+    use crate::remote::gh::tests::FakeGh;
+    let root = ci_root("shards");
+    let one = "rstest-replay-Linux-py3.13-shard-1";
+    let gh = FakeGh::new(&["rstest-replay-Linux-py3.13-shard-10", one]);
+    fetch_ci_journal(&gh, "9", Some("shard-1"), &root).unwrap();
+    assert!(gh.calls.borrow()[1].contains(&one.to_string()));
+    // Two legs with that shard: still ambiguous, and shard-10 is not offered.
+    let gh = FakeGh::new(&[
+        one,
+        "rstest-replay-Linux-py3.12-shard-1",
+        "rstest-replay-x-shard-10",
+    ]);
+    let err = fetch_ci_journal(&gh, "9", Some("shard-1"), &root)
+        .unwrap_err()
+        .to_string();
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(
+        err.contains("has 2 journals") && !err.contains("shard-10"),
+        "{err}"
+    );
+}
+
+#[test]
 fn ci_fetch_explains_a_run_without_a_journal() {
     use crate::remote::gh::tests::FakeGh;
     let gh = FakeGh::new(&["rstest-junit-Linux-py3.13"]);
@@ -257,7 +281,7 @@ fn ci_fetch_prefers_a_failing_stress_round() {
     gh.more_files = vec![STRESS];
     let path = fetch_ci_journal(&gh, "9", None, &root).unwrap();
     assert_eq!(path, root.join("9").join(STRESS));
-    // A sharded run has no journal of its own.
+    // The main run may have none (RSTEST_NO_REPLAY_JOURNAL).
     let mut gh = FakeGh::new(&["rstest-replay-x"]);
     gh.payload_name = STRESS;
     let path = fetch_ci_journal(&gh, "9", None, &root).unwrap();

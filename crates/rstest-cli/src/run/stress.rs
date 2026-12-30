@@ -52,7 +52,7 @@ pub(super) fn plan(
     let Some(rounds) = cli.stress_new else {
         return Ok(None);
     };
-    // A sharded run writes no journal, which would clear it.
+    // A run that writes no journal (RSTEST_NO_REPLAY_JOURNAL) would not clear it.
     replay::clear_stress();
     if cli.watch {
         anyhow::bail!("--stress-new is not supported with --watch (it gates one run)");

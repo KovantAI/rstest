@@ -19,6 +19,13 @@
       "format": "uint32",
       "minimum": 0
     },
+    "shard": {
+      "description": "`K/N` when the run was one `--shard` of the suite; absent otherwise.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "untracked": {
       "description": "Rerun attempts and redistributed tests the journal does not time;\ntheir time shows as idle.",
       "type": "integer",

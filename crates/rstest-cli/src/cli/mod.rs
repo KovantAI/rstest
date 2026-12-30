@@ -143,8 +143,8 @@ pub(crate) enum Command {
         /// artifact the rstest action uploads on failure.
         #[arg(long, value_name = "RUN", conflicts_with_all = ["run_id", "journal"])]
         ci: Option<String>,
-        /// With `--ci`, which journal when a matrix uploaded several: any part
-        /// of the artifact name, e.g. `py3.12`.
+        /// With `--ci`, which journal when a matrix or shards uploaded several:
+        /// any part of the artifact name, e.g. `py3.12` or `shard-1`.
         #[arg(long, value_name = "NAME", requires = "ci")]
         leg: Option<String>,
     },

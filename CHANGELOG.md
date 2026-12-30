@@ -22,6 +22,12 @@ between 0.x releases and are listed here.
   `[tool.rstest]`, so the `addopts` copy can stay for a pytest job. The
   existing `--cov` warning moved from the end of the run to the start. See
   [`addopts` and `PYTEST_ADDOPTS`](docs/guides/migrate-from-pytest.md#addopts-and-pytest_addopts).
+- **Sharded runs can be replayed.** A `--shard K/N` run now writes a replay
+  journal of its own tests, with full or lazy collection, so `rstest replay` and
+  `rstest report --timeline` work on a failing shard. The GitHub Action uploads
+  one per failing shard. `rstest replay --ci <run> --leg shard-1` picks shard 1
+  even when there is a shard 10: a name that ends with the text wins. See
+  [Replaying a CI failure](docs/guides/replay.md#3-replay-it).
 - **`rstest shard-verify` covers `--collect lazy` shards.** It exited 1 with
   `no shard metadata` on their reports, so a CI gated on it could not use lazy
   collection. Their `--report-json` now has a `meta.shard_files` block, and the
