@@ -33,3 +33,15 @@ def test_pinned_composite_action_needs_no_permissions_block(tmp_path, monkeypatc
     wf = _repo(tmp_path, f"runs:\n  steps:\n    - uses: actions/setup-python@{sha}\n")
     monkeypatch.setattr(sys, "argv", ["x", str(wf)])
     assert check_workflow_pins.main() == 0
+
+
+def test_release_cargo_step_must_name_its_toolchain(tmp_path):
+    release = Path(__file__).parents[1] / "workflows" / "release.yml"
+    assert check_workflow_pins.check_release_toolchain(release) == []
+
+    # The v0.18.0 workflow: the same file without the override.
+    old = tmp_path / "release.yml"
+    old.write_text(release.read_text().replace("RUSTUP_TOOLCHAIN: stable", ""))
+    errors = check_workflow_pins.check_release_toolchain(old)
+    assert len(errors) == 1
+    assert "rust SBOM" in errors[0]

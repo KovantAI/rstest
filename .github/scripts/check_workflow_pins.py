@@ -15,7 +15,9 @@ share), for:
   - no top-level `permissions:` (the job token would get the repo default;
     workflows only, an action inherits its caller's),
   - release.yml not signing its assets (Sigstore bundle on the GitHub
-    release, PEP 740 attestations on every PyPI publish).
+    release, PEP 740 attestations on every PyPI publish),
+  - release.yml running cargo without `RUSTUP_TOOLCHAIN` (rustup would
+    auto-install the rust-toolchain.toml pin mid-step).
 
 Line-based on purpose (no PyYAML on a bare runner). Usage:
   python .github/scripts/check_workflow_pins.py [workflows_dir]
@@ -148,6 +150,17 @@ def check_release_signing(path: Path) -> list[str]:
     return errors
 
 
+def check_release_toolchain(path: Path) -> list[str]:
+    errors = []
+    for step in re.split(r"(?m)^      - ", path.read_text()):
+        if re.search(r"(?m)^\s*(run:\s*)?cargo\s", step) and not re.search(
+            r"(?m)^\s*RUSTUP_TOOLCHAIN:", step
+        ):
+            name = step.splitlines()[0]
+            errors.append(f"{path}: step `{name}` runs cargo without RUSTUP_TOOLCHAIN")
+    return errors
+
+
 def main() -> int:
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".github/workflows")
     errors = [e for f in sorted(root.glob("*.yml")) for e in check_file(f)]
@@ -159,6 +172,7 @@ def main() -> int:
     errors += [e for f in actions for e in check_file(f, workflow=False)]
     if (root / "release.yml").exists():
         errors += check_release_signing(root / "release.yml")
+        errors += check_release_toolchain(root / "release.yml")
     print("\n".join(errors) or f"all workflow dependencies pinned ({root})")
     return 1 if errors else 0
 
