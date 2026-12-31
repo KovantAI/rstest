@@ -140,7 +140,9 @@ The four controls form a lifecycle, and mixing them up is the common mistake:
    "quarantine.txt"`) demotes failures of listed tests to a non-fatal
    `quarantined` outcome. The file is committed, so each entry should carry a
    comment linking its tracking issue (a whole-line `#` comment, or a
-   trailing one after whitespace: `test_a  # JIRA-1`). New failures outside
+   trailing one after whitespace: `test_a  # JIRA-1`) and a deadline
+   (`test_a until=2027-03-31  # JIRA-1`: its failures count again after that
+   day). New failures outside
    the list still fail the run.
 4. `--auto-quarantine` is **on by default**: every run quarantines the tests
    whose run history (`.rstest_cache/history.msgpack`) flipped between pass

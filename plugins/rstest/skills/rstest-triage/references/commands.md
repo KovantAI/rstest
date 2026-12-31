@@ -290,7 +290,10 @@ $ rstest --shuffle=1234 -n 2 --dist loadfile   # reproduce a failing order
   qualify. It never learns new flakes; pair it with a learning run.
 - `--quarantine FILE`: one nodeid or `*` glob per line, `#` comments on
   their own line or trailing after whitespace (`test_a  # JIRA-1`; a `#`
-  glued to the nodeid, as in `test_b[#1]`, stays part of it). Also a
+  glued to the nodeid, as in `test_b[#1]`, stays part of it). End an entry
+  with `until=YYYY-MM-DD` to expire it after that day (UTC); an expired test
+  is not auto-quarantined either. Full parallel runs warn about entries that
+  match no test. Also a
   `[tool.rstest] quarantine = "path"` key, resolved against the
   pyproject's dir; the flag wins. A matching **failure** becomes
   `quarantined` (traceback still printed, JUnit has no `<failure>`); a run

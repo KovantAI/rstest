@@ -35,3 +35,14 @@ fn ago_bucket_boundaries() {
     // A zeroed epoch is a real (huge) age, not a panic.
     assert_eq!(ago(0, now), "100d ago");
 }
+
+#[test]
+fn epoch_day_counts_from_1970_across_leap_years() {
+    use super::epoch_day;
+    assert_eq!(epoch_day(1970, 1, 1), 0);
+    assert_eq!(epoch_day(1969, 12, 31), -1);
+    assert_eq!(epoch_day(2000, 3, 1), 11_017);
+    assert_eq!(epoch_day(2028, 3, 1) - epoch_day(2028, 2, 28), 2); // leap
+    assert_eq!(epoch_day(2100, 3, 1) - epoch_day(2100, 2, 28), 1); // not leap
+    assert_eq!(epoch_day(2027, 1, 1) - epoch_day(2026, 12, 31), 1);
+}

@@ -190,7 +190,7 @@ a team decision and its diff history is the audit trail):
 ```text
 # quarantine.txt: tracked in JIRA-1234; remove entries when fixed
 tests/test_ws.py::test_reconnect
-tests/test_legacy_sync.py::*  # JIRA-1301
+tests/test_legacy_sync.py::* until=2027-03-31  # JIRA-1301
 ```
 
 One nodeid or `*` glob per line; `#` comments (whole-line or trailing,
@@ -229,6 +229,37 @@ The exact semantics:
   without `-s` can exit 1 with it.
 - `--lf` still reruns quarantined failures: locally they behave like
   the failures they are.
+
+### Expire an entry: `until=`
+
+End an entry with `until=YYYY-MM-DD` to give the fix a deadline. That day is
+the last one it applies (in UTC, so CI and laptops agree). From the next day
+the test's failures count again, and every run lists the entry:
+
+```text
+rstest: --quarantine: 1 expired entry in quarantine.txt, failures count again (fix the test and remove the entry, or move its date):
+  tests/test_legacy_sync.py::* until=2027-03-31
+```
+
+`--auto-quarantine` leaves the tests of an expired entry alone, so a test that
+still flips fails the run. Another entry in force that matches the test still
+quarantines it. An invalid date is an error, not an entry that never expires.
+
+### Entries that match no test
+
+A run of the whole suite warns about entries that match no test, usually a
+renamed or deleted one:
+
+```text
+rstest: --quarantine: 1 entry matches no test (renamed or deleted? remove from the file):
+  tests/test_ws.py::test_old_name
+```
+
+The exit code doesn't change. rstest stays quiet when a test may exist but
+didn't run: a selection (`-k`, a path, `--changed`, `--shard`, ...), a run
+stopped early, tests deselected or modules skipped at collection, collection
+errors, `--incremental`, `-n 0`, `rstest replay` and
+[monorepo](../concepts/monorepo.md) runs, whose projects share one list.
 
 ## Let the history decide: `--auto-quarantine`
 
@@ -408,7 +439,8 @@ The failure mode to avoid is a quarantine list that only ever grows.
 `flakes.json` and the run history self-age (see
 [aging](#remember-the-flake-history) above), but `quarantine.txt` is
 committed and hand-curated on purpose. Treat an addition like a TODO with an
-owner, and audit the list periodically. An entry whose test no longer
+owner and a [deadline](#expire-an-entry-until), and audit the entries without
+one periodically. An entry whose test no longer
 appears in the flake history is either fixed (remove it) or abandoned (fix
 the test). The auto set is printed every run, and `rstest flaky` lists it with
 trends: a test that stays on it for weeks needs an owner too.

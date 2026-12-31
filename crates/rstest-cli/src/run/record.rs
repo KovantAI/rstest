@@ -358,7 +358,7 @@ fn lost_tests_warning(losses: &[selection::Loss], run: &report::Run) -> String {
 /// args, and `-x`, a signal or `pytest.exit()` stops the run early: recorded,
 /// such a run would make the rest look deselected. Pool runs only: a single
 /// session stops on `-x` without saying so.
-fn covers_selection(ctx: GateCtx, outcome: &pool::PoolOutcome) -> bool {
+pub(super) fn covers_selection(ctx: GateCtx, outcome: &pool::PoolOutcome) -> bool {
     let run = &outcome.run;
     ctx.cfg.path.is_pool()
         // 2 to 4: a collection error, an internal error or bad usage.
@@ -632,7 +632,7 @@ fn record_since_green(
 /// `--incremental` (cached entries), `--budget` or `--watch`. A green marker
 /// (local green env, or one pushed by `--cache-push`) needs this; a shard is
 /// the caller's call.
-fn whole_suite(ctx: GateCtx, run: &report::Run) -> bool {
+pub(super) fn whole_suite(ctx: GateCtx, run: &report::Run) -> bool {
     let GateCtx { cfg, post, args } = ctx;
     !cfg.path.is_passthrough()
         && !post.since_green

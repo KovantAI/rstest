@@ -350,6 +350,65 @@ def gate_flaky_aware_reruns_reruns_only_known_fla(g, args, binary):
     )
 
 
+def gate_quarantine_expiry(g, args, binary):
+    print("== quarantine expiry ==")
+    g.write(
+        "test_q.py",
+        "def test_ok(): assert True\n\n"
+        "def test_known_flake(): assert False, 'known flake'\n\n"
+        "def test_real_bug(): assert 1 == 2\n",
+    )
+    # until= in the past: the failure counts again. The entry without a test
+    # is reported on a full run only.
+    g.write(
+        "quarantine.txt",
+        "test_q.py::test_known_flake until=2001-01-01  # JIRA-1\n"
+        "test_q.py::test_real_bug until=9999-12-31\n"
+        "test_q.py::test_gone\n",
+    )
+    r = g.run(".", "-n", "2", "--quarantine", "quarantine.txt")
+    check(
+        "quarantine: expired entry fails the run, unexpired one is demoted",
+        r.returncode == 1
+        and "1 failed, 1 passed, 1 quarantined" in r.stdout
+        and "1 expired entry" in r.stderr,
+        f"rc={r.returncode} " + r.stdout[-200:] + r.stderr[-300:],
+    )
+    check(
+        "quarantine: full run names the entry that matches no test",
+        "1 entry matches no test" in r.stderr and "\n  test_q.py::test_gone" in r.stderr,
+        r.stderr[-400:],
+    )
+    for narrowed in (["-k", "ok"], ["test_q.py::test_ok"], ["--shard", "1/2"], ["-x"]):
+        r = g.run("-n", "2", "--quarantine", "quarantine.txt", *narrowed)
+        check(
+            f"quarantine: {' '.join(narrowed)} says nothing about unmatched entries",
+            "no test (renamed" not in r.stderr,
+            r.stderr[-300:],
+        )
+    # A monorepo child shares the root's list with its sibling projects.
+    r = g.run(
+        ".",
+        "-n",
+        "2",
+        "--quarantine",
+        "quarantine.txt",
+        env_extra={"RSTEST_MONO_PROJECT": "pkg/a"},
+    )
+    check(
+        "quarantine: a monorepo child says nothing about unmatched entries",
+        "1 expired entry" in r.stderr and "no test (renamed" not in r.stderr,
+        r.stderr[-300:],
+    )
+    g.write("quarantine.txt", "test_q.py::test_ok until=2027-02-30\n")
+    r = g.run(".", "-n", "2", "--quarantine", "quarantine.txt")
+    check(
+        "quarantine: invalid until= date is an error",
+        r.returncode != 0 and "quarantine.txt:1: invalid date" in r.stderr,
+        f"rc={r.returncode} " + r.stderr[-300:],
+    )
+
+
 def gate_quarantine(g, args, binary):
     print("== quarantine ==")
     g.write(

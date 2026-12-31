@@ -334,6 +334,8 @@ pub(crate) struct Quarantine {
     /// quarantined.
     pub all: regex::RegexSet,
     pub file: regex::RegexSet,
+    /// The file's entries as written, in `file`'s pattern order.
+    pub entries: Vec<String>,
     pub auto: HashSet<String>,
     /// `--auto-quarantine-max`: percent of the run's tests.
     pub max_pct: u32,

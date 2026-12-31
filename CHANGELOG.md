@@ -3,6 +3,18 @@
 All notable changes to rstest. Pre-1.0: minor behavior changes may occur
 between 0.x releases and are listed here.
 
+## Unreleased
+
+### Features
+
+- **Quarantine entries can expire.** End a line in the `--quarantine` file
+  with `until=YYYY-MM-DD` and the test's failures count again after that day
+  (UTC). The run lists expired entries, and `--auto-quarantine` doesn't pick
+  them up. See
+  [the guide](docs/guides/flaky-tests.md#expire-an-entry-until).
+- **A full parallel run warns about `--quarantine` entries that match no
+  test**, so entries for renamed or deleted tests don't pile up.
+
 ## 0.18.0 (2026-12-30)
 
 ### Features
