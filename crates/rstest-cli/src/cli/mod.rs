@@ -456,6 +456,7 @@ pub struct Cli {
     /// Quarantine list: a file of nodeids or glob patterns (one per line,
     /// # comments). Matching failures are demoted to a non-fatal outcome
     /// (own section, flagged, never the exit code); others still fail.
+    /// End an entry with `until=YYYY-MM-DD` to make it expire after that day.
     #[arg(long, value_name = "FILE")]
     pub(crate) quarantine: Option<PathBuf>,
 

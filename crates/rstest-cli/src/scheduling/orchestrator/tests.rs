@@ -362,6 +362,7 @@ fn quarantine_of(file: &[&str], auto: &[&str], max_pct: u32) -> Quarantine {
     Quarantine {
         all: regex::RegexSet::empty(),
         file: regex::RegexSet::new(file).unwrap(),
+        entries: file.iter().map(|s| s.to_string()).collect(),
         auto: auto.iter().map(|s| s.to_string()).collect(),
         max_pct,
     }

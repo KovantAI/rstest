@@ -626,6 +626,9 @@ fn run_pipeline(
         post: &post,
         args: &args,
     };
+    if let Some(q) = &quarantine {
+        quarantine::warn_unmatched(q, ctx, &outcome, sink);
+    }
     let exitstatus = gates::run_post_gates(ctx, &mut outcome, history, sink);
     // Never return before the workers do: a caller (or the next --watch run)
     // may read what they write on exit.

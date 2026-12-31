@@ -24,6 +24,18 @@ pub fn now_epoch_nanos() -> u128 {
         .unwrap_or(0)
 }
 
+/// Days from the Unix epoch to a proleptic Gregorian date (UTC).
+pub(crate) fn epoch_day(year: i64, month: i64, day: i64) -> i64 {
+    // Years start in March, so a leap day is the last day of its year.
+    let (y, m) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    365 * y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + (153 * m + 2) / 5 + day
+        - 719_469
+}
+
 /// Render an epoch as a coarse "Nd ago" / "Nh ago" relative to `now`. A future
 /// or zeroed epoch (clock skew) reads as "just now" rather than a negative age.
 pub(crate) fn ago(epoch: u64, now: u64) -> String {

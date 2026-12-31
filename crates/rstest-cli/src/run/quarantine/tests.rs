@@ -1,4 +1,7 @@
-use super::{quarantine_set, quarantined_exit, warn_quarantine_passthrough};
+use super::{
+    quarantine_set, quarantined_exit, read_quarantine, unmatched_entries,
+    warn_quarantine_passthrough,
+};
 use crate::reporting::sink::Sink;
 
 fn write_quarantine(suffix: &str, body: &str) -> std::path::PathBuf {
@@ -312,4 +315,76 @@ fn warn_quarantine_passthrough_writes_the_note() {
     assert!(String::from_utf8(buf)
         .unwrap()
         .contains("--quarantine has no effect in passthrough mode"));
+}
+
+#[test]
+fn until_applies_through_its_day_then_expires() {
+    let path = write_quarantine(
+        "until",
+        "a.py::t1 until=2027-01-31  # JIRA-1\na.py::t2\na.py::t3[wait until=5]\n",
+    );
+    let day = crate::time::epoch_day(2027, 1, 31);
+    let (mut sink, cap) = Sink::captured();
+    let e = read_quarantine(&path, day, &mut sink).unwrap();
+    // A param id's own `until=` is part of the nodeid.
+    assert_eq!(e.active, ["a.py::t1", "a.py::t2", "a.py::t3[wait until=5]"]);
+    assert!(e.expired.is_empty());
+    assert_eq!(cap.err(), "");
+
+    let (mut sink, cap) = Sink::captured();
+    let e = read_quarantine(&path, day + 1, &mut sink).unwrap();
+    assert_eq!(e.active, ["a.py::t2", "a.py::t3[wait until=5]"]);
+    assert_eq!(e.expired, ["a.py::t1"]);
+    let err = cap.err();
+    assert!(err.contains("1 expired entry"), "{err}");
+    assert!(err.contains("a.py::t1 until=2027-01-31"), "{err}");
+    std::fs::remove_file(&path).ok();
+}
+
+#[test]
+fn until_rejects_anything_but_a_real_date() {
+    for bad in [
+        "",
+        "soon",
+        "2027-02-30",
+        "2027-1-5",
+        "2027-01-31T10:00:00",
+        "10:00:00",
+    ] {
+        let path = write_quarantine("baddate", &format!("# c\na.py::t until={bad}\n"));
+        let err = quarantine_matcher(&path, &mut Sink::captured().0)
+            .expect_err(bad)
+            .to_string();
+        assert!(err.contains(".txt:2: invalid date"), "{bad}: {err}");
+        std::fs::remove_file(&path).ok();
+    }
+}
+
+/// The auto set is on by default: without this an expired entry for a
+/// flapping test would stay quarantined through the history.
+#[test]
+fn expired_entry_is_not_auto_quarantined() {
+    let flap: &[&str] = &["passed", "failed", "passed", "failed", "passed", "failed"];
+    let h = history_of(&[("a.py::t1", flap), ("a.py::t2", flap)]);
+    let path = write_quarantine("expauto", "a.py::t1 until=2001-01-01\n");
+    let (mut sink, cap) = Sink::captured();
+    let q = quarantine_set(Some(&path), 3, 100, &mut h.into(), &mut sink)
+        .unwrap()
+        .unwrap();
+    assert!(!q.all.is_match("a.py::t1"));
+    assert!(q.all.is_match("a.py::t2"));
+    assert!(!cap.err().contains("lists no patterns"), "{}", cap.err());
+    std::fs::remove_file(&path).ok();
+}
+
+#[test]
+fn unmatched_entries_lists_only_entries_without_a_test() {
+    let path = write_quarantine("unmatched", "a.py::gone\na.py::t*\nb.py::*\n");
+    let none = crate::reporting::history::History::default();
+    let q = quarantine_set(Some(&path), 0, 5, &mut none.into(), &mut Sink::captured().0)
+        .unwrap()
+        .unwrap();
+    let ids = ["a.py::t1".to_string(), "a.py::t2".to_string()];
+    assert_eq!(unmatched_entries(&q, ids.iter()), ["a.py::gone", "b.py::*"]);
+    std::fs::remove_file(&path).ok();
 }

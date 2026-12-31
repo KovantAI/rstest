@@ -594,8 +594,14 @@ glob patterns (one per line, `#` comments):
 ```text
 # tracked in JIRA-1234, remove when fixed
 tests/test_api.py::test_poll_eventually
-tests/test_ws.py::*
+tests/test_ws.py::* until=2027-03-31
 ```
+
+`until=YYYY-MM-DD` ends an entry after that day (UTC): its failures count
+again, and [`--auto-quarantine`](#-auto-quarantinen) doesn't pick them up. An
+invalid date is an error. A full parallel run also warns about entries that
+match no test. Details:
+[Expire an entry](../guides/flaky-tests.md#expire-an-entry-until).
 
 A failure matching the list is demoted to a **quarantined** outcome: counted
 separately in the summary (`N quarantined`), printed with its traceback in its
