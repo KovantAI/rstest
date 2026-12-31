@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Fail if a GitHub workflow pulls in an unpinned dependency.
 
-Checks every .github/workflows/*.yml, and every composite action under
+Checks every .github/workflows/*.yml, every composite action under
 .github/actions/*/action.yml (which hold the toolchain pins the workflows
-share), for:
+share), and every .github/scripts/*.sh, for:
   - `uses:` actions not pinned to a full commit SHA (local `./` actions exempt),
   - `pip install` not hash-pinned, as OpenSSF Scorecard reads it: needs
-    `--require-hashes` unless every argument is a `.whl` (`==` pins, `-r`
-    files without hashes and `pip install .` all fail), and
+    `--require-hashes` unless every argument is a `.whl` with no shell
+    variable in its path (`==` pins, `-r` files without hashes and
+    `pip install .` all fail), and
     `pip install --group` (resolves ranges, bypassing uv.lock),
   - `uvx` tools without `@version` and `--with`/`--from` packages without a pin,
   - taiki-e/install-action `tool:` without `@version`,
@@ -50,6 +51,9 @@ def _is_pinned_pkg(tok: str) -> bool:
 
 
 def _is_wheel(tok: str) -> bool:
+    # Scorecard drops words mixing variables and literals: it never sees the .whl.
+    if "$" in tok:
+        return False
     # A wheel path, or the pwsh `(Get-Item ...whl).FullName` resolving to one.
     return tok.endswith(".whl") or tok == "(Get-Item" or tok.endswith(".whl).FullName")
 
@@ -156,7 +160,8 @@ def main() -> int:
         for f in sorted((root.parent / "actions").glob("*/action.yml"))
         if f.parent.name not in PUBLISHED_ACTIONS
     ]
-    errors += [e for f in actions for e in check_file(f, workflow=False)]
+    scripts = sorted((root.parent / "scripts").glob("*.sh"))
+    errors += [e for f in actions + scripts for e in check_file(f, workflow=False)]
     if (root / "release.yml").exists():
         errors += check_release_signing(root / "release.yml")
     print("\n".join(errors) or f"all workflow dependencies pinned ({root})")

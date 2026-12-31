@@ -32,7 +32,8 @@ python3 -m venv "$work/venv"
 export VIRTUAL_ENV="$work/venv" PATH="$work/venv/bin:$PATH"
 pip install -q --require-hashes -r "$work/requirements.txt"
 pip wheel -q --no-deps -w "$work/wheel" "$sdist"
-pip install -q --no-deps "$work"/wheel/*.whl
+# Literal path (cwd is $work/suite): Scorecard reads a variable here as unpinned.
+pip install -q --no-deps ../wheel/*.whl
 pip check
 
 printf 'def test_one():\n    assert 1\n\n\ndef test_two():\n    assert 2\n' > test_smoke.py
