@@ -201,6 +201,11 @@ jobs:
             --outfile sbom.python.cdx.json
 
       - name: rust SBOM
+        env:
+          # Use the toolchain installed above. Without this, cargo follows
+          # rust-toolchain.toml and auto-installs a second one mid-step, which
+          # failed the v0.18.0 release with a rustup component conflict.
+          RUSTUP_TOOLCHAIN: stable
         run: |
           cargo install cargo-cyclonedx --version 0.5.7 --locked
           # Writes <package>.cdx.json next to each crate's manifest.
